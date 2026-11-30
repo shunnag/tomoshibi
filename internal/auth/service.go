@@ -306,6 +306,16 @@ func (s *Service) Resolve(ctx context.Context, token string) (domain.Session, do
 	return sess, u, nil
 }
 
+// AbsoluteExpiry is the latest instant the session can live (the cookie
+// expiry; the idle limit is enforced by Resolve).
+func (s *Service) AbsoluteExpiry(sess domain.Session) time.Time {
+	_, abs := s.lifetimes()
+	return sess.Created.Add(abs)
+}
+
+// Now returns the service clock's time.
+func (s *Service) Now() time.Time { return s.clock.Now() }
+
 // EndSession deletes the session of token; an unknown token is not an
 // error.
 func (s *Service) EndSession(ctx context.Context, token string) error {

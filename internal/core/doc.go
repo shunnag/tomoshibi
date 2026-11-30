@@ -6,8 +6,14 @@
 // device-key lookup, id allocation rules, default boards and quotas.
 //
 // State: the service interfaces and the request and result types are frozen
-// contracts. DeviceService (devicesvc.go) implements Device (M1, W6);
-// Channels, Points and Boards arrive in M2 (A3, A4).
+// contracts. DeviceService (devicesvc.go) implements Device (M1, W6).
+// The M2 vertical slice adds ChannelService, PointService and BoardService
+// (channelsvc.go, pointsvc.go, boardsvc.go) with the methods the slice's
+// endpoints need; the other methods return ErrNotImplemented until their
+// work packages land. BoardService also offers View and ChartViews (the
+// derived members of the native API's Board and Chart objects) and
+// GenerateDefaultCharts (SPEC 4.5); WriteCSV (csv.go) is shared by the
+// native API and the "export csv" command.
 //
 // Split of responsibilities with internal/compat (both are pure with
 // respect to the network): compat parses the HTTP-level request (route,
@@ -19,7 +25,8 @@
 // row caps (1.7) and the channel shapes' data (1.8).
 //
 // Dependency direction: core imports domain, store (interfaces only), config
-// and the pure leaf package compat/tsparse. It never imports compat itself,
+// and the pure leaf packages compat/tsparse and compat/jsnum (number text of
+// the CSV export). It never imports compat itself,
 // wire, api, webui or a concrete store engine (its external tests use the
 // SQLite engine as a fixture).
 //
