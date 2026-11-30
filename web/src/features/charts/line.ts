@@ -29,12 +29,16 @@ export function buildLineOption(
     splitLine: { show: position === "left", lineStyle: { color: theme.grid } },
   });
   const many = data.series.reduce((n, s) => Math.max(n, s.points.length), 0) > 60;
+  // One series needs no legend: the tile title names the field.
+  const legend = data.series.length > 1;
   return {
     animation: false,
     color: data.series.map((s) => s.color),
     textStyle: { color: theme.text },
-    grid: { left: 8, right: right ? 8 : 16, top: 16, bottom: 36 },
+    // The bottom margin holds the time labels, and the legend below them.
+    grid: { left: 8, right: right ? 8 : 16, top: 16, bottom: legend ? 56 : 28 },
     legend: {
+      show: legend,
       bottom: 0,
       type: "scroll",
       textStyle: { color: theme.text },

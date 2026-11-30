@@ -23,10 +23,10 @@ function boardTitle(
   if (b.name) {
     return b.name;
   }
-  const channelName = charts?.find((c) => c.channel === b.channel)?.channelName;
+  const channelName = charts?.find((c) => c.channel === b.channel)?.channelName ?? "";
   if (b.channel) {
     return fmt(t.board.channelBoard, {
-      name: channelName ?? fmt(t.channels.untitled, { id: b.channel }),
+      name: channelName === "" ? fmt(t.channels.untitled, { id: b.channel }) : channelName,
     });
   }
   return fmt(t.board.untitled, { id: b.id });

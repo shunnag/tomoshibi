@@ -113,6 +113,23 @@ fuzz-wire:
 	$(GO) test ./internal/wire -run '^$$' -fuzz FuzzRepairHead -fuzztime $(FUZZTIME)
 # --- end wire ---
 
+# --- e2e ---
+# End-to-end test of the vertical slice (web/e2e): builds bin/tomoshibi with
+# the embedded SPA, installs the Chromium build that Playwright drives
+# (downloaded once per user, so the first run needs network access), starts
+# the binary on a temporary data directory and drives the UI with it.
+# Screenshots of every page go to web/e2e/screenshots/ (git-ignored).
+.PHONY: e2e e2e-browsers
+
+## e2e-browsers: install Playwright's Chromium (cached in the user's cache directory)
+e2e-browsers: web-deps
+	cd web && npx playwright install chromium
+
+## e2e: build the binary and run the Playwright end-to-end test
+e2e: build e2e-browsers
+	cd web && TOMOSHIBI_BIN="$(CURDIR)/$(BIN)" npx playwright test
+# --- end e2e ---
+
 # --- lab ---
 # Client lab (compat-tests/lab, docs/dev/lab.md): unmodified client libraries
 # against a server container on an isolated Docker network. Needs Docker, and

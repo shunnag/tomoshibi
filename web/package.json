@@ -15,6 +15,7 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
+    "e2e": "playwright test",
     "gen:api": "openapi-typescript ../api/openapi.yaml -o src/api/schema.d.ts && node scripts/add-spdx.mjs src/api/schema.d.ts",
     "lint:openapi": "redocly lint ../api/openapi.yaml",
     "format": "prettier --write .",

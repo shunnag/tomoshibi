@@ -51,6 +51,16 @@ describe("buildLineOption", () => {
     ]);
     expect(o.tooltip).toMatchObject({ trigger: "axis", renderMode: "richText" });
     expect(o.animation).toBe(false);
+    expect(o.legend).toMatchObject({ show: true, bottom: 0 });
+  });
+
+  it("leaves out the legend for a single field", () => {
+    const o = buildLineOption(
+      { series: [{ key: "d1", name: "a", color: "#000", axis: 0, points: [[1, 1]] }] },
+      theme,
+    );
+    expect(o.legend).toMatchObject({ show: false });
+    expect(o.grid).toMatchObject({ bottom: 28 });
   });
 
   it("adds a right axis only when a series uses it", () => {
