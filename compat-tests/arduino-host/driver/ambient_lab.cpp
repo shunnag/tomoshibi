@@ -376,6 +376,43 @@ void reportStatus(Session &s, Result &r, const char *call) {
   }
 }
 
+// Keys that no fixture uses (synthetic, on compat-tests/synthetic-allowlist.txt).
+const char *const kWrongReadKey = "0000000000000000";
+const char *const kWrongUserKey = "000000000000000000";
+
+// A call rejected by the server must return well before its stream timeout:
+// the official library reads the body of a non-200 reply up to LF too, so an
+// error body without LF stalls the call for the whole timeout (SPEC A1).
+const long kPromptMs = 1000;
+
+// expectRejected checks the status the library reports (when it exposes
+// one) and the reply the server gives to the same request over a plain
+// socket: status want and an error body that ends with LF (SPEC A1).
+void expectRejected(Session &s, Result &r, const char *call, int want, const std::string &path) {
+  if (auto st = statusOf(s.amb, Prio<1>{})) {
+    r.saw(*st);
+    if (*st != want) r.fail(std::string(call) + ": library status = " + std::to_string(*st) + ", want " + std::to_string(want));
+  }
+  HttpReply rb = get(gIP, path, gHost);
+  if (rb.status == 0) {
+    r.error("direct request: " + rb.error);
+    return;
+  }
+  r.saw(rb.status);
+  if (rb.status != want)
+    r.fail("direct request: HTTP " + std::to_string(rb.status) + ", want " + std::to_string(want));
+  else if (rb.body.empty() || rb.body.back() != '\n')
+    r.fail("direct request: error body \"" + jsonEscape(rb.body) + "\" does not end with LF (A1)");
+}
+
+void expectPrompt(Result &r, const char *call) {
+  if (r.ms >= kPromptMs)
+    r.fail(std::string(call) + " took " + std::to_string(r.ms) + " ms (limit " + std::to_string(kPromptMs) +
+           " ms): it waited for its stream timeout (A1)");
+  else
+    r.note(std::string(call) + " took " + std::to_string(r.ms) + " ms");
+}
+
 HttpReply readBack(const Channel &c, int n) {
   return get(gIP, "/api/v2/channels/" + c.ch + "/data?readKey=" + c.rk + "&n=" + std::to_string(n), gHost);
 }
@@ -539,6 +576,59 @@ void scenarioGetChannel(const std::string &prefix, Result &r) {
     r.note("getchannel() took " + std::to_string(r.ms) + " ms");
 }
 
+// read() with a wrong read key on a private channel: 403, returned at once.
+void scenarioReadWrongKey(const std::string &prefix, Result &r) {
+  Channel c = channel(prefix, "R");
+  c.rk = kWrongReadKey;
+  Session s;
+  if (!start(s, c, r)) return;
+  char buf[512];
+  memset(buf, 0, sizeof buf);
+  unsigned long t0 = millis();
+  Call rd = doRead(s.amb, buf, static_cast<int>(sizeof buf), 1, gTimeout, Prio<3>{});
+  r.ms = static_cast<long>(millis() - t0);
+  if (!rd.available) {
+    r.result = "SKIP";
+    r.note("read() not in this library version");
+    return;
+  }
+  if (rd.returned && rd.value != 0) r.fail("read() returned true with a wrong read key");
+  expectRejected(s, r, "read()", 403, "/api/v2/channels/" + c.ch + "/data?readKey=" + c.rk + "&n=1");
+  expectPrompt(r, "read()");
+}
+
+// getchannel() with a wrong user key: 403, returned at once.
+void scenarioGetChannelWrongKey(const std::string &prefix, Result &r) {
+  Channel c = channel(prefix, "G");
+  Session s;
+  auto uk = mutableCopy(kWrongUserKey), dk = mutableCopy(c.devKey);
+  char wk[20];
+  memset(wk, 0, sizeof wk);
+  unsigned long t0 = millis();
+  Call g;
+  {
+    unsigned int id = 0;
+    g = doGetChannel(s.amb, uk.data(), dk.data(), id, wk, static_cast<int>(sizeof wk), &s.client, gTimeout, Prio<2>{});
+  }
+  if (!g.available) {
+    int id = 0;
+    g = doGetChannel(s.amb, uk.data(), dk.data(), id, wk, static_cast<int>(sizeof wk), &s.client, gTimeout, Prio<2>{});
+  }
+  if (!g.available) {
+    unsigned long id = 0;
+    g = doGetChannel(s.amb, uk.data(), dk.data(), id, wk, static_cast<int>(sizeof wk), &s.client, gTimeout, Prio<2>{});
+  }
+  r.ms = static_cast<long>(millis() - t0);
+  if (!g.available) {
+    r.result = "SKIP";
+    r.note("getchannel() not in this library version");
+    return;
+  }
+  if (g.returned && g.value != 0) r.fail("getchannel() returned true with a wrong user key");
+  expectRejected(s, r, "getchannel()", 403, "/api/v2/channels/?userKey=" + std::string(kWrongUserKey) + "&devKey=" + c.devKey);
+  expectPrompt(r, "getchannel()");
+}
+
 void scenarioDelete(const std::string &prefix, Result &r) {
   Channel c = channel(prefix, "D");
   Session s;
@@ -582,8 +672,13 @@ int main() {
     void (*fn)(const std::string &, Result &);
   };
   const Step steps[] = {
-      {"send", scenarioSend},           {"bulk_send", scenarioBulk},     {"read", scenarioRead},
-      {"getchannel", scenarioGetChannel}, {"delete_data", scenarioDelete},
+      {"send", scenarioSend},
+      {"bulk_send", scenarioBulk},
+      {"read", scenarioRead},
+      {"getchannel", scenarioGetChannel},
+      {"read_wrong_key", scenarioReadWrongKey},
+      {"getchannel_wrong_key", scenarioGetChannelWrongKey},
+      {"delete_data", scenarioDelete},
   };
   std::vector<std::string> names = {"preflight"};
   for (const auto &s : steps) names.push_back(s.name);

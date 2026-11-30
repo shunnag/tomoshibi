@@ -84,8 +84,8 @@ are built and are never committed (CLEANROOM.md rule 5).
 | npm `ambient-lib` 1.0.4 (`node-lib1`) | Node image; host property set to `http://ambidata.io` | `send`, `bulk_send`, `read_n`, `read_date`, `read_range` |
 | npm `ambient-lib` 0.1.5 (`node-lib0`) | Node image; built-in IP literal | `send`, `bulk_send`, `read_n`, `read_date`, `read_range` |
 | npm `node-red-contrib-ambient` 0.0.4 (`node-red`) | the unmodified node module loaded into a minimal stand-in of the Node-RED runtime API (`createNode`, `registerType`, `input`, `status`, `error`) | `send` |
-| Official Arduino library v1.0.5 (`arduino-v1.0.5`) | compiled for Linux with `compat-tests/arduino-host`; host name | `send`, `bulk_send`, `read`, `getchannel`, `delete_data` |
-| Official Arduino library v0.0.2 (`arduino-v0.0.2`) | same; IP literal era | the same list; `read` and `getchannel` are SKIP (not in that version) |
+| Official Arduino library v1.0.5 (`arduino-v1.0.5`) | compiled for Linux with `compat-tests/arduino-host`; host name | `send`, `bulk_send`, `read`, `getchannel`, `read_wrong_key`, `getchannel_wrong_key`, `delete_data` |
+| Official Arduino library v0.0.2 (`arduino-v0.0.2`) | same; IP literal era | the same list; `read`, `getchannel` and their `_wrong_key` variants are SKIP (not in that version) |
 
 Every client also runs `preflight` first. Each scenario asserts what the client itself reports
 (return value, status code, delivered rows, timing for the Arduino read-until-LF calls) **and** what
@@ -116,6 +116,11 @@ Notes on individual clients:
   version offers (C++17 expression SFINAE), so one driver builds against every tag. `read` and
   `getchannel` fail when the call takes as long as its timeout: that is the stall of SPEC T7/C-17 when
   a body has no trailing LF. `getchannel` uses the 20-byte key buffer of the documented usage (C-03).
+  `read_wrong_key` (a wrong read key on a private channel) and `getchannel_wrong_key` (a wrong user
+  key) expect the call to fail with 403 **in under 1 s** (the driver's call timeout is 5 s): the library
+  reads a non-200 body up to LF as well, so an error body without LF stalls it for the whole timeout
+  (SPEC amendment A1). They also send the same request over a plain socket and check that the error
+  body ends with LF.
 
 ## Fixtures
 
