@@ -61,7 +61,7 @@ func LatestVersion() int {
 // refuses a database written by a newer binary (DESIGN 9.5).
 func (d *DB) migrate(ctx context.Context) error {
 	var tables int
-	if err := d.db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table'").Scan(&tables); err != nil {
+	if err := d.w.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table'").Scan(&tables); err != nil {
 		return fmt.Errorf("sqlite: inspect schema: %w", err)
 	}
 	if tables == 0 {
@@ -69,16 +69,16 @@ func (d *DB) migrate(ctx context.Context) error {
 		// WAL pragma of the DSN has already written the header, so a VACUUM
 		// (instant on an empty file) makes the new mode take effect.
 		for _, stmt := range []string{"PRAGMA auto_vacuum = INCREMENTAL", "VACUUM"} {
-			if _, err := d.db.ExecContext(ctx, stmt); err != nil {
+			if _, err := d.w.ExecContext(ctx, stmt); err != nil {
 				return fmt.Errorf("sqlite: %s: %w", stmt, err)
 			}
 		}
 	}
-	if _, err := d.db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)"); err != nil {
+	if _, err := d.w.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)"); err != nil {
 		return fmt.Errorf("sqlite: create schema_migrations: %w", err)
 	}
 	var current int
-	if err := d.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&current); err != nil {
+	if err := d.w.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&current); err != nil {
 		return fmt.Errorf("sqlite: read schema version: %w", err)
 	}
 	all, err := migrations()
@@ -92,7 +92,7 @@ func (d *DB) migrate(ctx context.Context) error {
 		if m.version <= current {
 			continue
 		}
-		tx, err := d.db.BeginTx(ctx, nil)
+		tx, err := d.w.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}

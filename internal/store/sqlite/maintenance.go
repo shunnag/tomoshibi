@@ -5,7 +5,11 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/shunnag/tomoshibi/internal/store"
@@ -41,14 +45,74 @@ func (m maintenance) QuickCheck(ctx context.Context) error {
 	return nil
 }
 
-func (m maintenance) Snapshot(ctx context.Context, path string) error { return store.ErrNotImplemented }
-func (m maintenance) Vacuum(ctx context.Context, pages int) error     { return store.ErrNotImplemented }
+// Snapshot writes a consistent copy of the database to path (which must not
+// exist) with VACUUM INTO on a connection of its own: in WAL mode the copy
+// is one read transaction and does not hold up writers.
+func (m maintenance) Snapshot(ctx context.Context, path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("sqlite: snapshot target %s exists", path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	db, err := sql.Open("sqlite", "file:"+m.d.path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	_, err = db.ExecContext(ctx, "VACUUM INTO ?", path)
+	return err
+}
+
+// Vacuum returns up to pages free pages to the file system (0 = all).
+func (m maintenance) Vacuum(ctx context.Context, pages int) error {
+	stmt := "PRAGMA incremental_vacuum"
+	if pages > 0 {
+		stmt += "(" + strconv.Itoa(pages) + ")"
+	}
+	return m.d.writeRaw(ctx, func(ctx context.Context, c *sql.Conn) error {
+		rows, err := c.QueryContext(ctx, stmt)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+		}
+		return errors.Join(rows.Err(), rows.Close())
+	})
+}
+
 func (m maintenance) Stats(ctx context.Context) (store.Stats, error) {
-	return store.Stats{}, store.ErrNotImplemented
+	var s store.Stats
+	var pages, size int64
+	if err := m.d.db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pages); err != nil {
+		return s, err
+	}
+	if err := m.d.db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&size); err != nil {
+		return s, err
+	}
+	s.SizeBytes = pages * size
+	err := m.d.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM points), (SELECT count(*) FROM channels),
+		(SELECT count(*) FROM users), (SELECT count(*) FROM boards)`).Scan(&s.Points, &s.Channels, &s.Users, &s.Boards)
+	return s, err
 }
+
 func (m maintenance) ReapSessions(ctx context.Context, now time.Time) (int64, error) {
-	return 0, store.ErrNotImplemented
+	return m.deleteWhere(ctx, "DELETE FROM sessions WHERE expires <= ?", ms(now))
 }
+
+// ReapTokens removes expired and used tokens.
 func (m maintenance) ReapTokens(ctx context.Context, now time.Time) (int64, error) {
-	return 0, store.ErrNotImplemented
+	return m.deleteWhere(ctx, "DELETE FROM user_tokens WHERE expires <= ? OR used_at IS NOT NULL", ms(now))
+}
+
+func (m maintenance) deleteWhere(ctx context.Context, q string, args ...any) (int64, error) {
+	var n int64
+	err := m.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	return n, err
 }

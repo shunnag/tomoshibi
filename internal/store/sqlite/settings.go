@@ -37,19 +37,19 @@ func (s settings) Get(ctx context.Context, key string) (domain.Setting, error) {
 }
 
 func (s settings) Set(ctx context.Context, key, value string, by int64, at time.Time) error {
-	var who any
-	if by != 0 {
-		who = by
-	}
-	_, err := s.d.db.ExecContext(ctx, `INSERT INTO settings(key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-		key, value, ms(at), who)
-	return err
+	return s.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+			key, value, ms(at), nullID(by))
+		return err
+	})
 }
 
 func (s settings) Delete(ctx context.Context, key string) error {
-	_, err := s.d.db.ExecContext(ctx, "DELETE FROM settings WHERE key = ?", key)
-	return err
+	return s.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key = ?", key)
+		return err
+	})
 }
 
 type scanner interface{ Scan(dest ...any) error }
