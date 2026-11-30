@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/acme"
@@ -385,12 +386,26 @@ func (l *listener) Accept() (net.Conn, error) {
 // Conn is a server-side TLS connection (see Listener).
 type Conn struct {
 	*tls.Conn
+	writing atomic.Int32 // Write calls in progress
+}
+
+// Write writes application data (tls.Conn.Write).
+func (c *Conn) Write(p []byte) (int, error) {
+	c.writing.Add(1)
+	defer c.writing.Add(-1)
+	return c.Conn.Write(p)
 }
 
 // CloseWrite sends the TLS close_notify alert and then shuts down the
-// writing side of the underlying connection.
+// writing side of the underlying connection. While a Write is in progress
+// (the server closes a connection whose reader stalled) the alert is
+// skipped: crypto/tls would wait for that write to finish first. The
+// half-close then ends the stalled write at once, as on plain TCP.
 func (c *Conn) CloseWrite() error {
-	err := c.Conn.CloseWrite()
+	var err error
+	if c.writing.Load() == 0 {
+		err = c.Conn.CloseWrite()
+	}
 	if cw, ok := c.NetConn().(interface{ CloseWrite() error }); ok {
 		err = errors.Join(err, cw.CloseWrite())
 	}

@@ -315,6 +315,59 @@ func TestHandshake(t *testing.T) {
 	}
 }
 
+// TestCloseWriteDuringStalledWrite: closing a connection whose client
+// stopped reading does not wait for the stalled write (crypto/tls would
+// hold close_notify until the write deadline).
+func TestCloseWriteDuringStalledWrite(t *testing.T) {
+	s, err := New(Config{Mode: ModeSelfSigned, DataDir: t.TempDir(), Log: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("loopback sockets unavailable: %v", err)
+	}
+	ln := s.Listener(raw)
+	defer func() { _ = ln.Close() }()
+	dialed := make(chan *tls.Conn, 1)
+	go func() {
+		client, err := tls.Dial("tcp", raw.Addr().String(), &tls.Config{InsecureSkipVerify: true}) //nolint:gosec // self-signed test listener
+		if err != nil {
+			t.Error(err)
+		}
+		dialed <- client // never read from: the client stalls
+	}()
+	c, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	if err := c.(*Conn).Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if client := <-dialed; client != nil {
+		defer func() { _ = client.Close() }()
+	}
+	_ = c.SetWriteDeadline(time.Now().Add(20 * time.Second))
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := c.Write(make([]byte, 64<<20)) // far more than the socket buffers hold
+		wrote <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	start := time.Now()
+	_ = c.(*Conn).CloseWrite()
+	select {
+	case <-wrote:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stalled write not ended by CloseWrite")
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("CloseWrite took %v", d)
+	}
+}
+
 // TestFilesReload: files mode serves the pair from the files and re-reads
 // it on Reload (SIGHUP); a broken pair keeps the previous certificate.
 func TestFilesReload(t *testing.T) {

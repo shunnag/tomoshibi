@@ -99,7 +99,9 @@ func (f *tlsFlags) openTLSListener(stderr io.Writer) (net.Listener, error) {
 		return ln, err
 	}
 	fmt.Fprintf(stderr, "\n*** ポート %s を使えません (%v)。HTTPS は代わりに %s で待ち受けます。\n", *f.listen, err, fallbackTLSListen)
-	fmt.Fprintf(stderr, "*** Cannot listen on %s (%v); HTTPS uses %s instead.\n\n", *f.listen, err, fallbackTLSListen)
+	fmt.Fprintf(stderr, "*** 画面の https への転送先はポート 443 のままです。--public-url https://<ホスト名>%s を指定するか、--tls-redirect-ui=false にしてください。\n", fallbackTLSListen)
+	fmt.Fprintf(stderr, "*** Cannot listen on %s (%v); HTTPS uses %s instead.\n", *f.listen, err, fallbackTLSListen)
+	fmt.Fprintf(stderr, "*** Web UI redirects still go to port 443: set --public-url https://<host>%s or --tls-redirect-ui=false.\n\n", fallbackTLSListen)
 	return net.Listen("tcp", fallbackTLSListen)
 }
 
@@ -107,13 +109,11 @@ func (f *tlsFlags) openTLSListener(stderr io.Writer) (net.Listener, error) {
 // files on SIGHUP (files mode) and obtains the ACME certificates in the
 // background (acme mode). Serve's result goes to errc.
 func serveHTTPS(ctx context.Context, a *app.App, t *tlsx.Server, ln net.Listener, errc chan<- error, logger *slog.Logger) {
-	logger.Info("HTTPS listener started", "tls_listen", ln.Addr().String(), "tls_mode", string(t.Mode()),
-		"domains", strings.Join(t.Domains(), ","))
 	go func() { errc <- a.Serve(t.Listener(ln)) }()
 	switch t.Mode() {
 	case tlsx.ModeFiles:
 		hup := make(chan os.Signal, 1)
-		signal.Notify(hup, syscall.SIGHUP)
+		signal.Notify(hup, syscall.SIGHUP) // registered before the log line below
 		go func() {
 			defer signal.Stop(hup)
 			for {
@@ -130,4 +130,6 @@ func serveHTTPS(ctx context.Context, a *app.App, t *tlsx.Server, ln net.Listener
 	case tlsx.ModeACME:
 		go t.Prefetch(ctx)
 	}
+	logger.Info("HTTPS listener started", "tls_listen", ln.Addr().String(), "tls_mode", string(t.Mode()),
+		"domains", strings.Join(t.Domains(), ","))
 }

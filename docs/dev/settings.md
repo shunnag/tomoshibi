@@ -38,14 +38,14 @@ are the same (`make vectors-tls` replays every vector over TLS).
 | Key | Flag | Default | Meaning |
 |---|---|---|---|
 | `tls.mode` | `--tls-mode` | `off` | `off`, `acme` (Let's Encrypt or another ACME CA), `files` (certificate and key files) or `selfsigned` (LAN). |
-| `http.tls_listen` | `--tls-listen` | `:443` (container: `:8443`, published as 443) | HTTPS listen address while `tls.mode` is not `off`. When the default cannot be bound (port 443 needs privileges on many systems), `:8443` is used with a warning; an explicit address that cannot be bound is an error. |
+| `http.tls_listen` | `--tls-listen` | `:443` (container: `:8443`, published as 443) | HTTPS listen address while `tls.mode` is not `off`. When the default cannot be bound (port 443 needs privileges on many systems), `:8443` is used with a warning; an explicit address that cannot be bound is an error. Web UI redirects always target port 443 unless `server.public_url` names another port, so set it (or turn `tls.redirect_ui` off) when clients reach HTTPS on another port. |
 | `tls.domains` | `--tls-domain` (repeatable) | none | acme: the DNS names of the certificate (at least one; no IP addresses or wildcards); the first is served to clients that send no SNI and is the default public URL. selfsigned: names and IP addresses of the certificate (default: `localhost`, the host name, `127.0.0.1`, `::1`). Empty values are ignored. |
 | `tls.email` | `--tls-email` | none | Contact address of the ACME account (optional). |
 | `tls.cert`, `tls.key` | `--tls-cert`, `--tls-key` | none | files: PEM certificate chain and private key. Read at start-up and again on `SIGHUP` (`kill -HUP`, `systemctl reload`); a pair that does not load is logged and the previous one stays in use. |
 | `tls.acme_directory` | `--acme-directory` | Let's Encrypt production | ACME directory URL, e.g. `https://acme-staging-v02.api.letsencrypt.org/directory` for trials. |
 | `tls.redirect_ui` | `--tls-redirect-ui` | `true` | Plain-HTTP requests for the web UI are answered `308 Permanent Redirect` (method and body kept) to https. Never redirected: `/api` and below (also behind extra leading slashes), `/.well-known/acme-challenge/`, `/healthz`. The target host is the host of `server.public_url` when that is an https URL, otherwise the host the request named, without its port. |
 | `tls.hsts` | `--tls-hsts` | `false` | Send `Strict-Transport-Security: max-age=31536000` on HTTPS web UI responses (never on `/api`, `/healthz` or plain HTTP). Browsers then refuse plain HTTP to the host for a year, also for browser-based senders that post to `http://.../api/v2`; enable it only when no such sender exists (SPEC S-08). |
-| `server.public_url` | `--public-url` | acme: `https://<first domain>`; otherwise none | Canonical origin of the web UI (Origin check, redirect target). |
+| `server.public_url` | `--public-url` | acme: `https://<first domain>`; otherwise none | Canonical origin of the web UI (Origin check, redirect target). With several acme domains the web UI works on the first one only: plain-HTTP UI requests for the others are redirected to it, and state-changing UI requests sent to another name fail the Origin check. The device API answers on every name. |
 
 Behaviour common to all modes:
 
@@ -68,7 +68,8 @@ Modes:
   account key and certificates are cached in `<data>/acme` (mode 0700); a directory other than Let's
   Encrypt production gets its own sub-directory, so that staging certificates are never served in
   production. Only the configured domains are ever requested (host policy).
-- **files**: the server never writes the files; renew them with your own tool and send `SIGHUP`.
+- **files**: the server never writes the files; renew them with your own tool and send `SIGHUP`. SIGHUP is
+  handled in files mode only (Unix); in the other modes it still ends the process as before.
 - **selfsigned**: an ECDSA P-256 certificate, valid 825 days, is generated into
   `<data>/tls/selfsigned-cert.pem` and `selfsigned-key.pem` (directory 0700, key 0600) and reused at
   every start. It is replaced when the configured names are no longer all covered or when it expires
