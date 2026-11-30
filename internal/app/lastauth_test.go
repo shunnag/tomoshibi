@@ -101,6 +101,34 @@ func TestKioskExchangeKeepsActiveDisplays(t *testing.T) {
 	}
 }
 
+// TestKioskDisplayReopensFullLink: a display that opens its link again
+// (after a restart) from the same network gets a session even when the
+// link is full and every session is in use: a session of the same client
+// prefix may be ended. Another network still waits.
+func TestKioskDisplayReopensFullLink(t *testing.T) {
+	e := newAdminEnvWith(t, func(o *Options) { o.TrustedProxies = []string{"127.0.0.1"} })
+	board, exchange := kioskLink(t, e)
+	displays := make([]*client, auth.MaxKioskSessionsPerLink)
+	for i := range displays {
+		displays[i] = e.client()
+		displays[i].expect("POST", exchange, nil, xff(fmt.Sprintf("2001:db8:%x::1", 0x300+i)), 200)
+	}
+	e.clock.Advance(2 * time.Hour) // the link's hourly exchanges are refilled
+	for _, d := range displays {
+		d.expect("GET", fmt.Sprintf("/api/t1/boards/%d", board), nil, nil, 200) // all in use
+	}
+	e.client().expect("POST", exchange, nil, xff("2001:db8:ffff::1"), 429)
+	restarted := e.client()
+	restarted.expect("POST", exchange, nil, xff("2001:db8:305::2"), 200) // the /64 of display 5
+	restarted.expect("GET", "/api/t1/session", nil, nil, 200)
+	displays[5].expect("GET", "/api/t1/session", nil, nil, 401)
+	for i, d := range displays {
+		if i != 5 {
+			d.expect("GET", "/api/t1/session", nil, nil, 200)
+		}
+	}
+}
+
 // TestKioskExchangesLimitedPerClientPrefix: one client (one /64, rotating
 // addresses) cannot exchange kiosk links without limit, even spread over
 // several links.

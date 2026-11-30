@@ -37,9 +37,10 @@ const kioskLinkMark = "kiosk-link/"
 // without bound. Each display that opened the link holds one session (a
 // display that opens the link at every start makes a new one each time).
 // An exchange beyond the bound ends the sessions idle longest, but never
-// one in use (seen within KioskIdleAfter): when every session is in use,
-// the exchange waits (*ThrottledError), so a link holder cannot log the
-// displays out. It is also the number of exchanges of one link per hour.
+// one in use (seen within KioskIdleAfter) unless it was made from the
+// same client prefix: when every session is in use, the exchange waits
+// (*ThrottledError), so a link holder elsewhere cannot log the displays
+// out. It is also the number of exchanges of one link per hour.
 const MaxKioskSessionsPerLink = 20
 
 // --- last-auth ---
@@ -124,7 +125,7 @@ func (s *Service) ExchangeKioskToken(ctx context.Context, token, source string) 
 	if wait := s.kioskLinks.Wait(linkKey); wait > 0 {
 		return "", domain.Session{}, &ThrottledError{RetryAfter: wait}
 	}
-	if err := s.kioskRoom(ctx, link.BoardID, kioskLinkMark+linkKey, now); err != nil {
+	if err := s.kioskRoom(ctx, link.BoardID, kioskLinkMark+linkKey, sourcePrefix(source), now); err != nil {
 		return "", domain.Session{}, err
 	}
 	// --- end last-auth ---
@@ -175,12 +176,15 @@ func (s *Service) kioskStalest(ctx context.Context, board int64, mark string, no
 	return own, nil
 }
 
-// kioskRoom makes room for one more session of the kiosk link marked mark:
-// beyond MaxKioskSessionsPerLink-1 sessions it ends the ones idle longest,
-// but only expired ones and ones unused for KioskIdleAfter. When that is
-// not enough the exchange waits (*ThrottledError) until the session it
-// would end has been idle long enough.
-func (s *Service) kioskRoom(ctx context.Context, board int64, mark string, now time.Time) error {
+// kioskRoom makes room for one more session of the kiosk link marked mark,
+// asked for by a client of prefix: beyond MaxKioskSessionsPerLink-1
+// sessions it ends the ones idle longest among those it may end: expired
+// ones, ones unused for KioskIdleAfter, and ones made from the same client
+// prefix (a display that restarted and opens its link again replaces its
+// own session; a client elsewhere cannot end a display in use). When that
+// is not enough the exchange waits (*ThrottledError) until enough sessions
+// have been idle long enough.
+func (s *Service) kioskRoom(ctx context.Context, board int64, mark, prefix string, now time.Time) error {
 	own, err := s.kioskStalest(ctx, board, mark, now)
 	if err != nil {
 		return err
@@ -189,10 +193,18 @@ func (s *Service) kioskRoom(ctx context.Context, board int64, mark string, now t
 	if excess <= 0 {
 		return nil
 	}
-	if last := own[excess-1]; now.Before(last.Expires) && now.Sub(last.LastSeen) < KioskIdleAfter {
-		return &ThrottledError{RetryAfter: max(time.Second, last.LastSeen.Add(KioskIdleAfter).Sub(now))}
+	var ends, busy []domain.Session // both stalest first
+	for _, x := range own {
+		if !now.Before(x.Expires) || now.Sub(x.LastSeen) >= KioskIdleAfter || sourcePrefix(x.IP) == prefix {
+			ends = append(ends, x)
+		} else {
+			busy = append(busy, x)
+		}
 	}
-	for _, x := range own[:excess] {
+	if short := excess - len(ends); short > 0 {
+		return &ThrottledError{RetryAfter: max(time.Second, busy[short-1].LastSeen.Add(KioskIdleAfter).Sub(now))}
+	}
+	for _, x := range ends[:excess] {
 		if err := s.store.Sessions().Delete(ctx, x.IDHash); err != nil {
 			return err
 		}
