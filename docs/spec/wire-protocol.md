@@ -195,7 +195,9 @@ extra credential never turns a valid one into 403. The request is allowed when a
    the real read key, valid only while that dashboard is public and only for that channel. When public dashboards are
    switched off on the instance (`public.boards` = false), view tokens are not accepted either.
 
-Otherwise 403 `Forbidden`. An unknown channel gives 404 `Not Found` and is checked first. (ARCH)
+Otherwise 403 `Forbidden`. An unknown channel gives 404 `Not Found` and is checked first. (ARCH) While the failed-key
+throttle holds, an exact repeat of a recently refused credential is answered 403 before that check, without a lookup
+(section 5; Tomoshibi decision).
 
 Selection modes. When several parameters are present, precedence is the order of this table (LIB: all clients build
 requests with this precedence). A `date`, `start` or `end` value that cannot be parsed counts as absent (Tomoshibi
@@ -401,9 +403,9 @@ How the limits behave when enabled (Tomoshibi decision unless marked):
   and stores nothing; unlike the daily cap there is no partial storage. The points are counted before the channel is
   looked up (I3a, I7).
 - **Parse budget.** `ingest.parse_budget_bytes` bounds the bytes of `/api/v2` bodies parsed and processed at one time
-  across the whole server, not per client (T19). With the defaults (2 MiB bodies, 32 MiB budget) at least 16 bodies of
-  the largest size are processed at a time. A request waits for room in arrival order, at most until the read timeout
-  has passed since its request head was read; then its connection is closed without an answer.
+  across the whole server, not per client (T19). With the defaults (2 MiB bodies, 32 MiB budget) 16 bodies of the
+  largest size are processed at a time, more when they are smaller. A request waits for room in arrival order, at most
+  until the read timeout has passed since its request head was read; then its connection is closed without an answer.
 - **Disk guard.** Checked after the channel and the write key (I7, I16): while the data volume has less free space
   than `storage.min_free_bytes`, ingest gets 507 `Insufficient Storage` (T8 body, one LF by default), nothing is
   stored, and the minimum-interval timer and the daily counter stay as they are. Reads, annotate, delete and the
@@ -532,9 +534,9 @@ synthetic ids and keys.
    limit gives 413; the form endpoint with encoded and raw brackets and each Content-Type variant.
 8. Read modes and precedence; newest-first; `date` on instance-zone day boundaries; `skip`; row cap for `n=6000`; `[]`
    when empty; unpadded date; unknown parameters ignored; no selector and no key on a public channel gives 200 and an array.
-9. Errors: 400, 403, 404, 413, 429 and 507 bodies and Content-Types. Default configuration: two posts 100 ms apart are
-   both stored. With `ingest.min_interval_ms` set: the second gets 403 and does not restart the timer. Partial store at
-   the daily cap when a cap is set.
+9. Errors: 400, 403, 404, 413, 429 bodies and Content-Types. Default configuration: two posts 100 ms apart are both
+   stored. With `ingest.min_interval_ms` set: the second gets 403 and does not restart the timer. Partial store at the
+   daily cap when a cap is set.
 10. Annotate: match, no match (200), duplicate timestamps (one updated), empty comment removes.
 11. Delete by user key; daily counter not reset.
 12. CORS header on success and error; OPTIONS.
@@ -549,9 +551,3 @@ synthetic ids and keys.
 17. Id allocation: the first native channel id is at or above `ids.native_start`; importing a legacy id below it
     succeeds unchanged while native objects exist; importing an id in use is rejected and nothing is renumbered.
 18. Optional, direct listener only: a request target with a raw space in `start=` is parsed per T12a.
-19. Hardening limits: a bulk body with more points than `ingest.max_points_per_request` gets 413 also for an unknown
-    channel; with less free space than `storage.min_free_bytes`, a valid ingest gets 507 `Insufficient Storage` with
-    the T8 LF and stores nothing, while an unknown channel, a wrong key and a read still get 404, 403 and 200; once a
-    client has used up `ingest.failed_key_throttle`, a repeated wrong key gets 403 without a lookup and its valid key
-    200; a body beyond `ingest.parse_budget_bytes` waits and is closed without an answer after the read timeout, and
-    bodies still arriving hold no part of the budget.
