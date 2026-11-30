@@ -43,7 +43,9 @@ type Options struct {
 	WriteTimeout time.Duration
 	// MaxConnections caps the connections open at a time on the listeners
 	// passed to Serve (http.max_connections; 0 = no cap). When the cap is
-	// reached the oldest idle or head-less connection is given up.
+	// reached the oldest idle or head-less connection is given up, else the
+	// oldest whose reply has made no write progress for
+	// wire.DefaultWriteStall.
 	MaxConnections int
 	// MaxConnectionsPerIP caps the connections of one remote address
 	// (http.max_connections_per_ip; 0 = no limit); trusted proxies are

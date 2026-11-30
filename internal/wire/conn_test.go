@@ -86,6 +86,8 @@ type serverOpts struct {
 	proxies      *Proxies
 	parseBudget  int64
 	wrap         func(net.Listener) net.Listener
+	ui           http.Handler // replaces the default non-API handler
+	writeStall   time.Duration
 }
 
 // startServer runs the shipped composition of the wire layer (NewServer,
@@ -101,10 +103,13 @@ func startServer(t *testing.T, o serverOpts) *testServer {
 	}
 	st := &stub{hold: make(chan struct{})}
 	api := HTTPHandler(st, HandlerConfig{MaxBody: func() int64 { return o.maxBody }, ParseBudget: func() int64 { return o.parseBudget }, Proxies: o.proxies})
-	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var ui http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "ui %s host=%q", r.Proto, r.Host)
 	})
-	ts := &testServer{addr: ln.Addr().String(), stub: st, conns: NewConns(ConnLimits{Max: o.maxConns, PerSource: o.perSource, Proxies: o.proxies}),
+	if o.ui != nil {
+		ui = o.ui
+	}
+	ts := &testServer{addr: ln.Addr().String(), stub: st, conns: NewConns(ConnLimits{Max: o.maxConns, PerSource: o.perSource, Proxies: o.proxies, WriteStall: o.writeStall}),
 		srv: NewServer(Dispatch(api, ui), ServerConfig{ReadTimeout: o.readTimeout, WriteTimeout: o.writeTimeout})}
 	if o.wrap != nil {
 		ln = o.wrap(ln)

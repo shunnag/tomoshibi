@@ -84,7 +84,7 @@ This page also explains the settings that protect the device path (`/api/v2`) fr
 |---|---|---|---|
 | `http.read_timeout_s` | `--read-timeout-s` | 60 | Reading a request head and its body; minimum 30 (slow devices, SPEC T15). |
 | `http.write_timeout_s` | `--write-timeout-s` | 60 | Writing each reply, counted from the moment it starts; minimum 10 (SPEC A5). |
-| `http.max_connections` | `--max-connections` | 2048 | Open connections at a time. When the cap is reached, the oldest connection that is idle in keep-alive or has not sent a complete request head is closed to admit the new one; only when every connection is busy with a request does the server wait. A Warn line is logged at most once a minute. |
+| `http.max_connections` | `--max-connections` | 2048 | Open connections at a time. When the cap is reached, the oldest connection that is idle in keep-alive or has not sent a complete request head is closed to admit the new one; when there is none, the oldest connection whose reply has made no write progress for 5 s (a client that stopped reading) is closed instead of holding its slot until `http.write_timeout_s`. Only when every connection is busy with a request and making progress does the server wait. A Warn line is logged at most once a minute. |
 | `http.max_connections_per_ip` | `--max-connections-per-ip` | 64 | Open connections from one client address; a connection beyond it is closed at once (Warn, at most once a minute). 0 = no limit. Trusted proxies are exempt. Raise it for a large NAT that shares one address. |
 | `http.idle_timeout_s` | `--idle-timeout-s` | 30 | Keep-alive idle timeout. Only web UI connections stay open between requests; `/api/v2` replies always close. |
 | `http.trusted_proxies` | `--trusted-proxy` (repeatable) | none | Reverse proxies (addresses or CIDR prefixes) whose connections carry forwarded traffic: no raw-space repair, no per-source connection limit, and the client address of their requests is the right-most untrusted `X-Forwarded-For` hop. See [reverse-proxy.md](reverse-proxy.md). |
@@ -187,8 +187,9 @@ NAT64 (`64:ff9b::/96`) and IPv4-compatible IPv6 addresses are judged by the IPv4
   routes and processed inside the parse budget; JSON is checked with one pass and no allocation per
   element, the point count is enforced, and points are built only after the channel and the write key
   were accepted.
-- **Connections**: one address gets at most `http.max_connections_per_ip`; silent and idle connections give
-  way when the global cap is reached; head and body reads keep their 30 s minimum.
+- **Connections**: one address gets at most `http.max_connections_per_ip`; silent and idle connections, and
+  then connections whose reply has not been read for 5 s, give way when the global cap is reached; head and
+  body reads keep their 30 s minimum.
 - **Reads** honour the client: a GET whose client disconnects is cancelled (the routes that change data
   still run to the end for clients that half-close after sending, SPEC T15).
 - **Keys**: user keys and board view tokens are found through a keyed hash (HMAC-SHA-256 with the instance

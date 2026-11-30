@@ -23,6 +23,15 @@ import (
 // connection (DESIGN 8.3 lingering close).
 const DefaultLinger = 2 * time.Second
 
+// DefaultWriteStall is how long a write must have made no progress before
+// a full connection cap may give its connection up (see Conns); writeChunk
+// is the size of the pieces in which a capped connection writes, so that
+// a slow but live reader shows progress.
+const (
+	DefaultWriteStall = 5 * time.Second
+	writeChunk        = 8 << 10
+)
+
 // Options configure the connections of one listener.
 type Options struct {
 	// Direct marks a listener that clients reach without a reverse proxy:
@@ -61,6 +70,10 @@ type Conn struct {
 	src   bool       // counted against the per-source limit
 	elem  *list.Element
 	state atomic.Int32 // http.ConnState reported by net/http (ConnState)
+	// writing is the time (Unix ns) at which the write in progress started
+	// or last made progress; 0 while no write is in progress. Only
+	// connections holding a slot track it.
+	writing atomic.Int64
 
 	// Read state; net/http never calls Read concurrently.
 	headRead bool
@@ -155,6 +168,34 @@ func (c *Conn) headTooLarge() {
 	c.pending, c.pendErr = nil, io.EOF
 }
 
+// Write writes p. A connection that holds a slot of the cap writes in
+// pieces of writeChunk bytes and records when the write last made
+// progress, so that the cap can tell a stalled writer (a client that
+// stopped reading) from a slow one; other connections write p as is.
+func (c *Conn) Write(p []byte) (int, error) {
+	if !c.slot {
+		return c.Conn.Write(p)
+	}
+	defer c.writing.Store(0)
+	written := 0
+	for written < len(p) {
+		c.writing.Store(time.Now().UnixNano())
+		n, err := c.Conn.Write(p[written:min(written+writeChunk, len(p))])
+		written += n
+		if err != nil {
+			return written, err
+		}
+	}
+	return written, nil
+}
+
+// stalled reports whether a write has been in progress without progress
+// for at least d at now.
+func (c *Conn) stalled(now time.Time, d time.Duration) bool {
+	w := c.writing.Load()
+	return w != 0 && now.Sub(time.Unix(0, w)) >= d
+}
+
 // CloseWrite shuts down the writing side (net/http calls it before closing
 // a connection whose request body it did not finish reading).
 func (c *Conn) CloseWrite() error {
@@ -183,9 +224,11 @@ func (c *Conn) Close() error {
 	return nil
 }
 
-// evict closes a connection that holds a slot but is idle in keep-alive or
-// has not sent a complete request head yet, at once and without a
-// lingering close (there is no reply to protect), and releases its slot.
+// evict closes a connection that holds a slot but is idle in keep-alive,
+// has not sent a complete request head yet, or is a stalled writer, at
+// once and without a lingering close (there is no reply to protect, or
+// none that the client takes), and releases its slot. A stalled write
+// fails and the handler behind it ends.
 // net/http, blocked in a read on it, sees the error and gives up the
 // connection; its own Close is then a no-op. If the client's bytes are
 // still unread on the socket (net/http had not read the partial head yet),
@@ -232,14 +275,18 @@ func (c *Conn) drain(d time.Duration) {
 // When the cap is reached, Accept does not block while there is a
 // connection to give up: it closes the oldest connection that is idle in
 // keep-alive or has not sent a complete request head yet (silent
-// connections cannot lock other clients out) and accepts the new one. Only
-// when every connection is busy with a request does Accept wait, and the
-// client waits in the listen backlog meanwhile. A source over its limit is
+// connections cannot lock other clients out) and accepts the new one; when
+// there is none, it gives up the oldest connection whose write has made no
+// progress for the write-stall time (a client that stopped reading a large
+// reply), instead of letting it hold the slot until the write timeout.
+// Only when every connection is busy with a request and making progress
+// does Accept wait, and the client waits in the listen backlog meanwhile. A source over its limit is
 // refused at once: the new connection is closed. Both cases are logged at
 // Warn, at most once a minute each.
 type Conns struct {
 	sem     chan struct{} // nil: no cap
 	perSrc  int           // 0: no per-source limit
+	stall   time.Duration // write stall after which a capped connection may be given up
 	proxies *Proxies
 	log     *slog.Logger
 	warn    limit.Sampler
@@ -262,16 +309,22 @@ type ConnLimits struct {
 	PerSource int
 	// Proxies are the trusted reverse proxies (http.trusted_proxies).
 	Proxies *Proxies
+	// WriteStall is how long a write must have made no progress before a
+	// full cap may give the connection up; 0 means DefaultWriteStall.
+	WriteStall time.Duration
 	// Log receives the warnings; nil means slog.Default().
 	Log *slog.Logger
 }
 
 // NewConns returns a connection set with the given limits.
 func NewConns(c ConnLimits) *Conns {
-	s := &Conns{idle: make(chan struct{}), perSrc: max(c.PerSource, 0), proxies: c.Proxies, log: c.Log,
+	s := &Conns{idle: make(chan struct{}), perSrc: max(c.PerSource, 0), stall: c.WriteStall, proxies: c.Proxies, log: c.Log,
 		bySrc: map[netip.Addr]int{}, slots: list.New()}
 	if s.log == nil {
 		s.log = slog.Default()
+	}
+	if s.stall <= 0 {
+		s.stall = DefaultWriteStall
 	}
 	close(s.idle)
 	if c.Max > 0 {
@@ -370,16 +423,23 @@ func (s *Conns) unadmit(peer netip.Addr) {
 }
 
 // oldestEvictable returns the oldest slot holder that is idle or has not
-// sent a complete head, or nil.
-func (s *Conns) oldestEvictable() *Conn {
+// sent a complete head, else the oldest whose write has stalled for the
+// write-stall time (stalled reports which), or nil.
+func (s *Conns) oldestEvictable() (victim *Conn, stalled bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for e := s.slots.Front(); e != nil; e = e.Next() {
 		if c := e.Value.(*Conn); c.evictable() {
-			return c
+			return c, false
 		}
 	}
-	return nil
+	now := time.Now()
+	for e := s.slots.Front(); e != nil; e = e.Next() {
+		if c := e.Value.(*Conn); c.stalled(now, s.stall) {
+			return c, true
+		}
+	}
+	return nil, false
 }
 
 // evictRetry is how often a full cap without an evictable connection is
@@ -397,14 +457,21 @@ func (s *Conns) acquire(done <-chan struct{}) error {
 		return nil
 	default:
 	}
-	warned := false
+	warned, warnedStall := false, false
 	for {
-		victim := s.oldestEvictable()
+		victim, stalled := s.oldestEvictable()
 		if !warned {
 			warned = true
 			if ok, n := s.warn.Allow("cap", time.Now()); ok {
 				s.log.Warn("connection cap reached (http.max_connections)", "cap", cap(s.sem),
-					"evicting_idle", victim != nil, "suppressed", n)
+					"evicting_idle", victim != nil && !stalled, "suppressed", n)
+			}
+		}
+		if stalled && !warnedStall {
+			warnedStall = true
+			if ok, n := s.warn.Allow("stall", time.Now()); ok {
+				s.log.Warn("connection cap reached: giving up a connection whose reply has not been read",
+					"source", victim.peer.String(), "stalled_for", s.stall.String(), "suppressed", n)
 			}
 		}
 		if victim != nil {

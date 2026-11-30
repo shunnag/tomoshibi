@@ -205,6 +205,90 @@ func TestCapEvictsIdleKeepAlive(t *testing.T) {
 	}
 }
 
+// TestCapEvictsStalledWriter: a client that stops reading a large reply
+// holds its slot only until its write has made no progress for a few
+// seconds; when the cap is reached it then gives way to a new client
+// instead of holding the slot until the write timeout (security review:
+// stalled writers).
+func TestCapEvictsStalledWriter(t *testing.T) {
+	t.Parallel()
+	big := strings.Repeat("x", 32<<20) // far beyond the socket buffers
+	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/big" {
+			_, _ = io.WriteString(w, big)
+			return
+		}
+		_, _ = io.WriteString(w, "small")
+	})
+	ts := startServer(t, serverOpts{direct: true, maxConns: 1, ui: ui})
+	stalled := ts.dial(t)
+	_, _ = io.WriteString(stalled, "GET /big HTTP/1.1\r\nHost: h\r\n\r\n") // and never read
+	waitStates(t, ts.conns, http.StateActive)
+	start := time.Now()
+	c := ts.dial(t)
+	_ = c.SetReadDeadline(time.Now().Add(20 * time.Second))
+	_, _ = io.WriteString(c, "GET /small HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n")
+	raw, _ := io.ReadAll(c)
+	if !strings.HasPrefix(string(raw), "HTTP/1.1 200 OK") || !strings.HasSuffix(string(raw), "small") {
+		t.Fatalf("new client after %v: %q", time.Since(start), raw)
+	}
+	if d := time.Since(start); d > 15*time.Second {
+		t.Fatalf("new client served after %v", d)
+	}
+	_ = stalled.SetReadDeadline(time.Now().Add(5 * time.Second))
+	n, _ := io.Copy(io.Discard, stalled)
+	if n >= int64(len(big)) {
+		t.Fatalf("the stalled connection received its whole reply (%d bytes)", n)
+	}
+}
+
+// TestCapKeepsSlowReader: a client that reads a large reply slowly but
+// steadily keeps its slot; once it stops reading, the next client is
+// served after the write-stall time.
+func TestCapKeepsSlowReader(t *testing.T) {
+	t.Parallel()
+	big := strings.Repeat("x", 64<<20)
+	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/big" {
+			_, _ = io.WriteString(w, big)
+			return
+		}
+		_, _ = io.WriteString(w, "small")
+	})
+	ts := startServer(t, serverOpts{direct: true, maxConns: 1, ui: ui, writeStall: time.Second})
+	reader := ts.dial(t)
+	_, _ = io.WriteString(reader, "GET /big HTTP/1.1\r\nHost: h\r\n\r\n")
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		buf := make([]byte, 32<<10)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+			if _, err := reader.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	waitStates(t, ts.conns, http.StateActive)
+	c := ts.dial(t)
+	_, _ = io.WriteString(c, "GET /small HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n")
+	if !silent(c, 2500*time.Millisecond) {
+		t.Fatal("a reading client was given up")
+	}
+	close(stop)
+	<-done
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	raw, _ := io.ReadAll(c)
+	if !strings.HasSuffix(string(raw), "small") {
+		t.Fatalf("new client after the reader stopped: %q", raw)
+	}
+}
+
 // TestTrustedProxy: connections from a trusted proxy are exempt from the
 // per-source limit and get no raw-space repair (forwarded traffic), and
 // the client address of their requests is the right-most untrusted
