@@ -214,6 +214,9 @@ func (s *BoardService) Create(ctx context.Context, a domain.Actor, in BoardInput
 		}
 		if err == nil && created {
 			s.log.Info("default board recreated", "board", b.ID, "channel", c.ID, "user", a.UserID)
+			if b.Visibility == domain.VisibilityPublic {
+				b, err = s.store.Boards().Update(ctx, b.ID, VisibilityPatch(b, b.Visibility, now))
+			}
 		}
 		return b, created, err
 	}

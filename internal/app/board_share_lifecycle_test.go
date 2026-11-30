@@ -79,6 +79,15 @@ func TestBoardVisibilityLifecycle(t *testing.T) {
 		t.Fatalf("view-token read after PATCH private: %d", code)
 	}
 
+	// A default board created again as public (POST /boards with the
+	// channel after the old one was deleted) has its token at once.
+	f.owner.expect("DELETE", bPath, nil, nil, 204)
+	var again struct{ ID int64 }
+	f.owner.expect("POST", "/api/t1/boards", map[string]any{"channel": ch, "visibility": "public"}, nil, 201).json(t, &again)
+	if s := share(fmt.Sprintf("/api/t1/boards/%d", again.ID)); s.Visibility != "public" || s.ViewToken == nil {
+		t.Fatalf("default board created public: %+v", s)
+	}
+
 	// A board created public has its token at once.
 	var created struct{ ID int64 }
 	f.owner.expect("POST", "/api/t1/boards", map[string]any{"name": "Lobby", "visibility": "public"}, nil, 201).json(t, &created)

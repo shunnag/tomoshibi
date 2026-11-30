@@ -139,6 +139,11 @@
   color: var(--text-muted);
 }
 
+/* A grid cell stretches its item: keep check boxes at the start of the row. */
+.setting input[type="checkbox"] {
+  justify-self: start;
+}
+
 .inline {
   display: flex;
   gap: 0.5rem;

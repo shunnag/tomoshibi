@@ -62,6 +62,10 @@ function BoardSettingsForm({ board }: { board: Board }) {
     visibility: board.visibility,
     background: board.background ?? "",
   }));
+  // The visibility the form was opened with: a save that leaves it alone
+  // does not send it, so it never undoes a change made on the share page
+  // meanwhile (a visibility change issues or revokes the view token).
+  const [openedWith] = useState(board.visibility);
   const [saved, setSaved] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const fieldErrors = patch.error instanceof ApiError ? patch.error.fieldCodes() : {};
@@ -73,7 +77,7 @@ function BoardSettingsForm({ board }: { board: Board }) {
       {
         name: draft.name.trim(),
         description: draft.description,
-        visibility: draft.visibility,
+        ...(draft.visibility === openedWith ? {} : { visibility: draft.visibility }),
         background: draft.background.trim(),
       },
       {

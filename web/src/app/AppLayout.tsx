@@ -136,6 +136,9 @@ function UserMenu({ label }: { label: string }) {
           <Link to="/profile">{t.nav.profile}</Link>
         </li>
         <li>
+          <Link to="/device-keys">{t.deviceKeys.title}</Link>
+        </li>
+        <li>
           <button
             type="button"
             className="link"

@@ -345,8 +345,3 @@ func (s *BoardService) GenerateDefaultCharts(ctx context.Context, ch int64) (set
 	}
 	return true, nil
 }
-
-// Gallery is implemented by a later M2 work package.
-func (s *BoardService) Gallery(context.Context, int) ([]domain.Board, int64, error) {
-	return nil, 0, ErrNotImplemented
-}

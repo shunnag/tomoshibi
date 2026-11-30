@@ -36,13 +36,9 @@ const write = { "X-Tomoshibi-Request": "1" };
 
 let server: Server | undefined;
 
-// Native controls (date inputs, file pickers) follow the browser's own
-// language, so the browser runs in Japanese like the page.
-test.use({
-  actionTimeout: 15_000,
-  navigationTimeout: 30_000,
-  launchOptions: { args: ["--lang=ja-JP"] },
-});
+// Native controls (date inputs, file pickers) are drawn by the headless
+// browser in its own language (English), whatever the page's language.
+test.use({ actionTimeout: 15_000, navigationTimeout: 30_000 });
 
 test.beforeAll(async () => {
   mkdirSync(shots, { recursive: true });
@@ -630,13 +626,33 @@ test("tour: every page with synthetic data", async ({ page, browser }) => {
   await page.getByRole("button", { name: "「新しいグラフ」の設定" }).click();
   const wizard = page.getByRole("dialog", { name: "グラフを追加" });
   await expect(wizard).toBeVisible();
+  await expect(wizard.getByLabel("チャネル", { exact: true })).toHaveValue(String(chA.id));
   await shot(page, "23-chart-wizard-step1", false);
   await wizard.getByRole("radio", { name: "散布図", exact: true }).check();
   await wizard.getByRole("button", { name: "次へ" }).click();
   await expect(wizard.getByLabel("グラフの名前")).toBeVisible();
   await shot(page, "24-chart-wizard-step2", false);
   await wizard.getByRole("button", { name: "キャンセル" }).click();
+  // The settings page opened while the board was private does not undo a
+  // publication made on the share page meanwhile when it saves.
+  const sharePath = base + "/api/t1/boards/" + String(board.id) + "/share";
+  await ok(await api.put(sharePath, { headers: write, data: { visibility: "private" } }));
   await page.goto(boardUrl + "/settings");
+  await expect(page.getByRole("heading", { name: "ボードの設定" })).toBeVisible();
+  const published = await ok<{ viewToken: string | null }>(
+    await api.put(sharePath, { headers: write, data: { visibility: "public" } }),
+  );
+  expect(published.viewToken).toMatch(/^[0-9a-f]{16}$/);
+  await page
+    .getByLabel("説明", { exact: true })
+    .fill("温室 1 号の一日と、外気温・移動観測のまとめ。");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("保存しました。")).toBeVisible();
+  const after = await ok<{ visibility: string; viewToken: string | null }>(
+    await api.get(sharePath),
+  );
+  expect(after).toMatchObject({ visibility: "public", viewToken: published.viewToken });
+  await page.reload();
   await expect(page.getByRole("heading", { name: "ボードの設定" })).toBeVisible();
   await shot(page, "25-board-settings");
   await page.goto(boardUrl + "/share");

@@ -157,7 +157,7 @@ type Boards interface {
 	Update(ctx context.Context, a domain.Actor, id int64, in BoardInput) (domain.Board, error)
 	Delete(ctx context.Context, a domain.Actor, id int64) error
 	Layout(ctx context.Context, a domain.Actor, id int64, chartHeight *int, tiles []TileLayout) error
-	Gallery(ctx context.Context, page int) ([]domain.Board, int64, error)
+	// The gallery of public boards is ShareService.Gallery.
 
 	Charts(ctx context.Context, a domain.Actor, board int64) ([]domain.Chart, error)
 	CreateChart(ctx context.Context, a domain.Actor, board int64, in ChartInput) (domain.Chart, error)
