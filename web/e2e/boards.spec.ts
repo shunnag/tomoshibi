@@ -26,8 +26,15 @@ test.afterAll(async () => {
   await server?.stop();
 });
 
-async function shot(page: Page, name: string) {
-  await page.screenshot({ path: path.join(shots, "boards-" + name + ".png"), fullPage: true });
+/**
+ * shot saves a screenshot of the full page, or of the viewport only (fullPage
+ * false) while the board editor is open: to capture beyond the viewport,
+ * Chromium lays the page out at 1 x 1 px for a moment, the board page leaves
+ * editing below 720 px (SPEC 4.5), and the editor comes back without its open
+ * dialog or placeholder.
+ */
+async function shot(page: Page, name: string, fullPage = true) {
+  await page.screenshot({ path: path.join(shots, "boards-" + name + ".png"), fullPage });
 }
 
 /** api calls the native API with the session of the page (CSRF header and Origin included). */
@@ -163,12 +170,12 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     await expect(dialog.getByLabel("チャネル", { exact: true })).toHaveValue(String(ch.id));
     await dialog.getByRole("radio", { name: type, exact: true }).check();
     if (shotName) {
-      await shot(page, shotName + "-step1");
+      await shot(page, shotName + "-step1", false);
     }
     await dialog.getByRole("button", { name: "次へ" }).click();
     await setup(dialog);
     if (shotName) {
-      await shot(page, shotName + "-step2");
+      await shot(page, shotName + "-step2", false);
     }
     await dialog.getByRole("button", { name: "追加", exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -202,7 +209,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     expect(await attrs(tiles.nth(0))).toEqual({ left: 0, top: 0, width: 4, height: 3 });
     expect(await attrs(tiles.nth(1))).toEqual({ left: 4, top: 0, width: 4, height: 3 });
     expect(await attrs(tiles.nth(2))).toEqual({ left: 8, top: 0, width: 4, height: 3 });
-    await shot(page, "03-editor");
+    await shot(page, "03-editor", false);
   });
 
   /** dragBy drags a handle by whole grid cells with the mouse. */
@@ -263,7 +270,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
       "data-left",
       "7",
     );
-    await shot(page, "04-editor-moved");
+    await shot(page, "04-editor-moved", false);
     await expect
       .poll(async () => (await charts()).map((x) => [x.id, x.left, x.top, x.width]), {
         timeout: 15_000,
@@ -295,7 +302,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     await dialog.getByLabel("グラフの名前").fill("室温");
     await dialog.getByLabel("表示する件数").fill("50");
     await dialog.getByRole("radio", { name: "なめらかな折れ線グラフ" }).check();
-    await shot(page, "05-chart-settings");
+    await shot(page, "05-chart-settings", false);
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("button", { name: "「室温」を動かす" })).toBeVisible();
@@ -363,7 +370,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await expect(ph).toHaveAttribute("data-left", "6");
-    await shot(page, "06b-placeholder");
+    await shot(page, "06b-placeholder", false);
     await page.getByRole("button", { name: "「新しいグラフ」の設定" }).click();
     const dialog = page.getByRole("dialog", { name: "グラフを追加" });
     await dialog.getByRole("radio", { name: "データ一覧", exact: true }).check();
