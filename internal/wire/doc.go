@@ -11,12 +11,15 @@
 //
 //   - RepairHead (head.go) is a pure function over the first request head of
 //     a connection: Host injected or replaced, HTTP/1.0 /api/v2 requests
-//     upgraded to HTTP/1.1 with Expect dropped, raw spaces in the target
+//     upgraded to HTTP/1.1 with Expect and Transfer-Encoding dropped, raw
+//     spaces in the target
 //     percent-encoded on direct listeners (SPEC T12a), empty lines before
 //     the request line dropped. FuzzRepairHead checks it against net/http.
 //   - Conn and Conns (conn.go) put the repair in front of net/http, answer a
 //     head over MaxHeadBytes with a framed 431, close with a half-close and
-//     a background drain (DefaultLinger), and cap open connections.
+//     a background drain (DefaultLinger), and cap open connections, per
+//     source too, giving up idle and head-less ones first; Proxies
+//     (proxies.go) names the trusted reverse proxies.
 //   - NewServer, Dispatch and HTTPHandler (adapter.go) build the
 //     http.Server (read deadlines, SPEC T17; a write deadline on every
 //     response, SPEC A5), route /api/v2 first and write

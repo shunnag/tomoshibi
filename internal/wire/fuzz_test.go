@@ -6,6 +6,7 @@ package wire
 import (
 	"bufio"
 	"bytes"
+	"io"
 	"net/http"
 	"net/textproto"
 	"strings"
@@ -21,7 +22,12 @@ import (
 //     the injected Host field plus two bytes per encoded space;
 //   - repairing twice changes nothing more (idempotence);
 //   - a head that net/http parses still parses after the repair, with the
-//     same method, target and header fields (Host and Expect aside);
+//     same method, target and header fields (Host and Expect aside), and
+//     the same body framing: ContentLength, TransferEncoding and the body
+//     bytes read from what follows the head;
+//   - an upgraded head is always an /api/v2 request as net/http reads it
+//     (Upgraded implies IsAPIPath of Request.URL.Path), so Dispatch sends
+//     it to the handler whose reply closes the connection;
 //   - an /api/v2 head of version HTTP/1.1 or later leaves the repair with
 //     exactly one Host field that net/http accepts (SPEC T2), and an
 //     upgraded one with HTTP/1.1 and no Expect (T3, T18).
@@ -41,6 +47,15 @@ func FuzzRepairHead(f *testing.F) {
 		"OPTIONS * HTTP/1.1\r\n\r\n",
 		"GET  /api/v2/x  HTTP/1.1\r\n\r\n",
 		"0 /api/v2  HTTP/1.0\n 0\n\n",
+		"POST /api/v2/channels/1/data HTTP/1.0\r\nTransfer-Encoding: chunked\r\nContent-Length: 4\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+		"POST /api/v2/channels/1/data HTTP/1.0\r\nContent-Length: 2\r\nTransfer-Encoding: \r\n chunked\r\n\r\n{}",
+		"POST /api/v2/channels/1/data HTTP/1.0\r\ntransfer-encoding: gzip\r\nContent-Length: 2\r\n\r\n{}",
+		"POST /api/v2/channels/1/data HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+		"GET x:y://h/api/v2/z HTTP/1.0\r\n\r\n",
+		"GET /api/v2/%zz HTTP/1.0\r\n\r\n",
+		"CONNECT h/api/v2/x HTTP/1.0\r\n\r\n",
+		"CONNECT /api/v2/x HTTP/1.0\r\n\r\n",
+		"GET http://h:80?q=/api/v2 HTTP/1.0\r\n\r\n",
 	} {
 		f.Add([]byte(s), true)
 		f.Add([]byte(s), false)
@@ -85,6 +100,21 @@ func FuzzRepairHead(f *testing.F) {
 					t.Fatalf("header %s changed: %q -> %q", k, v, rep.Header[k])
 				}
 			}
+			if rep.ContentLength != orig.ContentLength || strings.Join(rep.TransferEncoding, ",") != strings.Join(orig.TransferEncoding, ",") {
+				t.Fatalf("framing changed: length %d %q -> %d %q\n%q\n%q", orig.ContentLength, orig.TransferEncoding,
+					rep.ContentLength, rep.TransferEncoding, in, out)
+			}
+			ob, oerr := io.ReadAll(orig.Body)
+			rb, rerr := io.ReadAll(rep.Body)
+			if !bytes.Equal(ob, rb) || (oerr == nil) != (rerr == nil) {
+				t.Fatalf("body changed: %q (%v) -> %q (%v)\n%q\n%q", ob, oerr, rb, rerr, in, out)
+			}
+			if info.Upgraded && !IsAPIPath(orig.URL.Path) {
+				t.Fatalf("upgraded a non-API request: %q (path %q)", in, orig.URL.Path)
+			}
+		}
+		if info.Upgraded && repErr == nil && !IsAPIPath(rep.URL.Path) {
+			t.Fatalf("upgraded head is not an API request for net/http: %q (path %q)", out, rep.URL.Path)
 		}
 		if !info.API || repErr != nil {
 			return

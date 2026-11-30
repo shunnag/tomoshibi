@@ -259,3 +259,21 @@ func TestClientAddr(t *testing.T) {
 		t.Errorf("no proxies: %q", got)
 	}
 }
+
+// TestDispatchGuard: should an upgraded head ever reach the non-API side,
+// its reply closes the connection.
+func TestDispatchGuard(t *testing.T) {
+	rest := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ui") })
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "api") })
+	h := Dispatch(api, rest)
+	for _, upgraded := range []bool{false, true} {
+		c := &Conn{head: HeadInfo{Proto: "HTTP/1.0", Upgraded: upgraded}}
+		r := httptest.NewRequest(http.MethodGet, "/index.html", nil)
+		r = r.WithContext(ConnContext(r.Context(), c))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if got := rec.Header().Get("Connection") == "close"; got != upgraded || rec.Body.String() != "ui" {
+			t.Errorf("upgraded=%v: Connection %q, body %q", upgraded, rec.Header().Get("Connection"), rec.Body.String())
+		}
+	}
+}

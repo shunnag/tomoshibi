@@ -29,7 +29,10 @@ type HeadInfo struct {
 	// bytes received.
 	Repaired bool
 	// Upgraded reports an HTTP/1.0 /api/v2 request rewritten to HTTP/1.1,
-	// so that the status line is HTTP/1.1 (SPEC T3).
+	// so that the status line is HTTP/1.1 (SPEC T3). Every
+	// Transfer-Encoding field is dropped with it: net/http ignores
+	// Transfer-Encoding on HTTP/1.0 requests and frames the body by
+	// Content-Length, and the upgrade must not change that.
 	Upgraded bool
 	// HostSet reports that a Host field was injected or replaced (SPEC T2).
 	HostSet bool
@@ -61,7 +64,9 @@ type RepairOptions struct {
 //     spaces around it trimmed: the method is the first token, the version
 //     the last (SPEC T12a);
 //   - for /api/v2 targets: HTTP/1.0 becomes HTTP/1.1 (SPEC T3) and every
-//     Expect field is dropped (SPEC T18: ignored on HTTP/1.0); on HTTP/1.1
+//     Expect field (SPEC T18: ignored on HTTP/1.0) and every
+//     Transfer-Encoding field (net/http frames an HTTP/1.0 body by
+//     Content-Length only) is dropped; on HTTP/1.1
 //     an Expect field without the 100-continue token is dropped (net/http
 //     would answer 417 itself); a missing, repeated or malformed Host is
 //     replaced by one empty Host field (SPEC T2: Host is ignored);
@@ -95,7 +100,7 @@ func RepairHead(b []byte, opt RepairOptions) ([]byte, HeadInfo) {
 	t := target
 	if strings.Contains(t, " ") {
 		if !opt.RawSpaces {
-			info.API = isAPITarget(strings.TrimSpace(t))
+			info.API = isAPITarget(method, strings.TrimSpace(t))
 			return b, info
 		}
 		t = strings.ReplaceAll(strings.Trim(t, " "), " ", "%20")
@@ -104,7 +109,7 @@ func RepairHead(b []byte, opt RepairOptions) ([]byte, HeadInfo) {
 		}
 		info.TargetRepaired, changed = true, true
 	}
-	info.API = isAPITarget(t)
+	info.API = isAPITarget(method, t)
 	v := version
 	if info.API && v == "HTTP/1.0" {
 		v = "HTTP/1.1"
@@ -132,6 +137,9 @@ func RepairHead(b []byte, opt RepairOptions) ([]byte, HeadInfo) {
 		case replaceHost && f.is("Host"):
 			continue
 		case info.API && f.is("Expect") && (info.Upgraded || !hasToken(f.value(), "100-continue")):
+			changed = true
+			continue
+		case info.Upgraded && f.is("Transfer-Encoding"):
 			changed = true
 			continue
 		}
@@ -292,37 +300,18 @@ func hasToken(v, token string) bool {
 	return false
 }
 
-// targetPath returns the path of a raw request target: origin-form up to
-// "?", or the path of an absolute-form target ("" when it has none). It is
-// not percent-decoded.
-func targetPath(t string) string {
-	if !strings.HasPrefix(t, "/") {
-		i := strings.Index(t, "://")
-		if i <= 0 || strings.ContainsAny(t[:i], "/?") {
-			return ""
-		}
-		rest := t[i+3:]
-		j := strings.IndexAny(rest, "/?")
-		if j < 0 || rest[j] == '?' {
-			return ""
-		}
-		t = rest[j:]
+// isAPITarget reports whether a raw request target addresses /api/v2. It
+// reads the target exactly as net/http does (url.ParseRequestURI, with an
+// authority-form CONNECT target read as "http://" + target), so that the
+// repair and Dispatch, which looks at the Request.URL.Path net/http
+// derived, never disagree: a target net/http cannot parse is not an API
+// target (net/http answers it 400 itself).
+func isAPITarget(method, t string) bool {
+	if method == "CONNECT" && !strings.HasPrefix(t, "/") {
+		t = "http://" + t
 	}
-	if k := strings.IndexByte(t, '?'); k >= 0 {
-		t = t[:k]
-	}
-	return t
-}
-
-// isAPITarget reports whether a raw request target addresses /api/v2,
-// with the same answer IsAPIPath gives for the decoded path net/http
-// derives from it.
-func isAPITarget(t string) bool {
-	p := targetPath(t)
-	if u, err := url.PathUnescape(p); err == nil {
-		p = u
-	}
-	return IsAPIPath(p)
+	u, err := url.ParseRequestURI(t)
+	return err == nil && IsAPIPath(u.Path)
 }
 
 // IsAPIPath reports whether a decoded request path is answered by the

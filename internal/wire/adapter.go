@@ -129,11 +129,20 @@ func armWriteDeadline(w http.ResponseWriter, r *http.Request) {
 // Dispatch sends every request whose path IsAPIPath to api and everything
 // else to rest, so that no http.ServeMux ever sees an /api/v2 target (it
 // would redirect while cleaning the path, SPEC T1).
+//
+// Guard: a request whose head the repair upgraded to HTTP/1.1 is always an
+// /api/v2 request (RepairHead and net/http read the target the same way)
+// and its reply closes the connection (ADR 0001). Should one ever reach
+// rest, its reply gets Connection: close too, so that an HTTP/1.0 client
+// is never left on a kept-alive connection it did not ask for.
 func Dispatch(api, rest http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if IsAPIPath(r.URL.Path) {
 			api.ServeHTTP(w, r)
 			return
+		}
+		if h, ok := HeadFromContext(r.Context()); ok && h.Upgraded {
+			w.Header().Set("Connection", "close")
 		}
 		rest.ServeHTTP(w, r)
 	})
