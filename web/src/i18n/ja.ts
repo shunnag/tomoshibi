@@ -167,6 +167,8 @@ export const ja = {
     options: "オプション",
     hideColumn: "非表示フラグの列を加える",
     spreadsheetSafe: "表計算ソフトで数式として扱われないようにする",
+    spreadsheetSafeHint:
+      "= + - @ で始まるコメントや項目名の前に ' を付けて、Excel などが数式として実行しないようにします。Tomoshibi に取り込み直すファイルでは外してください。",
     download: "ダウンロード",
     cancel: "キャンセル",
     invalidRange: "開始日は終了日と同じか、それより前にしてください。",

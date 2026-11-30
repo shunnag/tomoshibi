@@ -166,6 +166,8 @@ export const en: Messages = {
     options: "Options",
     hideColumn: "Add a column with the hidden flag",
     spreadsheetSafe: "Keep spreadsheets from reading cells as formulas",
+    spreadsheetSafeHint:
+      "Puts ' before comments and field names that start with = + - or @, so that Excel and similar programs do not run them as formulas. Turn it off for a file you will import into Tomoshibi again.",
     download: "Download",
     cancel: "Cancel",
     invalidRange: "The start date must not be after the end date.",
