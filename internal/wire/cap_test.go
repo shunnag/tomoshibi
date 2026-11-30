@@ -255,7 +255,7 @@ func TestCapKeepsSlowReader(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, "small")
 	})
-	ts := startServer(t, serverOpts{direct: true, maxConns: 1, ui: ui, writeStall: time.Second})
+	ts := startServer(t, serverOpts{direct: true, maxConns: 1, ui: ui, writeStall: 2 * time.Second})
 	reader := ts.dial(t)
 	_, _ = io.WriteString(reader, "GET /big HTTP/1.1\r\nHost: h\r\n\r\n")
 	stop := make(chan struct{})
@@ -277,7 +277,7 @@ func TestCapKeepsSlowReader(t *testing.T) {
 	waitStates(t, ts.conns, http.StateActive)
 	c := ts.dial(t)
 	_, _ = io.WriteString(c, "GET /small HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n")
-	if !silent(c, 2500*time.Millisecond) {
+	if !silent(c, 3500*time.Millisecond) {
 		t.Fatal("a reading client was given up")
 	}
 	close(stop)

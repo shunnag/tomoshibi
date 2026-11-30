@@ -1114,7 +1114,7 @@ export interface components {
             status: number;
             detail?: string;
             instance?: string;
-            /** @description Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, not_implemented, internal */
+            /** @description Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, insufficient_storage, not_implemented, internal */
             code: string;
             errors?: {
                 field?: string;
