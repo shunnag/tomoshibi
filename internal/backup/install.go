@@ -54,7 +54,7 @@ func install(stage, data string, force bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer lock.Close()
+	defer func() { _ = lock.Close() }()
 	if !force {
 		return "", nonempty
 	}
