@@ -214,11 +214,14 @@ release-snapshot:
 # Documentation checks and the backup/restore proof (docs/ja/operations.md).
 # docs-links checks the relative links, images and #anchors of the Markdown
 # files (part of "make lint"; external URLs are not fetched). restore-proof
-# backs an instance up through the admin API, restores the archive into an
-# empty data directory with the documented manual steps and checks logins,
-# device keys, the user and device key lookup, boards and that the
-# notification targets still open (internal/app/restore_test.go; it also
-# runs in "make test"). docs-images copies the curated screenshots of the
+# backs an instance up through the admin API, restores the downloaded
+# archive with the documented command (tomoshibi backup restore) into an
+# empty data directory and checks the file modes, logins, device keys, the
+# user and device key lookup, the import batch, boards and charts and that
+# the notification target still opens, then --force over a populated
+# directory (cmd/tomoshibi/restore_proof_test.go); it also restores by the
+# manual steps, tar xzf (internal/app/restore_test.go). Both also run in
+# "make test". docs-images copies the curated screenshots of the
 # e2e tour (web/e2e/screenshots/tour, written by "make e2e") into
 # docs/images/, scaled down. Run the tour with TMPDIR=/tmp before it, so
 # that the backup page shows a neutral data directory path:
@@ -236,8 +239,9 @@ lint: docs-links
 docs-links:
 	$(GO) run ./scripts/checklinks $(DOCS_MD)
 
-## restore-proof: backup through the admin API, restore into an empty data directory, check the server
+## restore-proof: backup through the admin API, restore with "tomoshibi backup restore" (and by hand) into an empty data directory, check the server
 restore-proof:
+	$(GO) test ./cmd/tomoshibi -run '^TestRestoreProof$$' -count=1 -v
 	$(GO) test ./internal/app -run '^TestBackupRestore$$' -count=1 -v
 
 ## docs-images: copy the curated e2e tour screenshots into docs/images/ (after make e2e)

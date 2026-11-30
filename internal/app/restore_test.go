@@ -27,14 +27,16 @@ import (
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
 )
 
-// The backup and restore proof (docs/ja/operations.md, "make restore-proof"):
-// an instance with accounts, imported channels with their original ids and
-// keys, a user key, a device key, a board with a chart and a notification
-// target is backed up through the admin API; the archive is restored into
-// an empty data directory with the documented manual steps (unpack the
-// archive into the directory: "tar xzf <archive> -C <data>") and a server
-// started on it must accept the old logins, the old device keys and still
-// open the notification target, which is sealed with secrets.key.
+// The backup and restore proof (docs/ja/operations.md, "make restore-proof")
+// for the manual steps; cmd/tomoshibi/restore_proof_test.go proves the
+// restore command, "tomoshibi backup restore". An instance with accounts,
+// imported channels with their original ids and keys, a user key, a device
+// key, a board with a chart and a notification target is backed up through
+// the admin API; the archive is restored into an empty data directory with
+// the documented manual steps (unpack the archive into the directory:
+// "tar xzf <archive> -C <data>") and a server started on it must accept the
+// old logins, the old device keys and still open the notification target,
+// which is sealed with secrets.key.
 
 // Synthetic values of the proof. The keys are not hex on purpose (imported
 // keys keep any printable form).
