@@ -112,7 +112,7 @@ func TestFailedKeyThrottle(t *testing.T) {
 	if o := read(bad, 70001, readKey); o != core.OK {
 		t.Fatalf("valid read key from a throttled address = %v", o)
 	}
-	if o := ingest(bad, 70001, "1111111111111111"); o != core.Forbidden {
+	if o := ingest(bad, 70001, "c3d4e5f607182930"); o != core.Forbidden {
 		t.Fatalf("another wrong key = %v", o)
 	}
 	// Another channel at the same address keeps its own budget.
