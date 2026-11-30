@@ -12,6 +12,7 @@ the orchestrator, who fixes it.
 make vectors                                   # in-process, prints the PASS/FAIL table
 go run ./compat-tests/runner -run 'c06-' -v    # selected vectors, with every failure message
 go run ./compat-tests/runner -addr 127.0.0.1:8080 -transport-only   # against a running server
+make container-smoke DOCKER_IMAGE=tomoshibi:dev   # an image over TCP: transport set plus seeded vectors
 ```
 
 - **In-process mode** (default) starts the real server stack (`internal/app`) on a fresh temporary
@@ -21,6 +22,13 @@ go run ./compat-tests/runner -addr 127.0.0.1:8080 -transport-only   # against a 
 - **TCP mode** (`-addr host:port`) sends the same bytes over a real socket. It cannot load pre-state:
   vectors with a `given` block are SKIPPED unless `-transport-only` is set, which runs every request
   without pre-state and checks only the transport invariants (below).
+- **Seeded TCP mode** (`-seed DIR`, then `-seeded`) runs stateful vectors with every check against a
+  server the runner does not start (a container image): `-seed DIR -run RE` writes each selected
+  vector's pre-state into its own data directory `DIR/<id>` through the store and exits; the server
+  is started on `DIR/<id>`, and `-addr host:port -seeded -run '^<id>$'` runs that one vector. The
+  server's clock is real, so only vectors whose expectations do not depend on the clock can pass;
+  steps with `advance_ms` fail. `scripts/container-smoke.sh` (`make container-smoke`, CI job
+  `container`) runs the transport set and the clock-independent subset this way against the image.
 - Exit status: 1 when a vector fails, unless `-allow-fail` (for exploration only). `make vectors`
   and CI run strictly: any FAIL fails them. `optional: true` vectors report XFAIL instead of FAIL and
   never fail the run (SPEC T12a).

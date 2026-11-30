@@ -178,11 +178,15 @@ DOCKER_IMAGE   ?= tomoshibi:dev
 DEPLOY_COMPOSE ?= deploy/compose/compose.yaml
 GORELEASER     ?= goreleaser
 
-.PHONY: docker compose-up compose-down release-snapshot
+.PHONY: docker compose-up compose-down release-snapshot container-smoke
 
 ## docker: build the container image $(DOCKER_IMAGE) for this machine's platform
 docker:
 	$(DOCKER) build -f deploy/docker/Dockerfile --build-arg VERSION=$(VERSION) -t $(DOCKER_IMAGE) .
+
+## container-smoke: smoke test of the image $(DOCKER_IMAGE) over TCP: health, transport set, seeded vectors
+container-smoke:
+	GO="$(GO)" ./scripts/container-smoke.sh $(DOCKER_IMAGE)
 
 ## compose-up: build if needed and start the Compose setup (http://localhost/)
 compose-up:

@@ -43,13 +43,9 @@ func (t *inProcess) Prepare(ctx context.Context, g *vector.Given) error {
 		return err
 	}
 	t.dir = dir
-	now := time.Now().UTC().Truncate(time.Millisecond)
-	if g != nil && g.Clock != "" {
-		if now, err = time.Parse(time.RFC3339Nano, g.Clock); err != nil {
-			return fmt.Errorf("given.clock: %w", err)
-		}
+	if t.clock, err = givenClock(g); err != nil {
+		return err
 	}
-	t.clock = core.NewFakeClock(now)
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if t.useTLS {
 		// The TLS listener of the self-signed mode, as "tomoshibi serve
@@ -80,6 +76,42 @@ func (t *inProcess) Dial(ctx context.Context) (net.Conn, error) {
 	}
 	t.app.ServeConn(t.tls.Conn(server))
 	return tls.Client(client, insecureTLS("localhost")), nil
+}
+
+// givenClock returns a fake clock at g.Clock, or at the current time when
+// g has no clock.
+func givenClock(g *vector.Given) (*core.FakeClock, error) {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	if g != nil && g.Clock != "" {
+		var err error
+		if now, err = time.Parse(time.RFC3339Nano, g.Clock); err != nil {
+			return nil, fmt.Errorf("given.clock: %w", err)
+		}
+	}
+	return core.NewFakeClock(now), nil
+}
+
+// seedVector writes the pre-state g into the data directory dir through
+// the real server stack, as Prepare loads it, for a server that is started
+// on dir afterwards (-seed). The fake clock stands at g.Clock while the
+// state is written.
+func seedVector(ctx context.Context, dir string, g *vector.Given) error {
+	clock, err := givenClock(g)
+	if err != nil {
+		return err
+	}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a, err := app.New(ctx, app.Options{DataDir: dir, Clock: clock, Logger: quiet})
+	if err != nil {
+		return err
+	}
+	if g != nil {
+		if err := loadGiven(ctx, a, clock, g); err != nil {
+			_ = a.Close()
+			return fmt.Errorf("fixtures: %w", err)
+		}
+	}
+	return a.Close()
 }
 
 // insecureTLS is the client configuration of -tls: the vectors test the
@@ -231,15 +263,18 @@ func insertPoint(ctx context.Context, s store.Store, loc *time.Location, now tim
 	return nil
 }
 
-// tcpTarget talks to a running server; it cannot load pre-state.
+// tcpTarget talks to a running server; it cannot load pre-state. With
+// seeded, the server was started on a data directory that -seed wrote for
+// the vector, so its pre-state is in place.
 type tcpTarget struct {
-	addr string
-	tls  bool
+	addr   string
+	tls    bool
+	seeded bool
 }
 
 func (t tcpTarget) Prepare(ctx context.Context, g *vector.Given) error {
-	if g.NeedsState() {
-		return fmt.Errorf("%w (use -transport-only, or the in-process mode)", vector.ErrFixturesUnsupported)
+	if g.NeedsState() && !t.seeded {
+		return fmt.Errorf("%w (use -transport-only, -seed and -seeded, or the in-process mode)", vector.ErrFixturesUnsupported)
 	}
 	return nil
 }
@@ -257,5 +292,13 @@ func (t tcpTarget) Dial(ctx context.Context) (net.Conn, error) {
 	return d.DialContext(ctx, "tcp", t.addr)
 }
 
-func (t tcpTarget) Advance(time.Duration) error { return nil }
-func (t tcpTarget) Finish() error               { return nil }
+// Advance cannot move the clock of a running server: transport-only runs
+// ignore it, a seeded run fails the step.
+func (t tcpTarget) Advance(d time.Duration) error {
+	if t.seeded && d != 0 {
+		return errors.New("the clock of a running server cannot be moved (-seeded)")
+	}
+	return nil
+}
+
+func (t tcpTarget) Finish() error { return nil }

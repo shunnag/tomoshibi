@@ -173,8 +173,10 @@ fails to build.
 
 ## CI
 
-`.github/workflows/compat-lab.yml` runs `make lab` on `ubuntu-latest` nightly and on demand
-(input `strict` runs with `LAB_FLAGS=`), and uploads `.cache/lab/results` as an artifact.
+`.github/workflows/compat-lab.yml` runs the lab on `ubuntu-latest` nightly, on demand (input `strict`
+runs with `LAB_FLAGS=`) and on pull requests to `main`, and uploads `.cache/lab/results` as an
+artifact. The server under test is the shipped image: the workflow builds `deploy/docker/Dockerfile`
+for `linux/amd64` and runs `make lab SERVER_IMAGE=tomoshibi:lab`.
 
 ## Adding a client
 

@@ -7,6 +7,8 @@
 //	go run ./compat-tests/runner                       in-process mode (no socket)
 //	go run ./compat-tests/runner -addr 127.0.0.1:8080  TCP mode against a running server
 //	go run ./compat-tests/runner -tls                  in-process over TLS (self-signed certificate)
+//	go run ./compat-tests/runner -seed DIR -run RE     write the pre-state of each selected vector into DIR/<id>
+//	go run ./compat-tests/runner -addr H:P -seeded -run '^ID$'   TCP mode against a server started on DIR/ID
 //
 // In-process mode builds the real server stack (internal/app) on a fresh
 // temporary data directory per vector, loads the vector's pre-state through
@@ -14,6 +16,16 @@
 // pipe. TCP mode cannot load pre-state: stateful vectors are skipped unless
 // -transport-only is given, which runs every request and checks only the
 // transport invariants of SPEC 1.1.
+//
+// -seed and -seeded run stateful vectors against a server under test that
+// the runner does not control (a container image): -seed writes each
+// selected vector's pre-state into its own data directory DIR/<id>
+// through the store, as the in-process mode loads it, and exits; the
+// server is then started on DIR/<id>, and -seeded runs that one vector
+// over TCP with every check. The server's clock is real, so only vectors
+// whose expectations do not depend on the server's clock can pass this
+// way (scripts/container-smoke.sh selects them); steps with advance_ms
+// fail.
 //
 // With -tls every connection is TLS: in-process, the server side is the
 // TLS connection of the self-signed mode (internal/tlsx) under the same
@@ -27,6 +39,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
@@ -56,6 +69,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	timeout := fs.Duration("timeout", 10*time.Second, "wait for each response")
 	verbose := fs.Bool("v", false, "print every failure message")
 	useTLS := fs.Bool("tls", false, "talk TLS (in-process: self-signed listener; the certificate is not verified, testing only)")
+	seedDir := fs.String("seed", "", "write the pre-state of each selected vector into DIR/<vector id> and exit")
+	seeded := fs.Bool("seeded", false, "TCP mode: the server runs on a data directory written by -seed for the one selected vector; check everything")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -78,12 +93,29 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		vs = sel
 	}
+	if *seedDir != "" {
+		for _, v := range vs {
+			if err := seedVector(context.Background(), filepath.Join(*seedDir, v.ID), v.Given); err != nil {
+				fmt.Fprintf(stderr, "seed %s: %v\n", v.ID, err)
+				return 1
+			}
+		}
+		fmt.Fprintf(stdout, "seeded %d vectors into %s\n", len(vs), *seedDir)
+		return 0
+	}
+	if *seeded && (*addr == "" || *transportOnly || len(vs) != 1) {
+		fmt.Fprintln(stderr, "-seeded needs -addr, no -transport-only and exactly one vector selected with -run")
+		return 2
+	}
 	mode := "in-process"
 	newTarget := func() vector.Target { return newInProcess(*useTLS) }
 	if *addr != "" {
 		mode = "tcp " + *addr
-		newTarget = func() vector.Target { return tcpTarget{addr: *addr, tls: *useTLS} }
+		newTarget = func() vector.Target { return tcpTarget{addr: *addr, tls: *useTLS, seeded: *seeded} }
 		*parallel = 1
+		if *seeded {
+			mode += ", seeded"
+		}
 	}
 	if *useTLS {
 		mode += ", TLS"
