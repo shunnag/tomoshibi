@@ -1233,9 +1233,6 @@ export interface components {
             token: string;
             password: string;
         };
-        TokenRequest: {
-            token: string;
-        };
         ForgotRequest: {
             /** Format: email */
             email: string;

@@ -3047,13 +3047,6 @@ components:
           minLength: 8
       required: ["token", "password"]
       additionalProperties: false
-    TokenRequest:
-      type: "object"
-      properties:
-        token:
-          type: "string"
-      required: ["token"]
-      additionalProperties: false
     ForgotRequest:
       type: "object"
       properties:
