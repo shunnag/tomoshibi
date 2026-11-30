@@ -23,7 +23,13 @@ type Handlers struct {
 }
 
 // Serve dispatches one /api/v2 request (the entry point of the wire layer).
+//
+// The request context's cancellation is dropped: a device that sends its
+// request and half-closes the connection (net/http then cancels the
+// context) must still have its data stored and answered. Every call is
+// bounded by the body limit and the row caps.
 func (h *Handlers) Serve(ctx context.Context, r *Request) Response {
+	ctx = context.WithoutCancel(ctx)
 	route, ch := Match(r.Method, r.Path)
 	if route == RouteOptions {
 		return h.Options(ctx, r)

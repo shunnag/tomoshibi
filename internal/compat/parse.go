@@ -42,9 +42,10 @@ func looksLikeForm(b []byte) bool {
 	return bytes.IndexByte(b, '=') >= 0 && b[0] != '{' && b[0] != '['
 }
 
-// decodeObject parses b as one JSON object; ok is false for invalid JSON or
-// a value that is not an object (SPEC I4). Numbers stay json.Number.
-func decodeObject(b []byte) (map[string]any, bool) {
+// decodeObject parses b as one JSON value. valid reports whether b is JSON
+// at all; obj is nil when the value is not an object (SPEC I4). Numbers
+// stay json.Number.
+func decodeObject(b []byte) (obj map[string]any, valid bool) {
 	if !json.Valid(b) {
 		return nil, false
 	}
@@ -54,8 +55,8 @@ func decodeObject(b []byte) (map[string]any, bool) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, false
 	}
-	m, ok := v.(map[string]any)
-	return m, ok
+	obj, _ = v.(map[string]any)
+	return obj, true
 }
 
 // ingestBody is a parsed ingest body.
@@ -74,10 +75,11 @@ func parseIngest(raw []byte, route RouteID) (ingestBody, bool) {
 	}
 	jsonFirst := route != RoutePostURLDataArray || b[0] == '{' || b[0] == '['
 	if jsonFirst {
-		if obj, ok := decodeObject(b); ok {
+		obj, valid := decodeObject(b)
+		switch {
+		case obj != nil:
 			return jsonBody(obj, route), true
-		}
-		if !looksLikeForm(b) {
+		case valid || !looksLikeForm(b): // JSON but not an object, or neither JSON nor a form
 			return ingestBody{}, false
 		}
 	}
@@ -309,7 +311,11 @@ func parsePut(raw []byte) (putBody, bool) {
 	if len(b) == 0 {
 		return out, false
 	}
-	if obj, ok := decodeObject(b); ok {
+	obj, valid := decodeObject(b)
+	if valid && obj == nil {
+		return out, false // JSON, but not an object (I4)
+	}
+	if obj != nil {
 		if s, ok := obj["writeKey"].(string); ok {
 			out.writeKey = &s
 		}

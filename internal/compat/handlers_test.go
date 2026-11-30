@@ -69,6 +69,8 @@ func TestParseIngest(t *testing.T) {
 		{"garbage", RoutePostData, "{oops", false, nil, nil},
 		{"trailing data", RoutePostData, `{"d1":1} {"d1":2}`, false, nil, nil},
 		{"broken JSON with =", RoutePostData, `{"a=1"`, false, nil, nil},
+		{"JSON string with =", RoutePostData, `"d1=5"`, false, nil, nil},
+		{"JSON number", RoutePostDataArray, `5`, false, nil, nil},
 		{"array on urldataarray", RoutePostURLDataArray, `[{"d1":1}]`, false, nil, nil},
 		{"no form on urldataarray", RoutePostURLDataArray, "hello", false, nil, nil},
 	}
@@ -130,6 +132,7 @@ func TestParsePut(t *testing.T) {
 		{`{"writeKey":"k","created":"x","hide":"maybe"}`, true, nil, nil},
 		{"writeKey=k&created=2026-11-30T02%3A00%3A00.000Z&hide=1&cmnt=a+b", true, strp("a b"), &tr},
 		{`{"writeKey":`, false, nil, nil},
+		{`"cmnt=x"`, false, nil, nil},
 		{"", false, nil, nil},
 	}
 	for i, c := range cases {
