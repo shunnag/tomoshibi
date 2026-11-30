@@ -668,6 +668,18 @@ func TestRejectionsCountedInMemory(t *testing.T) {
 	if res := f.ingest(70002, t0); res.Outcome != core.OK {
 		t.Fatalf("empty request on a capped channel = %+v", res)
 	}
+	// A request with an unparseable created goes to Points.Ingest, which
+	// rejects it for the cap and still counts the bad created value (C9).
+	if res := f.ingest(70002, t0, point(4, text("not a time"))); res.Outcome != core.DailyCap || res.Dropped != 1 {
+		t.Fatalf("cap with a bad created = %+v", res)
+	}
+	if st, _ := f.st.Channels().State(ctx(t), 70002); st.BadCreated != st2.BadCreated+1 {
+		t.Fatalf("bad created counter = %d, want %d", st.BadCreated, st2.BadCreated+1)
+	}
+	// The next instance-zone day starts a new count.
+	if res := f.ingest(70002, t0.Add(24*time.Hour), point(5, absent())); res.Outcome != core.OK || res.Stored != 1 {
+		t.Fatalf("next day = %+v", res)
+	}
 }
 
 // TestGalleryScore: an accepted ingest raises the score of the boards that
