@@ -37,8 +37,16 @@ for f in $(list_files); do
   if [ -n "$emails" ]; then
     echo "$f: e-mail address(es): $emails"; fail=1
   fi
-  hexes=$(grep -o -E '(^|[^0-9a-fA-F])[0-9a-f]{16}([0-9a-f]{2}|[0-9a-f]{8})?([^0-9a-fA-F]|$)' "$f" 2>/dev/null | grep -o -E '[0-9a-f]{16,24}' | sort -u || true)
+  case "$f" in
+    # These fixtures and tests contain synthetic binary64 bit patterns and decimal spellings.
+    internal/compat/jsnum/testdata/golden.tsv|\
+    internal/compat/jsnum/testdata/gen-golden.cjs|\
+    internal/compat/jsnum/jsnum_test.go) hexes= ;;
+    *) hexes=$(grep -o -E '(^|[^0-9a-fA-F])[0-9a-f]{16}([0-9a-f]{2}|[0-9a-f]{8})?([^0-9a-fA-F]|$)' "$f" 2>/dev/null | grep -o -E '[0-9a-f]{16,24}' | sort -u || true) ;;
+  esac
   for h in $hexes; do
+    # The JSON string encoder indexes this alphabet to write Unicode escapes.
+    case "$f:$h" in internal/compat/encode/string.go:0123456789abcdef) continue ;; esac
     n=$(printf %s "$h" | wc -c | tr -d ' ')
     case "$n" in 16|18|24) ;; *) continue ;; esac
     if ! grep -qx "$h" "$allow"; then
