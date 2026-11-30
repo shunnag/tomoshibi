@@ -23,6 +23,7 @@ import (
 
 	"github.com/shunnag/tomoshibi/internal/app"
 	"github.com/shunnag/tomoshibi/internal/config"
+	"github.com/shunnag/tomoshibi/internal/tlsx"
 	"github.com/shunnag/tomoshibi/internal/webui"
 	"github.com/shunnag/tomoshibi/internal/wire"
 )
@@ -86,6 +87,9 @@ func usage(w io.Writer) {
   tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--write-timeout-s N]
                    [--max-connections N] [--max-connections-per-ip N] [--idle-timeout-s N]
                    [--trusted-proxy CIDR]... [--min-free-bytes N] [--public-url URL]
+                   [--tls-mode off|acme|files|selfsigned] [--tls-listen ADDR] [--tls-domain NAME]...
+                   [--tls-email E] [--tls-cert F --tls-key F] [--acme-directory URL]
+                   [--tls-redirect-ui=true|false] [--tls-hsts]
                                                     run the server (default command)
   tomoshibi version                                 print the version
   tomoshibi config defaults                         print every setting with its default
@@ -153,7 +157,8 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.Var(&trusted, "trusted-proxy", "address or CIDR prefix of a trusted reverse proxy; repeat for several (see docs/dev/reverse-proxy.md)")
 	minFree := fs.Int64("min-free-bytes", def.Storage.MinFreeBytes,
 		"free space the data volume must keep; below it data sends are answered 507 (0 = off)")
-	publicURL := fs.String("public-url", def.Server.PublicURL, "canonical origin of the web UI, e.g. https://tomoshibi.example.org (server.public_url; empty = the address the browser used)")
+	publicURL := fs.String("public-url", def.Server.PublicURL, "canonical origin of the web UI, e.g. https://tomoshibi.example.org (server.public_url; empty = the address the browser used, or https://<first --tls-domain> in acme mode)")
+	tf := addTLSFlags(fs, def)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -199,11 +204,24 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	tcfg, err := tf.config(fs, abs, logger)
+	if err != nil {
+		fmt.Fprintf(stderr, "tomoshibi serve: %v\n", err)
+		return 2
+	}
+	if *publicURL == "" {
+		*publicURL = tlsx.DefaultPublicURL(tcfg)
+	}
+	tsrv, err := tlsx.New(tcfg)
+	if err != nil {
+		logger.Error("cannot set up TLS", "mode", string(tcfg.Mode), "err", err)
+		return 1
+	}
 
 	a, err := app.New(ctx, app.Options{DataDir: abs, Version: version, Logger: logger,
 		ReadTimeout: time.Duration(*readTimeout) * time.Second, WriteTimeout: time.Duration(*writeTimeout) * time.Second,
 		MaxConnections: *maxConns, MaxConnectionsPerIP: *maxPerIP, IdleTimeout: time.Duration(*idleTimeout) * time.Second,
-		TrustedProxies: proxies, MinFreeBytes: *minFree, PublicURL: *publicURL})
+		TrustedProxies: proxies, MinFreeBytes: *minFree, PublicURL: *publicURL, TLS: tsrv})
 	if err != nil {
 		logger.Error("cannot open the data directory", "dir", abs, "err", err)
 		return 1
@@ -215,6 +233,16 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		logger.Error("cannot listen", "err", err)
 		return 1
 	}
+	var tlsLn net.Listener
+	if tsrv != nil {
+		if tlsLn, err = tf.openTLSListener(stderr); err != nil {
+			for _, ln := range lns {
+				_ = ln.Close()
+			}
+			logger.Error("cannot listen for HTTPS", "err", err)
+			return 1
+		}
+	}
 	addrs := make([]string, len(lns))
 	for i, ln := range lns {
 		addrs[i] = ln.Addr().String()
@@ -222,9 +250,12 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	logger.Info("tomoshibi started", "version", version, "listen", strings.Join(addrs, ","), "data", abs, "web_ui", webui.HasBundle())
 	announceSetup(ctx, a, logger, addrs, abs)
 
-	errc := make(chan error, len(lns))
+	errc := make(chan error, len(lns)+1)
 	for _, ln := range lns {
 		go func() { errc <- a.Serve(ln) }()
+	}
+	if tlsLn != nil {
+		serveHTTPS(ctx, a, tsrv, tlsLn, errc, logger)
 	}
 	select {
 	case err := <-errc:

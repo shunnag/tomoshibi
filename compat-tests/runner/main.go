@@ -6,6 +6,7 @@
 //
 //	go run ./compat-tests/runner                       in-process mode (no socket)
 //	go run ./compat-tests/runner -addr 127.0.0.1:8080  TCP mode against a running server
+//	go run ./compat-tests/runner -tls                  in-process over TLS (self-signed certificate)
 //
 // In-process mode builds the real server stack (internal/app) on a fresh
 // temporary data directory per vector, loads the vector's pre-state through
@@ -13,6 +14,11 @@
 // pipe. TCP mode cannot load pre-state: stateful vectors are skipped unless
 // -transport-only is given, which runs every request and checks only the
 // transport invariants of SPEC 1.1.
+//
+// With -tls every connection is TLS: in-process, the server side is the
+// TLS connection of the self-signed mode (internal/tlsx) under the same
+// wire layer as the HTTPS listener; in TCP mode the runner dials TLS. The
+// runner does not verify the certificate (this flag is for testing only).
 package main
 
 import (
@@ -49,6 +55,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	parallel := fs.Int("parallel", runtime.GOMAXPROCS(0), "vectors run concurrently (in-process mode)")
 	timeout := fs.Duration("timeout", 10*time.Second, "wait for each response")
 	verbose := fs.Bool("v", false, "print every failure message")
+	useTLS := fs.Bool("tls", false, "talk TLS (in-process: self-signed listener; the certificate is not verified, testing only)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -72,11 +79,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		vs = sel
 	}
 	mode := "in-process"
-	newTarget := func() vector.Target { return newInProcess() }
+	newTarget := func() vector.Target { return newInProcess(*useTLS) }
 	if *addr != "" {
 		mode = "tcp " + *addr
-		newTarget = func() vector.Target { return tcpTarget{addr: *addr} }
+		newTarget = func() vector.Target { return tcpTarget{addr: *addr, tls: *useTLS} }
 		*parallel = 1
+	}
+	if *useTLS {
+		mode += ", TLS"
 	}
 	opts := vector.Options{TransportOnly: *transportOnly, Timeout: *timeout}
 	results := make([]vector.Result, len(vs))

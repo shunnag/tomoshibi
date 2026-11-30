@@ -19,6 +19,7 @@ import (
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/core"
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
+	"github.com/shunnag/tomoshibi/internal/tlsx"
 	"github.com/shunnag/tomoshibi/internal/webui"
 	"github.com/shunnag/tomoshibi/internal/wire"
 )
@@ -68,6 +69,10 @@ type Options struct {
 	// PasswordParams are the argon2id parameters of new password hashes
 	// (zero value: auth.DefaultParams); tests use cheap ones.
 	PasswordParams auth.Params
+	// TLS is the TLS mode of the HTTPS listener; nil while tls.mode is
+	// off. Serve its Listener (or ServeConn its Conn) for HTTPS; its rules
+	// for the web UI apply to every listener (see withTLS).
+	TLS *tlsx.Server
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection
@@ -155,7 +160,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.Handle(nativePrefix+"/", native)
 	mux.Handle("/", webui.Handler())
-	a.handler = recoverPanics(o.Logger, wire.Dispatch(api, mux))
+	a.handler = recoverPanics(o.Logger, wire.Dispatch(api, withTLS(mux, o.TLS, o.PublicURL)))
 	a.srv = wire.NewServer(a.handler, wire.ServerConfig{
 		ReadTimeout:  o.ReadTimeout,
 		WriteTimeout: o.WriteTimeout,

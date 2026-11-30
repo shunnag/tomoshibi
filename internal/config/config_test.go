@@ -69,7 +69,8 @@ func TestWriteDefaults(t *testing.T) {
 	}
 	out := b.String()
 	for _, want := range []string{"[storage]", "data_dir = \"./tomoshibi-data\"", "listen = [\":80\"]", "[compat]", "trailing_newline = true", "max_body_bytes = 2097152",
-		"min_free_bytes = 268435456", "max_points_per_request = 10000", "parse_budget_bytes = 33554432", "concurrent_large_reads = 4"} {
+		"min_free_bytes = 268435456", "max_points_per_request = 10000", "parse_budget_bytes = 33554432", "concurrent_large_reads = 4",
+		"tls_listen = \":443\"", "[tls]", "mode = \"off\"", "domains = []", "redirect_ui = true", "hsts = false"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q", want)
 		}
