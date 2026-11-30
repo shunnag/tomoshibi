@@ -102,7 +102,7 @@ func unpack(from, stage string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	r := bufio.NewReader(f)
 	const magic = "SQLite format 3\x00"
 	if prefix, _ := r.Peek(len(magic)); string(prefix) == magic {
@@ -112,7 +112,7 @@ func unpack(from, stage string) error {
 	if err != nil {
 		return err
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	tr := tar.NewReader(gz)
 	for {
 		h, err := tr.Next()

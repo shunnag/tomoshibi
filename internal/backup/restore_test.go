@@ -90,7 +90,7 @@ func TestRestore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			setting, err := db.Settings().Get(t.Context(), "site.name")
 			if err != nil || setting.Value != `"Test station"` {
 				t.Errorf("restored setting = %+v, %v", setting, err)
@@ -105,7 +105,7 @@ func changeSnapshot(t *testing.T, dir, stmt string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	if _, err := db.Exec(stmt); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestRestoreMigratesOnlyTheCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	var version int
 	if err := db.QueryRow("SELECT MAX(version) FROM schema_migrations").Scan(&version); err != nil || version != sqlite.LatestVersion() {
 		t.Fatalf("restored schema = %d, %v", version, err)
@@ -226,7 +226,7 @@ func TestRestorePopulatedAndLocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer live.Close()
+	defer func() { _ = live.Close() }()
 	for _, force := range []bool{false, true} {
 		if _, err := Restore(t.Context(), archive, data, force); !errors.Is(err, sqlite.ErrLocked) {
 			t.Fatalf("force=%t: %v", force, err)
