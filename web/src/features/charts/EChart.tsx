@@ -20,6 +20,11 @@ export function EChart({ option, ariaLabel }: { option: ChartOption; ariaLabel: 
     }
     const c = echarts.init(node, undefined, { renderer: "canvas" });
     chart.current = c;
+    // When the last drawing finished (performance.now()): the speed check
+    // of the samples page and the end-to-end test wait for it.
+    c.on("finished", () => {
+      node.dataset.renderedAt = String(Math.round(performance.now()));
+    });
     const ro = new ResizeObserver(() => {
       c.resize();
     });

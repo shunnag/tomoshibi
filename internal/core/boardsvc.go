@@ -216,6 +216,10 @@ func (s *BoardService) ChartData(ctx context.Context, a domain.Actor, id int64, 
 	if err != nil {
 		return Series{}, err
 	}
+	switch c.InfoType {
+	case domain.InfoLoc, domain.InfoPhoto:
+		return tileExtras(c, ch, q), nil
+	}
 	o := parseChartOptions(c.Opts)
 	if q.N <= 0 {
 		q.N = o.N
@@ -224,7 +228,43 @@ func (s *BoardService) ChartData(ctx context.Context, a domain.Actor, id int64, 
 		q.Fields = o.Fields
 	}
 	q.Channel = ch.ID
-	return readSeries(ctx, s.store, s.settings.Settings(), s.log, ch, q, c.Type != "list")
+	out, err := readSeries(ctx, s.store, s.settings.Settings(), s.log, ch, q, c.Type != "list")
+	if err == nil && c.Type == "timeline" {
+		out.Thresholds = thresholds(ch, o.Fields)
+	}
+	return out, err
+}
+
+// tileExtras is the data of a location or photo tile: no rows, only the
+// channel location or photo link that the tile shows (SPEC 4.7). These
+// channel settings reach viewers of the board only through such a tile,
+// which the board owner placed there.
+func tileExtras(c domain.Chart, ch domain.Channel, q SeriesQuery) Series {
+	out := Series{Rows: []domain.Point{}, LastSeq: max(q.AfterSeq, 0)}
+	switch c.InfoType {
+	case domain.InfoLoc:
+		if ch.Lat != 0 || ch.Lng != 0 {
+			out.Location = &[2]float64{ch.Lng, ch.Lat}
+		}
+	case domain.InfoPhoto:
+		out.Photo = ch.PhotoID
+	}
+	return out
+}
+
+// thresholds returns the timeline threshold of each shown field (SPEC 4.7:
+// the channel's thresh[dN], default 0.5). Only the shown fields are sent.
+func thresholds(ch domain.Channel, fields []int) map[string]float64 {
+	out := make(map[string]float64, len(fields))
+	for _, f := range fields {
+		k := "d" + strconv.Itoa(f)
+		v, ok := ch.Thresh[k]
+		if !ok {
+			v = 0.5
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // EnsureDefaultCharts creates the first-time default charts of a channel's

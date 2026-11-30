@@ -23,6 +23,13 @@ import { PlaceholderPage } from "./PlaceholderPage";
 const BoardPage = lazy(() =>
   import("../features/boards/BoardPage").then((m) => ({ default: m.BoardPage })),
 );
+// --- charts: chart samples page (help) ---
+const ChartSamplesPage = lazy(() =>
+  import("../features/charts/samples/ChartSamplesPage").then((m) => ({
+    default: m.ChartSamplesPage,
+  })),
+);
+// --- end charts ---
 
 export const plannedRoutes: readonly { path: string; feature: string }[] = [
   { path: "signup", feature: "auth" },
@@ -78,6 +85,14 @@ export const routes: RouteObject[] = [
         element: (
           <Suspense fallback={<Loading />}>
             <BoardPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "help/charts",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ChartSamplesPage />
           </Suspense>
         ),
       },

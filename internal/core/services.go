@@ -89,7 +89,9 @@ type Points interface {
 	// Series returns rows or aggregated buckets for charts in the viewer's
 	// zone (DESIGN conflict 17); hidden rows are excluded when aggregating.
 	Series(ctx context.Context, a domain.Actor, q SeriesQuery) (Series, error)
-	Annotate(ctx context.Context, a domain.Actor, ch, created, seq int64, cmnt *string, hide *bool) error
+	// Annotate changes the comment and/or hide flag of the row (created,
+	// seq) and returns the row (owner or administrator; SPEC 4.7 list).
+	Annotate(ctx context.Context, a domain.Actor, ch, created, seq int64, cmnt *string, hide *bool) (domain.Point, error)
 	DeleteAll(ctx context.Context, a domain.Actor, ch int64) error
 	// ExportCSV streams the CSV of SPEC 4.8 to w.
 	ExportCSV(ctx context.Context, a domain.Actor, q ExportQuery, w io.Writer) error
@@ -122,6 +124,12 @@ type Series struct {
 	Rows    []domain.Point // raw rows (newest first) when not aggregated
 	Buckets []Bucket       // aggregated, oldest first
 	LastSeq int64
+
+	// What a tile needs besides rows (Boards.ChartData only, by tile type;
+	// never sent for other types, DESIGN 11.6):
+	Thresholds map[string]float64 // timeline: threshold of each shown field ("dN")
+	Location   *[2]float64        // location tile: the channel location [lng, lat]; nil = unset
+	Photo      string             // photo tile: the channel photo link; "" = unset
 }
 
 // Bucket is one aggregation interval.

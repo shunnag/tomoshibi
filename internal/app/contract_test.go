@@ -50,6 +50,10 @@ var implemented = map[string][]int{
 	"getBoard":       {200, 404},
 	"listCharts":     {200, 404},
 	"getChartData":   {200, 400, 404},
+	// --- charts ---
+	"getSeries":  {200, 400, 401, 404},
+	"patchPoint": {200, 400, 401, 403, 404},
+	// --- end charts ---
 }
 
 // contract validates every request and response of /api/t1 against the
@@ -426,9 +430,66 @@ func TestContract(t *testing.T) {
 	if len(series.Rows) != 1 {
 		t.Fatalf("range %+v", series)
 	}
-	if r := owner.expect("GET", fmt.Sprintf("/api/t1/charts/%d/data?bucket_min=10&agg=average", charts[0].ID), nil, nil, 400); !strings.Contains(string(r.body), "not_supported") {
-		t.Fatalf("aggregation: %s", r.body)
+	// --- charts: aggregation, series reads and point edits (SPEC 4.7) ---
+	var agg struct {
+		Rows    []any
+		Buckets []struct {
+			TS     int64
+			Start  string
+			Values map[string]*float64
+		}
 	}
+	owner.expect("GET", fmt.Sprintf("/api/t1/charts/%d/data?bucket_min=10&agg=average&tz=Asia/Tokyo", charts[0].ID), nil, nil, 200).json(t, &agg)
+	if len(agg.Rows) != 0 || len(agg.Buckets) != 1 || agg.Buckets[0].Start != "2026-11-30T03:00:00.000Z" ||
+		agg.Buckets[0].Values["d1"] == nil || *agg.Buckets[0].Values["d1"] != 21.75 || len(agg.Buckets[0].Values) != 1 {
+		t.Fatalf("aggregation: %+v", agg)
+	}
+	owner.expect("GET", fmt.Sprintf("/api/t1/charts/%d/data?tz=Mars/Base", charts[0].ID), nil, nil, 400)
+	owner.expect("GET", fmt.Sprintf("/api/t1/charts/%d/data?bucket_min=10&agg=sum&after_seq=1", charts[0].ID), nil, nil, 400)
+	var ser struct {
+		Rows []struct {
+			TS, Seq int64
+			Comment string
+			Hidden  *bool
+		}
+		Buckets []struct{ Values map[string]float64 }
+	}
+	seriesPath := fmt.Sprintf("/api/t1/channels/%d/series", ch.ID)
+	owner.expect("GET", seriesPath+"?bucket_min=60&agg=sum&fields=1,2&tz=UTC", nil, nil, 200).json(t, &ser)
+	if len(ser.Rows) != 0 || len(ser.Buckets) != 1 || ser.Buckets[0].Values["d1"] != 43.5 || ser.Buckets[0].Values["d2"] != 81 {
+		t.Fatalf("series sum: %+v", ser)
+	}
+	owner.expect("GET", seriesPath+"?n=10", nil, nil, 200).json(t, &ser)
+	if len(ser.Rows) != 2 || ser.Rows[0].Comment != "door, open" {
+		t.Fatalf("series rows: %+v", ser)
+	}
+	owner.expect("GET", seriesPath+"?bucket_min=10", nil, nil, 400)
+	owner.expect("GET", "/api/t1/channels/999/series", nil, nil, 404)
+	anon.expect("GET", seriesPath, nil, nil, 401)
+	oldest := ser.Rows[1]
+	rowPath := fmt.Sprintf("/api/t1/channels/%d/points/%d/%d", ch.ID, oldest.TS, oldest.Seq)
+	owner.expect("PATCH", rowPath, map[string]any{"comment": "calibrated", "hidden": true}, nil, 200).json(t, &oldest)
+	if oldest.Comment != "calibrated" || oldest.Hidden == nil || !*oldest.Hidden {
+		t.Fatalf("patched row: %+v", oldest)
+	}
+	owner.expect("GET", fmt.Sprintf("/api/t1/charts/%d/data", charts[0].ID), nil, nil, 200).json(t, &series)
+	if len(series.Rows) != 1 {
+		t.Fatalf("hidden row still charted: %+v", series)
+	}
+	owner.expect("PATCH", rowPath, map[string]any{"comment": strings.Repeat("あ", 65)}, invalid, 400)
+	owner.expect("PATCH", rowPath, map[string]any{"cmnt": "x"}, invalid, 400)
+	owner.expect("PATCH", rowPath, map[string]any{"hidden": true}, map[string]string{"X-Tomoshibi-Request": ""}, 403)
+	owner.expect("PATCH", fmt.Sprintf("/api/t1/channels/%d/points/%d/%d", ch.ID, oldest.TS, oldest.Seq+1000), map[string]any{"hidden": true}, nil, 404)
+	anon.expect("PATCH", rowPath, map[string]any{"hidden": false}, nil, 401)
+	var restored struct {
+		Comment *string
+		Hidden  *bool
+	}
+	owner.expect("PATCH", rowPath, map[string]any{"comment": "", "hidden": false}, nil, 200).json(t, &restored)
+	if restored.Comment != nil || restored.Hidden == nil || *restored.Hidden {
+		t.Fatalf("restored row: %+v", restored)
+	}
+	// --- end charts ---
 	owner.expect("GET", "/api/t1/charts/999/data", nil, nil, 404)
 
 	// CSV export (SPEC 4.8).
