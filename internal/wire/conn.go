@@ -138,7 +138,7 @@ func (c *Conn) headTooLarge() {
 		"Connection: close\r\n\r\n" + body
 	// The reply fits in any socket buffer; the deadline only guarantees
 	// that this write can never hold the connection (SPEC A5).
-	_ = c.Conn.SetWriteDeadline(time.Now().Add(MinWriteTimeout))
+	_ = c.SetWriteDeadline(time.Now().Add(MinWriteTimeout)) // Conn does not override deadlines
 	_, _ = io.WriteString(c.Conn, resp)
 	c.pending, c.pendErr = nil, io.EOF
 }
