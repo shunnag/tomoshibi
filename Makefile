@@ -98,3 +98,25 @@ notices: web-deps
 clean:
 	rm -rf bin web/dist .cache
 	find internal/webui/dist -mindepth 1 ! -name .gitkeep -exec rm -rf {} +
+
+# --- lab ---
+# Client lab (compat-tests/lab, docs/dev/lab.md): unmodified client libraries
+# against a server container on an isolated Docker network. Needs Docker, and
+# network access while the images are built. SERVER_BIN=<linux binary> or
+# SERVER_IMAGE=<image> selects the server under test (default: this tree).
+# M1: the /api/v2 handlers answer 501, so "make lab" tolerates FAIL rows whose
+# status is 501 (LAB_FLAGS=-allow-501); set LAB_FLAGS= to make them fatal.
+LAB_FLAGS ?= -allow-501
+SERVER_BIN ?=
+SERVER_IMAGE ?=
+
+.PHONY: lab lab-clean
+
+## lab: run the client lab and print the PASS/FAIL table
+lab:
+	SERVER_BIN="$(SERVER_BIN)" SERVER_IMAGE="$(SERVER_IMAGE)" LAB_FLAGS="$(LAB_FLAGS)" GO="$(GO)" ./compat-tests/lab/run.sh
+
+## lab-clean: remove the lab's containers, network, volume, images and .cache/lab
+lab-clean:
+	./compat-tests/lab/run.sh clean
+# --- end lab ---

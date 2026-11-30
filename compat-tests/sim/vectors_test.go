@@ -30,7 +30,7 @@ func TestVectorBodies(t *testing.T) {
 		}
 		for i, s := range v.Steps {
 			e := s.Expect
-			if e.Body == nil || !(e.Status == 200 || strings.HasPrefix(e.StatusLine, "HTTP/1.1 200 ")) {
+			if e.Body == nil || (e.Status != 200 && !strings.HasPrefix(e.StatusLine, "HTTP/1.1 200 ")) {
 				continue
 			}
 			line := s.Request.Line

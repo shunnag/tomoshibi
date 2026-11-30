@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# Pinned revisions of the client lab (compat-tests/lab, docs/dev/lab.md).
+# One KEY=VALUE per line (no spaces, no quotes): run.sh reads this file and
+# passes the values to "docker build" as build arguments. The clients are
+# downloaded at these revisions when the lab runs and are never committed.
+# Recorded 2026-11-30; update a pin only together with a lab run.
+
+# Base images: multi-arch index digests (linux/amd64 and linux/arm64).
+IMAGE_ALPINE=alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+IMAGE_PYTHON=python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+IMAGE_NODE=node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+
+# Official Python module (MIT): newest commit of the default branch
+# (2023-03-29, setup.py version 0.2.1), and its HTTP dependency.
+AMBIENT_PYTHON_REPO=https://github.com/AmbientDataInc/ambient-python-lib
+AMBIENT_PYTHON_COMMIT=e3f97b85485767f3ed37b488b8db0228bb3cea48
+PY_REQUESTS_VERSION=2.34.2
+
+# npm clients (MIT): the 1.0.x line with its two dependencies at the newest
+# versions inside its ranges, the 0.1.x line (IP literal era), the Node-RED node.
+AMBIENT_LIB_V1=1.0.4
+AXIOS_VERSION=0.21.4
+QS_VERSION=6.17.1
+AMBIENT_LIB_V0=0.1.5
+REQUEST_VERSION=2.88.2
+NODE_RED_AMBIENT=0.0.4
+
+# Official Arduino library (no licence): compiled for the host at test time
+# against compat-tests/arduino-host; never read, copied or committed.
+# Downloaded by commit, which is what each tag pointed to on 2026-11-30.
+ARDUINO_LIB_REPO=https://github.com/AmbientDataInc/Ambient_ESP8266_lib
+ARDUINO_V105_TAG=v1.0.5
+ARDUINO_V105_COMMIT=afb76fd84703f13e184c07fee6cb6b1248aa8a3a
+ARDUINO_V002_TAG=v0.0.2
+ARDUINO_V002_COMMIT=15631fc805d0ed9d1d791912ae9d22c955aaec9c
