@@ -11,6 +11,7 @@ import (
 	"github.com/shunnag/tomoshibi/internal/compat/encode"
 	"github.com/shunnag/tomoshibi/internal/compat/qsform"
 	"github.com/shunnag/tomoshibi/internal/core"
+	"github.com/shunnag/tomoshibi/internal/domain"
 )
 
 // Handlers serves the class-K routes over a core.Device.
@@ -133,9 +134,13 @@ func (h *Handlers) PutData(ctx context.Context, r *Request, ch int64) Response {
 	return OK()
 }
 
-// GetData handles GET /channels/<ch>/data (SPEC 1.7).
+// GetData handles GET /channels/<ch>/data (SPEC 1.7). Rows are encoded
+// as the database cursor delivers them; the body is complete before the
+// response starts, so Content-Length stays exact (T4).
 func (h *Handlers) GetData(ctx context.Context, r *Request, ch int64) Response {
 	q := qsform.ParseQuery(r.RawQuery)
+	body := append(make([]byte, 0, 4096), '[')
+	rows := 0
 	res, err := h.Device.Read(ctx, core.ReadRequest{
 		Channel:  ch,
 		Creds:    credentials(q),
@@ -145,6 +150,15 @@ func (h *Handlers) GetData(ctx context.Context, r *Request, ch int64) Response {
 		N:        param(q, "n"),
 		Skip:     param(q, "skip"),
 		Received: r.Received,
+		Source:   r.RemoteAddr,
+		Each: func(p domain.Point) error {
+			if rows > 0 {
+				body = append(body, ',')
+			}
+			body = encode.AppendPoint(body, p)
+			rows++
+			return nil
+		},
 	})
 	if err != nil {
 		return h.internal(ctx, "read", ch, err)
@@ -152,7 +166,14 @@ func (h *Handlers) GetData(ctx context.Context, r *Request, ch int64) Response {
 	if res.Outcome != core.OK {
 		return h.status(res.Outcome)
 	}
-	return JSON(encode.AppendPoints(make([]byte, 0, 64+len(res.Points)*48), res.Points), h.config().TrailingNewline)
+	for _, p := range res.Points { // a Device that ignores Each
+		if rows > 0 {
+			body = append(body, ',')
+		}
+		body = encode.AppendPoint(body, p)
+		rows++
+	}
+	return JSON(append(body, ']'), h.config().TrailingNewline)
 }
 
 // DeleteData handles DELETE /channels/<ch>/data (SPEC 1.10).

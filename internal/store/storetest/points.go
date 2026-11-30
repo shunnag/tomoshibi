@@ -4,6 +4,7 @@
 package storetest
 
 import (
+	"context"
 	"errors"
 	"math"
 	"testing"
@@ -485,6 +486,40 @@ func testScan(t *testing.T, open Opener) {
 	})
 	if !errors.Is(err, stop) || calls != 1 {
 		t.Fatalf("Scan did not stop on the callback error: %v after %d calls", err, calls)
+	}
+}
+
+// testEach: Each streams exactly the rows of Query, in the same order, and
+// stops on the callback's error and on the end of its context.
+func testEach(t *testing.T, open Opener) {
+	s := open(t)
+	ch := channelFor(t, s, 70001).ID
+	ingest(t, s, batchAt(ch, nowMs, pt(20, 1), pt(10, 2), pt(20, 3), pt(30, 4)))
+	for _, q := range []store.PointQuery{all(ch), {Channel: ch, From: 15, To: 40, Limit: 2}, {Channel: ch, From: math.MinInt64, To: math.MaxInt64, Skip: 1}} {
+		want := query(t, s, q)
+		var got []domain.Point
+		if err := s.Points().Each(ctx(t), q, func(p domain.Point) error { got = append(got, p); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("Each %+v: %d rows, Query %d", q, len(got), len(want))
+		}
+		for i := range got {
+			if got[i].Seq != want[i].Seq || got[i].Created != want[i].Created {
+				t.Fatalf("Each %+v row %d = %+v, Query %+v", q, i, got[i], want[i])
+			}
+		}
+	}
+	stop := errors.New("stop")
+	calls := 0
+	if err := s.Points().Each(ctx(t), all(ch), func(domain.Point) error { calls++; return stop }); !errors.Is(err, stop) || calls != 1 {
+		t.Fatalf("Each did not stop on the callback error: %v after %d calls", err, calls)
+	}
+	c, cancel := context.WithCancel(ctx(t))
+	cancel()
+	calls = 0
+	if err := s.Points().Each(c, all(ch), func(domain.Point) error { calls++; return nil }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Each with an ended context = %v after %d calls", err, calls)
 	}
 }
 

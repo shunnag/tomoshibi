@@ -153,9 +153,16 @@ type ReadRequest struct {
 	N        Param
 	Skip     Param
 	Received time.Time
+	Source   string // client address (failed-key throttle)
+	// Each, when set, receives the selected rows newest first straight
+	// from the database cursor (ReadResult.Points stays nil), so that a
+	// large read is encoded without collecting its rows first. Its error
+	// stops the read and is returned.
+	Each func(domain.Point) error
 }
 
-// ReadResult carries the selected rows, newest first.
+// ReadResult carries the selected rows, newest first (nil when the request
+// had Each).
 type ReadResult struct {
 	Outcome Outcome
 	Points  []domain.Point

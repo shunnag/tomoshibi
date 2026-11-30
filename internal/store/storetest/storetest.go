@@ -41,17 +41,18 @@ var cases = []struct {
 	name string
 	fn   func(*testing.T, Opener)
 }{
-	{"PointsOrdering", testPointsOrdering},               // R1, I15
-	{"Points1970", testPoints1970},                       // C2, C11
-	{"PointsSparse", testPointsSparse},                   // I10, I12, R6
-	{"PointsRangeEdges", testPointsRangeEdges},           // 1.7, C-11
-	{"IngestDayCounter", testIngestDayCounter},           // 1.6, C-16
-	{"IngestDailyCap", testIngestDailyCap},               // 1.6
-	{"IngestMinInterval", testIngestMinInterval},         // 1.6, C-07
-	{"IngestState", testIngestState},                     // 2.2
-	{"AnnotateEarliest", testAnnotateEarliest},           // 1.9
-	{"DeleteAll", testDeleteAll},                         // 1.10
-	{"Scan", testScan},                                   // 4.8
+	{"PointsOrdering", testPointsOrdering},       // R1, I15
+	{"Points1970", testPoints1970},               // C2, C11
+	{"PointsSparse", testPointsSparse},           // I10, I12, R6
+	{"PointsRangeEdges", testPointsRangeEdges},   // 1.7, C-11
+	{"IngestDayCounter", testIngestDayCounter},   // 1.6, C-16
+	{"IngestDailyCap", testIngestDailyCap},       // 1.6
+	{"IngestMinInterval", testIngestMinInterval}, // 1.6, C-07
+	{"IngestState", testIngestState},             // 2.2
+	{"AnnotateEarliest", testAnnotateEarliest},   // 1.9
+	{"DeleteAll", testDeleteAll},                 // 1.10
+	{"Scan", testScan},
+	{"Each", testEach},                                   // 4.8
 	{"Retention", testRetention},                         // 2.5
 	{"IDsAllKinds", testIDsAllKinds},                     // C.17, C-34
 	{"DeviceKeys", testDeviceKeys},                       // 2.3

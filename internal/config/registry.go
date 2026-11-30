@@ -64,6 +64,7 @@ var Registry = sortedRegistry([]Setting{
 	{Key: KeyIngestParseBudgetBytes, Kind: KindInt, Default: int64(32 << 20), Min: i64(0), Spec: "A5 (hardening)", Doc: "Bytes of /api/v2 request bodies read and processed at the same time across the server; further requests wait within the read timeout. 0 = no budget."},
 	{Key: KeyIngestFailedKeyThrottle, Kind: KindEnum, Default: "off", Enum: []string{"off", "on"}, Spec: "SPEC S-14", Doc: "Throttle repeated wrong-key requests per source and channel."},
 	{Key: KeyReadMaxRows, Kind: KindInt, Default: int64(3000), Min: i64(1), Strict: int64(3000), Spec: "SPEC 1.7, C-11", Doc: "Row cap of an n= read."},
+	{Key: KeyReadConcurrentLargeReads, Kind: KindInt, Default: int64(4), Min: i64(0), Spec: "SPEC 1.7, A5 (hardening)", Doc: "Day, range and days reads (up to read.max_rows_range rows) running at the same time; further ones wait while their client does. 0 = no limit."},
 	{Key: KeyReadMaxRowsRange, Kind: KindInt, Default: int64(100_000), Min: i64(1), Spec: "SPEC 1.7, C-11", Doc: "Safety cap of day, range and days reads (keeps the newest rows)."},
 	{Key: KeyCompatTrailingNewline, Kind: KindBool, Default: true, Strict: false, Spec: "SPEC T7, T8 (A1), C-17", Doc: "Append one LF to JSON success bodies and to error bodies on /api/v2 (never to \"OK\")."},
 	{Key: KeyCompatZonelessT, Kind: KindEnum, Default: "utc", Enum: []string{"utc", "local"}, Spec: "SPEC C6, C-02", Doc: "Zone of zone-less timestamps with a T separator."},
@@ -122,6 +123,7 @@ const (
 	KeyIngestParseBudgetBytes    = "ingest.parse_budget_bytes"
 	KeyReadMaxRows               = "read.max_rows"
 	KeyReadMaxRowsRange          = "read.max_rows_range"
+	KeyReadConcurrentLargeReads  = "read.concurrent_large_reads"
 	KeyCompatTrailingNewline     = "compat.trailing_newline"
 	KeyCompatZonelessT           = "compat.zoneless_t"
 	KeyCompatDailyCapStatus      = "compat.daily_cap_status"

@@ -209,6 +209,11 @@ type Points interface {
 	Ingest(ctx context.Context, b IngestBatch) (IngestOutcome, error)
 	// Query returns rows newest first (created DESC, seq DESC).
 	Query(ctx context.Context, q PointQuery) ([]domain.Point, error)
+	// Each streams the rows of Query to fn straight from the database
+	// cursor, without collecting them; fn's error stops the scan and is
+	// returned, and so is ctx's error when ctx ends meanwhile (the query
+	// stops: a large read whose client went away).
+	Each(ctx context.Context, q PointQuery, fn func(domain.Point) error) error
 	// Scan streams rows oldest first (created ASC, seq ASC) to fn; fn's
 	// error stops the scan and is returned (CSV export, aggregation).
 	Scan(ctx context.Context, q ScanQuery, fn func(domain.Point) error) error

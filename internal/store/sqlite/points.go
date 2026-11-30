@@ -158,6 +158,19 @@ func (p points) Ingest(ctx context.Context, b store.IngestBatch) (store.IngestOu
 
 // Query implements store.Points: newest first (created DESC, seq DESC).
 func (p points) Query(ctx context.Context, q store.PointQuery) ([]domain.Point, error) {
+	out := make([]domain.Point, 0, min(max(q.Limit, 16), 4096))
+	err := p.Each(ctx, q, func(pt domain.Point) error {
+		out = append(out, pt)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Each implements store.Points: the rows of Query, streamed.
+func (p points) Each(ctx context.Context, q store.PointQuery, fn func(domain.Point) error) error {
 	var sb strings.Builder
 	sb.WriteString("SELECT " + pointCols + " FROM points WHERE ch = ? AND ts >= ? AND ts <= ?")
 	args := []any{q.Channel, q.From, q.To}
@@ -174,19 +187,23 @@ func (p points) Query(ctx context.Context, q store.PointQuery) ([]domain.Point, 
 	}
 	rows, err := p.d.db.QueryContext(ctx, sb.String(), args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = rows.Close() }()
-	out := make([]domain.Point, 0, min(max(q.Limit, 16), 4096))
 	var r pointRow
 	dest := r.dest()
 	for rows.Next() {
 		if err := rows.Scan(dest...); err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, r.point())
+		if err := fn(r.point()); err != nil {
+			return err
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func filters(sb *strings.Builder, args *[]any, afterSeq int64, excludeHidden bool, field int) {

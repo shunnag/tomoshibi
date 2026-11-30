@@ -17,6 +17,7 @@ import (
 	"github.com/shunnag/tomoshibi/internal/compat/tsparse"
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/domain"
+	"github.com/shunnag/tomoshibi/internal/limit"
 	"github.com/shunnag/tomoshibi/internal/store"
 )
 
@@ -34,9 +35,10 @@ type DeviceService struct {
 	log      *slog.Logger
 	locs     sync.Map // time zone name -> *time.Location
 
-	rejected rejectCounts
-	scoreMu  sync.Mutex
-	scored   map[int64]int64
+	rejected   rejectCounts
+	scoreMu    sync.Mutex
+	scored     map[int64]int64
+	largeReads limit.Budget // concurrent large reads (read.concurrent_large_reads)
 }
 
 var _ Device = (*DeviceService)(nil)
@@ -382,7 +384,24 @@ func (d *DeviceService) Read(ctx context.Context, r ReadRequest) (ReadResult, er
 	if !allowed {
 		return ReadResult{Outcome: Forbidden}, nil
 	}
-	rows, err := d.store.Points().Query(ctx, d.selection(ch, r, s))
+	q := d.selection(ch, r, s)
+	if q.Limit <= 0 || q.Limit > int(s.Int(config.KeyReadMaxRows)) {
+		// A large read (day, range, days, open range: up to
+		// read.max_rows_range rows): at most read.concurrent_large_reads
+		// run at a time; the others wait while their context lasts.
+		release, err := d.largeReads.Acquire(ctx, 1, s.Int(config.KeyReadConcurrentLargeReads))
+		if err != nil {
+			return ReadResult{}, err
+		}
+		defer release()
+	}
+	if r.Each != nil {
+		if err := d.store.Points().Each(ctx, q, r.Each); err != nil {
+			return ReadResult{}, err
+		}
+		return ReadResult{Outcome: OK}, nil
+	}
+	rows, err := d.store.Points().Query(ctx, q)
 	if err != nil {
 		return ReadResult{}, err
 	}
