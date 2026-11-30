@@ -6,9 +6,15 @@ import { mergeSeries, nextPollDelay, type Row } from "./polling";
 const s = 1000;
 
 describe("nextPollDelay", () => {
-  it("uses the slow bound without an estimate", () => {
+  it("uses the slow bound without rows", () => {
     expect(nextPollDelay([], 0, 5, 300)).toBe(300 * s);
-    expect(nextPollDelay([1000], 2000, 5, 300)).toBe(300 * s);
+  });
+
+  it("without an estimate, waits as long as the newest row is old", () => {
+    // A first point that just arrived: poll soon for the second one.
+    expect(nextPollDelay([1000], 2000, 5, 300)).toBe(5 * s);
+    expect(nextPollDelay([0, 0], 40 * s, 5, 300)).toBe(40 * s);
+    expect(nextPollDelay([0], 4000 * s, 5, 300)).toBe(300 * s);
   });
 
   it("polls shortly after the next expected arrival", () => {

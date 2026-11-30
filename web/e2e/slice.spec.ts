@@ -131,11 +131,8 @@ test("vertical slice: setup, login, channel, data, board, CSV, logout", async ({
     expect(await r.text()).toBe("OK");
   };
 
-  await test.step("data from a device creates one line chart per field", async () => {
-    for (const [i, v] of [21.5, 22.25, 23].entries()) {
-      await post({ d1: v, d2: 40 + i });
-      await page.waitForTimeout(1100);
-    }
+  await test.step("the first data from a device creates one line chart per field", async () => {
+    await post({ d1: 21.5, d2: 40 });
     const tiles = page.locator("li[data-chart]");
     await expect(tiles).toHaveCount(2, { timeout: 20_000 });
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -144,8 +141,7 @@ test("vertical slice: setup, login, channel, data, board, CSV, logout", async ({
     await expect(page).toHaveTitle("チャネル " + String(ch) + " のボード - Tomoshibi");
     await expect(tiles.nth(0).getByRole("heading")).toHaveText("d1");
     await expect(tiles.nth(1).getByRole("heading")).toHaveText("d2");
-    const chart1 = tiles.nth(0).getByRole("img");
-    await expect(chart1).toHaveAttribute("aria-label", /3 件のデータ/);
+    await expect(tiles.nth(0).getByRole("img")).toHaveAttribute("aria-label", /1 件のデータ/);
     await expect(tiles.nth(0).locator("canvas").first()).toBeVisible();
     await expect(tiles.nth(1).locator("canvas").first()).toBeVisible();
     // Side by side on a wide screen (width 4 of 12 columns each).
@@ -154,10 +150,23 @@ test("vertical slice: setup, login, channel, data, board, CSV, logout", async ({
     expect(a && b && b.x > a.x + a.width - 1 && Math.abs(a.y - b.y) < 2).toBe(true);
   });
 
-  await test.step("the board updates by polling", async () => {
-    await post({ d1: 24.5, d2: 44, cmnt: "door, open" });
+  await test.step("the board follows new data by polling", async () => {
     const chart1 = page.locator("li[data-chart]").nth(0).getByRole("img");
-    await expect(chart1).toHaveAttribute("aria-label", /4 件のデータ/, { timeout: 20_000 });
+    const values: [number, number, Record<string, unknown>][] = [
+      [22.25, 41, {}],
+      [23, 42, {}],
+      [24.5, 44, { cmnt: "door, open" }],
+    ];
+    for (const [i, [d1, d2, extra]] of values.entries()) {
+      await post({ d1, d2, ...extra });
+      await expect(chart1).toHaveAttribute(
+        "aria-label",
+        new RegExp(String(i + 2) + " 件のデータ"),
+        {
+          timeout: 30_000,
+        },
+      );
+    }
     await expect(chart1).toHaveAttribute("aria-label", /d1 24\.5/);
     await shot(page, "07-board");
   });
@@ -208,9 +217,12 @@ test("vertical slice: setup, login, channel, data, board, CSV, logout", async ({
     await expect(dialog).toBeHidden();
   });
 
-  await test.step("CSV export of today in local time", async () => {
+  await test.step("CSV export of recent days in local time", async () => {
     await page.getByRole("button", { name: /のデータを CSV でダウンロード$/ }).click();
     const dialog = page.getByRole("dialog", { name: "CSV ダウンロード" });
+    // From yesterday (JST, the instance zone): robust when the run crosses midnight.
+    const yesterday = new Date(Date.now() + 9 * 3600_000 - 86_400_000).toISOString().slice(0, 10);
+    await dialog.getByLabel("開始日").fill(yesterday);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       dialog.getByRole("button", { name: "ダウンロード" }).click(),

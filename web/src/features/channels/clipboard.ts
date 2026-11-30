@@ -19,7 +19,9 @@ export async function copyText(text: string): Promise<boolean> {
   area.value = text;
   area.setAttribute("readonly", "");
   area.className = "visually-hidden";
+  const previous = document.activeElement;
   document.body.appendChild(area);
+  area.focus();
   area.select();
   let ok: boolean;
   try {
@@ -29,5 +31,9 @@ export async function copyText(text: string): Promise<boolean> {
     ok = false;
   }
   area.remove();
+  // Give the focus back to the control that asked (keyboard users).
+  if (previous instanceof HTMLElement) {
+    previous.focus();
+  }
   return ok;
 }

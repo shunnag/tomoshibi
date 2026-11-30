@@ -5,5 +5,5 @@
 // reset, invitations and the profile endpoints of /api/t1 (DESIGN 10.2
 // groups Instance, Setup, Session, Account). Milestone M2 (A2).
 //
-// Dependency direction: imports api/httpx, auth, core, domain.
+// Dependency direction: imports api/httpx, auth, config, core, domain.
 package account

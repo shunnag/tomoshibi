@@ -453,6 +453,44 @@ func TestContract(t *testing.T) {
 	owner.expect("GET", "/api/t1/channels/999/export.csv", nil, nil, 404)
 	anon.expect("GET", fmt.Sprintf("/api/t1/channels/%d/export.csv", ch.ID), nil, nil, 401)
 
+	// Every member of ChannelInput (the owner is an administrator, so the
+	// limit overrides are allowed); synthetic coordinates (CLEANROOM.md).
+	full := map[string]any{
+		"public": true, "showLocation": true, "location": []float64{10.5, 20.25},
+		"photo": "https://example.invalid/photo.png", "createdZone": "utc", "thresholds": map[string]float64{"d1": 1.5},
+		"limits": map[string]any{"minIntervalMs": 0, "dailyCap": 100, "retentionDays": nil},
+	}
+	var got struct {
+		Public, ShowLocation bool
+		Location             []float64
+		Photo, CreatedZone   string
+		Thresholds           map[string]float64
+		Limits               struct{ MinIntervalMs, DailyCap, RetentionDays *int64 }
+	}
+	owner.expect("PATCH", fmt.Sprintf("/api/t1/channels/%d", ch.ID), full, nil, 200).json(t, &got)
+	if !got.Public || !got.ShowLocation || len(got.Location) != 2 || got.Location[0] != 10.5 || got.Location[1] != 20.25 ||
+		got.Photo != "https://example.invalid/photo.png" || got.CreatedZone != "utc" || got.Thresholds["d1"] != 1.5 ||
+		got.Limits.MinIntervalMs == nil || *got.Limits.MinIntervalMs != 0 || got.Limits.DailyCap == nil || *got.Limits.DailyCap != 100 ||
+		got.Limits.RetentionDays != nil {
+		t.Fatalf("full patch: %+v", got)
+	}
+	stored, _ := a.Store.Channels().Get(ctx, ch.ID)
+	if stored.Lat != 20.25 || stored.Lng != 10.5 {
+		t.Fatalf("location stored as lat %v lng %v", stored.Lat, stored.Lng)
+	}
+	owner.expect("PATCH", fmt.Sprintf("/api/t1/channels/%d", ch.ID), map[string]any{"location": nil, "limits": map[string]any{"dailyCap": nil}, "public": false}, nil, 200).json(t, &got)
+	if got.Location != nil || got.Limits.DailyCap != nil || got.Public {
+		t.Fatalf("clearing patch: %+v", got)
+	}
+	for _, bad := range []map[string]any{
+		{"photo": "http://example.invalid/photo.png"},
+		{"location": []float64{10.5, 95}},
+		{"createdZone": "mars"},
+		{"limits": map[string]any{"dailyCap": -5}},
+	} {
+		owner.expect("PATCH", fmt.Sprintf("/api/t1/channels/%d", ch.ID), bad, invalid, 400)
+	}
+
 	// Other callers: a private board is "not found" for anonymous viewers
 	// and other members; a public board is readable by anyone, read-only.
 	anon.expect("GET", fmt.Sprintf("/api/t1/boards/%d", ch.DefaultBoard), nil, nil, 404)

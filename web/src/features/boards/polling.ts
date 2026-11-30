@@ -11,7 +11,10 @@ export type Row = Schemas["Point"];
  * median of the intervals between the newest timestamps; the poll is
  * placed one second after the next expected arrival. A sender that is
  * overdue is polled less often the longer it stays silent. Without an
- * estimate the slow bound is used. The result stays within minS..maxS.
+ * estimate (fewer than two distinct times) the wait is the age of the
+ * newest row: a channel that just received its first point is polled at
+ * the fast bound and slows down while nothing follows; without rows the
+ * slow bound is used. The result stays within minS..maxS.
  */
 export function nextPollDelay(
   timestamps: readonly number[],
@@ -30,7 +33,8 @@ export function nextPollDelay(
     }
   }
   if (gaps.length === 0) {
-    return hi;
+    const newest = ts[ts.length - 1];
+    return newest === undefined ? hi : Math.min(hi, Math.max(lo, now - newest));
   }
   gaps.sort((a, b) => a - b);
   const mid = Math.floor(gaps.length / 2);
