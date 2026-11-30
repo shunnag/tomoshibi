@@ -400,7 +400,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Edit the comment or hide flag of one row */
+        /**
+         * Edit the comment or hide flag of one row
+         * @description Owner or administrator (list chart, SPEC 4.7). Other accounts get 404. comment "" removes the comment; an empty object changes nothing. Answers the row as stored afterwards.
+         */
         patch: operations["patchPoint"];
         trace?: never;
     };
@@ -413,7 +416,7 @@ export interface paths {
         };
         /**
          * Rows or aggregated buckets for a chart
-         * @description Hidden rows are excluded when aggregating; the average divides by the rows that carry the field (SPEC 4.7).
+         * @description Owner or administrator. With bucket_min and agg the rows are aggregated into buckets aligned to the clock of tz (default the instance zone): hidden rows are excluded, the average divides by the rows that carry the field, rows is empty and buckets are oldest first (SPEC 4.7). Aggregation does not combine with after_seq (400): read the window again.
          */
         get: operations["getSeries"];
         put?: never;
@@ -616,7 +619,7 @@ export interface paths {
         };
         /**
          * Data of a chart, authorised by board visibility
-         * @description Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows.
+         * @description Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows. With bucket_min and agg the rows are aggregated as in getSeries (buckets oldest first, rows empty; not with after_seq). By tile type the answer also carries what the tile draws besides rows: thresholds (timeline), location (location tile) or photo (photo tile); location and photo tiles have no rows.
          */
         get: operations["getChartData"];
         put?: never;
@@ -1312,7 +1315,13 @@ export interface components {
         };
         Series: {
             rows?: components["schemas"]["Point"][];
+            /** @description Aggregated buckets, oldest first (only with bucket_min and agg) */
             buckets?: {
+                /**
+                 * Format: int64
+                 * @description Bucket start, epoch ms
+                 */
+                ts: number;
                 /** Format: date-time */
                 start: string;
                 values: {
@@ -1321,6 +1330,14 @@ export interface components {
             }[];
             /** Format: int64 */
             lastSeq: number;
+            /** @description Timeline charts only: threshold of each shown field (channel thresholds, default 0.5) */
+            thresholds?: {
+                [key: string]: number;
+            };
+            /** @description Location tiles only: the channel location [lng, lat]; absent when unset */
+            location?: number[];
+            /** @description Photo tiles only: the channel photo link as stored; absent when unset */
+            photo?: string;
         };
         ImportBatch: {
             /** Format: int64 */
@@ -3181,9 +3198,9 @@ export interface operations {
                 after_seq?: number;
                 /** @description Comma-separated field numbers; default the chart's fields (d1..d8 set to "0" or "1") */
                 fields?: string;
-                /** @description Aggregation bucket in minutes. Not implemented yet: answers 400 invalid_input with an error of code not_supported */
+                /** @description Aggregation bucket in minutes; requires agg */
                 bucket_min?: 10 | 15 | 20 | 30 | 60;
-                /** @description Aggregation function. Not implemented yet: answers 400 invalid_input with an error of code not_supported */
+                /** @description Aggregation function; requires bucket_min */
                 agg?: "average" | "sum";
                 /** @description Viewer IANA time zone; default the instance zone */
                 tz?: string;

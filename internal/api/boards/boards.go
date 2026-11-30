@@ -161,8 +161,12 @@ type pointJSON struct {
 }
 
 type seriesJSON struct {
-	Rows    []pointJSON `json:"rows"`
-	LastSeq int64       `json:"lastSeq"`
+	Rows       []pointJSON        `json:"rows"`
+	Buckets    []httpx.BucketJSON `json:"buckets,omitempty"`
+	LastSeq    int64              `json:"lastSeq"`
+	Thresholds map[string]float64 `json:"thresholds,omitempty"`
+	Location   *[2]float64        `json:"location,omitempty"`
+	Photo      string             `json:"photo,omitempty"`
 }
 
 func pointOf(p domain.Point) pointJSON {
@@ -246,7 +250,8 @@ func (h *Handlers) data(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	out := seriesJSON{Rows: make([]pointJSON, 0, len(s.Rows)), LastSeq: s.LastSeq}
+	out := seriesJSON{Rows: make([]pointJSON, 0, len(s.Rows)), LastSeq: s.LastSeq, Buckets: httpx.BucketsOf(s.Buckets),
+		Thresholds: s.Thresholds, Location: s.Location, Photo: s.Photo}
 	for _, p := range s.Rows {
 		out.Rows = append(out.Rows, pointOf(p))
 	}

@@ -26,6 +26,7 @@ type Deps struct {
 	Reload   func(context.Context) error
 	Channels core.Channels
 	Export   channels.Exporter
+	Points   channels.PointService
 	Boards   boards.Service
 	Guard    httpx.Guard
 	Version  string
@@ -41,6 +42,9 @@ func New(d Deps) http.Handler {
 	(&account.Handlers{Auth: d.Auth, Settings: d.Settings, Reload: d.Reload, Version: d.Version, Guard: d.Guard}).Register(rt)
 	(&channels.Handlers{Channels: d.Channels, Export: d.Export, Log: d.Log}).Register(rt)
 	(&boards.Handlers{Boards: d.Boards}).Register(rt)
+	// --- charts: point edits and series reads (SPEC 4.7) ---
+	(&channels.PointHandlers{Points: d.Points}).Register(rt)
+	// --- end charts ---
 	return d.Guard.Wrap(httpx.WithSession(d.Auth, d.Guard, rt))
 }
 

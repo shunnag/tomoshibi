@@ -821,6 +821,7 @@ paths:
       tags: ["points"]
       summary: "Edit the comment or hide flag of one row"
       operationId: "patchPoint"
+      description: "Owner or administrator (list chart, SPEC 4.7). Other accounts get 404. comment \"\" removes the comment; an empty object changes nothing. Answers the row as stored afterwards."
       parameters:
         - name: "ch"
           in: "path"
@@ -872,7 +873,7 @@ paths:
       tags: ["points"]
       summary: "Rows or aggregated buckets for a chart"
       operationId: "getSeries"
-      description: "Hidden rows are excluded when aggregating; the average divides by the rows that carry the field (SPEC 4.7)."
+      description: "Owner or administrator. With bucket_min and agg the rows are aggregated into buckets aligned to the clock of tz (default the instance zone): hidden rows are excluded, the average divides by the rows that carry the field, rows is empty and buckets are oldest first (SPEC 4.7). Aggregation does not combine with after_seq (400): read the window again."
       parameters:
         - name: "ch"
           in: "path"
@@ -1561,7 +1562,7 @@ paths:
       tags: ["charts"]
       summary: "Data of a chart, authorised by board visibility"
       operationId: "getChartData"
-      description: "Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows."
+      description: "Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows. With bucket_min and agg the rows are aggregated as in getSeries (buckets oldest first, rows empty; not with after_seq). By tile type the answer also carries what the tile draws besides rows: thresholds (timeline), location (location tile) or photo (photo tile); location and photo tiles have no rows."
       parameters:
         - name: "id"
           in: "path"
@@ -1634,7 +1635,7 @@ paths:
         - name: "bucket_min"
           in: "query"
           required: false
-          description: "Aggregation bucket in minutes. Not implemented yet: answers 400 invalid_input with an error of code not_supported"
+          description: "Aggregation bucket in minutes; requires agg"
           schema:
             type: "integer"
             format: "int64"
@@ -1642,7 +1643,7 @@ paths:
         - name: "agg"
           in: "query"
           required: false
-          description: "Aggregation function. Not implemented yet: answers 400 invalid_input with an error of code not_supported"
+          description: "Aggregation function; requires bucket_min"
           schema:
             type: "string"
             enum: ["average", "sum"]
@@ -3276,9 +3277,14 @@ components:
             "$ref": "#/components/schemas/Point"
         buckets:
           type: "array"
+          description: "Aggregated buckets, oldest first (only with bucket_min and agg)"
           items:
             type: "object"
             properties:
+              ts:
+                type: "integer"
+                format: "int64"
+                description: "Bucket start, epoch ms"
               start:
                 type: "string"
                 format: "date-time"
@@ -3291,11 +3297,29 @@ components:
                   oneOf:
                     - type: "number"
                     - type: "null"
-            required: ["start", "values"]
+            required: ["ts", "start", "values"]
             additionalProperties: false
         lastSeq:
           type: "integer"
           format: "int64"
+        thresholds:
+          type: "object"
+          description: "Timeline charts only: threshold of each shown field (channel thresholds, default 0.5)"
+          additionalProperties:
+            type: "number"
+          propertyNames:
+            type: "string"
+            pattern: "^d[1-8]$"
+        location:
+          type: "array"
+          items:
+            type: "number"
+          minItems: 2
+          maxItems: 2
+          description: "Location tiles only: the channel location [lng, lat]; absent when unset"
+        photo:
+          type: "string"
+          description: "Photo tiles only: the channel photo link as stored; absent when unset"
       required: ["lastSeq"]
       additionalProperties: false
     ImportBatch:
