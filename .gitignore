@@ -1,0 +1,21 @@
+# build output
+/dist/
+/bin/
+/web/node_modules/
+/web/dist/
+node_modules/
+# local data
+/data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+# editors / OS
+.DS_Store
+.idea/
+.vscode/
+# research evidence must never be committed
+/OpenAmbient-archive/
+/.research/
