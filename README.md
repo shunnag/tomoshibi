@@ -12,6 +12,8 @@ This is pre-release software: the device API (`/api/v2`) works; the web UI is no
 
 必要なもの / Requirements: Go 1.27, Node.js 26 (npm 11).
 
+Windows 用のバイナリも作っていますが、Windows 上ではまだ誰も動かしておらず、動作は確認していません。 / Windows builds are produced but untested at runtime: nobody has run them yet.
+
 ```sh
 make test      # Go の検査とテスト、Web 側の lint・型検査・単体テスト / Go vet and tests, web lint, type check, unit tests
 make build     # bin/tomoshibi を作成（Web UI を内蔵） / build bin/tomoshibi with the embedded web UI
