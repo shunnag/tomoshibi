@@ -9,6 +9,6 @@
 // milliseconds, and the zone rules of zone-less forms (instance zone, UTC,
 // per-channel override C5a, compat.zoneless_t).
 //
-// M0 state: signatures and a test skeleton; implemented in M1 (W3c). Pure,
-// no I/O; standard library (time/tzdata is embedded by the binary).
+// The caller supplies the request arrival time for absent, null or empty
+// created values (C1) and for parse errors (C9).
 package tsparse
