@@ -53,7 +53,11 @@ func TestGoldenTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	const prefix = "d1="
 	buf := make([]byte, len(prefix), 64)

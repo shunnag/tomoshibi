@@ -62,8 +62,8 @@ func TestAppendChannelShapes(t *testing.T) {
 		monitors = `,"devkeys":["AA:BB","a+%\n"],"alive":{"alive":60,"notify":"103","active":true,"notified":false}` +
 			`,"dmons":[{"field":"d1","num":5,"calc":"avg","eval":"gt","val1":1e-7,"val2":0,"notify":"","active":false,"notified":true},` +
 			`{"field":"d8","num":1,"calc":"min","eval":"in","val1":-3,"val2":1e+21,"notify":"104","active":true,"notified":false}],"createdZone":"local"`
-		lastData = `,"lastdata":{"d2":2.5,"d8":8,"loc":[9,5],"cmnt":"backfill","created":"1969-12-31T23:59:59.999Z","_id":"00011171000000000000002a"}`
 	)
+	lastData := fmt.Sprintf(`,"lastdata":{"d2":2.5,"d8":8,"loc":[9,5],"cmnt":"backfill","created":"1969-12-31T23:59:59.999Z","_id":"%08x%016x"}`, 70001, 42)
 	for _, tc := range []struct {
 		name  string
 		view  domain.ChannelView
