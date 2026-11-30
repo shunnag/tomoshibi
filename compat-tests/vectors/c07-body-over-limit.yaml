@@ -36,7 +36,7 @@ steps:
       status: 413
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Payload Too Large"
+      body: "Payload Too Large\n"
   - name: "read back"
     request:
       line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=10 HTTP/1.1"

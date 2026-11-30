@@ -63,7 +63,7 @@ var Registry = sortedRegistry([]Setting{
 	{Key: KeyIngestFailedKeyThrottle, Kind: KindEnum, Default: "off", Enum: []string{"off", "on"}, Spec: "SPEC S-14", Doc: "Throttle repeated wrong-key requests per source and channel."},
 	{Key: KeyReadMaxRows, Kind: KindInt, Default: int64(3000), Min: i64(1), Strict: int64(3000), Spec: "SPEC 1.7, C-11", Doc: "Row cap of an n= read."},
 	{Key: KeyReadMaxRowsRange, Kind: KindInt, Default: int64(100_000), Min: i64(1), Spec: "SPEC 1.7, C-11", Doc: "Safety cap of day, range and days reads (keeps the newest rows)."},
-	{Key: KeyCompatTrailingNewline, Kind: KindBool, Default: true, Strict: false, Spec: "SPEC T7, C-17", Doc: "Append one LF to JSON success bodies on /api/v2."},
+	{Key: KeyCompatTrailingNewline, Kind: KindBool, Default: true, Strict: false, Spec: "SPEC T7, T8 (A1), C-17", Doc: "Append one LF to JSON success bodies and to error bodies on /api/v2 (never to \"OK\")."},
 	{Key: KeyCompatZonelessT, Kind: KindEnum, Default: "utc", Enum: []string{"utc", "local"}, Spec: "SPEC C6, C-02", Doc: "Zone of zone-less timestamps with a T separator."},
 	{Key: KeyCompatDailyCapStatus, Kind: KindEnum, Default: "429", Enum: []string{"429", "413"}, Spec: "SPEC 1.6, C-08", Doc: "Status answered when the daily cap is exceeded."},
 	{Key: KeyCompatPublicBoardChannel, Kind: KindBool, Default: false, Spec: "SPEC 1.7", Doc: "A channel charted on a public board is readable without a key."},

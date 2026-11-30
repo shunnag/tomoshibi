@@ -51,6 +51,17 @@ func TestFixedResponses(t *testing.T) {
 			t.Errorf("Text(%d) = %q %q", status, r.Body, r.ContentType)
 		}
 	}
+	for _, status := range []int{400, 403, 404, 413, 429, 500} {
+		if r := Error(status, true); string(r.Body) != string(Text(status).Body)+"\n" || r.Status != status || r.ContentType != ContentTypeText {
+			t.Errorf("Error(%d, true) = %q", status, r.Body)
+		}
+		if r := Error(status, false); string(r.Body) != string(Text(status).Body) {
+			t.Errorf("Error(%d, false) = %q", status, r.Body)
+		}
+	}
+	if r := OK(); string(r.Body) != "OK" {
+		t.Errorf("OK = %q", r.Body)
+	}
 	if r := JSON([]byte("[]"), true); string(r.Body) != "[]\n" || r.ContentType != ContentTypeJSON {
 		t.Errorf("JSON with newline = %q", r.Body)
 	}

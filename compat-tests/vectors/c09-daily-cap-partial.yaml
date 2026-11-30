@@ -42,7 +42,7 @@ steps:
       status: 429
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Too Many Requests"
+      body: "Too Many Requests\n"
   - name: "at the cap"
     request:
       line: "POST /api/v2/channels/70001/data HTTP/1.1"
@@ -52,7 +52,7 @@ steps:
       status: 429
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Too Many Requests"
+      body: "Too Many Requests\n"
   - name: "read back"
     request:
       line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=10 HTTP/1.1"

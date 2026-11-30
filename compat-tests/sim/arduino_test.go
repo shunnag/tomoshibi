@@ -89,13 +89,20 @@ func TestReadN3000(t *testing.T) {
 }
 
 func TestReadNon200(t *testing.T) {
-	for _, raw := range [][]byte{
-		resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden"),
-		resp("HTTP/1.1 501 Not Implemented", "text/plain; charset=utf-8", "Not Implemented"),
-		resp("HTTP/1.0 200 OK", "application/json; charset=utf-8", rowN1+"\n"),
+	for _, c := range []struct {
+		raw    []byte
+		waited bool
+	}{
+		{resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden\n"), false},
+		{resp("HTTP/1.1 501 Not Implemented", "text/plain; charset=utf-8", "Not Implemented\n"), false},
+		// SPEC A1: without LF the call reads the error body until its
+		// stream timeout expires.
+		{resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden"), true},
+		{resp("HTTP/1.1 404 Not Found", "text/plain; charset=utf-8", ""), true},
+		{resp("HTTP/1.0 200 OK", "application/json; charset=utf-8", rowN1+"\n"), true},
 	} {
-		if r := Read(raw, 0); r.OK() || r.Line != "" {
-			t.Errorf("Read(%q) = %+v, want failure without a line", raw[:20], r)
+		if r := Read(c.raw, 0); r.OK() || r.Line != "" || r.Waited != c.waited {
+			t.Errorf("Read(%q) = %+v, want failure without a line, waited %v", c.raw, r, c.waited)
 		}
 	}
 }
@@ -199,9 +206,21 @@ func TestGetChannelWaitsWithoutLF(t *testing.T) {
 }
 
 func TestGetChannelNon200(t *testing.T) {
-	r := GetChannel(resp("HTTP/1.1 404 Not Found", "text/plain; charset=utf-8", "Not Found"), 20)
-	if r.OK() || r.Status != 404 || r.WriteKey != "" {
-		t.Fatalf("404: %+v", r)
+	r := GetChannel(resp("HTTP/1.1 404 Not Found", "text/plain; charset=utf-8", "Not Found\n"), 20)
+	if r.OK() || r.Status != 404 || r.WriteKey != "" || r.Waited {
+		t.Fatalf("404 with LF: %+v", r)
+	}
+	// SPEC A1: without LF the call waits for its stream timeout.
+	r = GetChannel(resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden"), 20)
+	if r.OK() || r.Status != 403 || !r.Waited {
+		t.Fatalf("403 without LF: %+v", r)
+	}
+	raw := resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden")
+	if msgs := Check(ArduinoGetChannel, raw, DefaultOptions()); len(msgs) != 1 || !strings.Contains(msgs[0], "A1") {
+		t.Fatalf("Check 403 without LF = %v, want one A1 message", msgs)
+	}
+	if msgs := Check(ArduinoGetChannel, raw, Options{TrailingNewline: false}); len(msgs) != 0 {
+		t.Fatalf("Check 403 without LF, trailing_newline off = %v", msgs)
 	}
 }
 
@@ -237,7 +256,9 @@ func TestCheck(t *testing.T) {
 		{ArduinoGetChannel, jsonResp(level1 + "\n")},
 		{ArduinoGetChannel, jsonResp(ownerHead + "\n")},
 		{None, resp("HTTP/1.1 200 OK", "text/plain; charset=utf-8", "OK")},
-		{ArduinoRead, resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden")},
+		{None, resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden")},
+		{ArduinoRead, resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden\n")},
+		{ArduinoGetChannel, resp("HTTP/1.1 404 Not Found", "text/plain; charset=utf-8", "Not Found\n")},
 	}
 	for _, g := range good {
 		if msgs := Check(g.kind, g.raw, opts); len(msgs) != 0 {
@@ -251,6 +272,8 @@ func TestCheck(t *testing.T) {
 	}{
 		{None, resp("HTTP/1.0 200 OK", "text/plain; charset=utf-8", "OK"), "T3"},
 		{ArduinoRead, jsonResp(rowN1), "T7"},
+		{ArduinoRead, resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden"), "A1"},
+		{ArduinoGetChannel, resp("HTTP/1.1 403 Forbidden", "text/plain; charset=utf-8", "Forbidden"), "A1"},
 		{ArduinoRead, jsonResp("[{\"d1\":1,\n\"created\":\"x\"}]\n"), "T6"},
 		{ArduinoRead, jsonResp(`[{"d2":1,"d1":2,"created":"x"}]` + "\n"), "R2"},
 		{ArduinoRead, jsonResp(`[{"d1":"1","created":"x"}]` + "\n"), "fixed-pattern"},

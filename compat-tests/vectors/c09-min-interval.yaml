@@ -43,7 +43,7 @@ steps:
       status: 403
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Forbidden"
+      body: "Forbidden\n"
   - name: "5050 ms after the first accepted post"
     advance_ms: 4950
     request:

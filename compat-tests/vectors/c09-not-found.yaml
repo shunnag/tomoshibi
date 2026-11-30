@@ -30,7 +30,7 @@ steps:
       status: 404
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Not Found"
+      body: "Not Found\n"
   - name: "non-numeric channel"
     request:
       line: "POST /api/v2/channels/abc/data HTTP/1.1"
@@ -40,7 +40,7 @@ steps:
       status: 404
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Not Found"
+      body: "Not Found\n"
   - name: "unknown path"
     request:
       line: "GET /api/v2/nothing/here HTTP/1.1"
@@ -49,7 +49,7 @@ steps:
       status: 404
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Not Found"
+      body: "Not Found\n"
   - name: "unsupported method"
     request:
       line: "PATCH /api/v2/channels/70001/data HTTP/1.1"
@@ -58,4 +58,4 @@ steps:
       status: 404
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Not Found"
+      body: "Not Found\n"

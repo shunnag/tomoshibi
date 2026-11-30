@@ -30,7 +30,7 @@ steps:
       status: 400
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Invalid JSON format"
+      body: "Invalid JSON format\n"
   - name: "wrong key to unknown channel"
     request:
       line: "POST /api/v2/channels/79999/data HTTP/1.1"
@@ -40,4 +40,4 @@ steps:
       status: 404
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Not Found"
+      body: "Not Found\n"

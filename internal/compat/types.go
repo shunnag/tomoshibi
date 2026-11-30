@@ -54,7 +54,7 @@ const (
 
 // Config is the part of the runtime settings the handlers need.
 type Config struct {
-	TrailingNewline bool  // compat.trailing_newline (T7)
+	TrailingNewline bool  // compat.trailing_newline (T7; error bodies: T8 as amended by A1)
 	DailyCapStatus  int   // compat.daily_cap_status: 429 or 413
 	MaxBodyBytes    int64 // ingest.max_body_bytes (enforced by the wire layer)
 }

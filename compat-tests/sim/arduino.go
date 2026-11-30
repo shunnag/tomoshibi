@@ -85,6 +85,15 @@ func (s *stream) skipHeaders() {
 	}
 }
 
+// rejected consumes the rest of a non-200 reply the way the device calls do
+// (header block, then one line up to LF) and reports whether that waited
+// for the stream timeout (SPEC A1).
+func (s *stream) rejected() bool {
+	s.skipHeaders()
+	s.readUntil('\n')
+	return s.waited
+}
+
 // Status returns the status code a constrained client reads from raw: the
 // three digits after the first occurrence of StatusLiteral, or 0 when the
 // literal is absent or not followed by three digits (SPEC T3).
@@ -104,7 +113,7 @@ type ReadResult struct {
 	// plus the terminating NUL).
 	Truncated bool
 	// Waited: no LF followed the line, so the call returns only when the
-	// stream timeout expires (SPEC T7, C-17).
+	// stream timeout expires (SPEC T7, C-17; for a non-200 reply SPEC A1).
 	Waited bool
 }
 
@@ -113,14 +122,17 @@ type ReadResult struct {
 func (r ReadResult) OK() bool { return r.Status == 200 && !r.Waited }
 
 // Read simulates the official Arduino read() response handling as SPEC
-// Appendix C item 3 describes it: status search by literal, exact 200
-// required, header skip to the blank line, one line up to LF copied into a
-// buffer of bufLen bytes (0 = unlimited).
+// Appendix C item 3 describes it: status search by literal, header skip to
+// the blank line, one line up to LF; exact 200 required for the line to be
+// copied into a buffer of bufLen bytes (0 = unlimited). The line is read up
+// to LF whatever the status, so a non-200 reply whose body has no LF makes
+// the call wait for its stream timeout too (SPEC amendment A1); Line stays
+// empty then.
 func Read(raw []byte, bufLen int) ReadResult {
 	s := &stream{b: raw}
 	r := ReadResult{Status: s.status()}
 	if r.Status != 200 {
-		r.Waited = s.waited
+		r.Waited = s.rejected()
 		return r
 	}
 	s.skipHeaders()
@@ -235,8 +247,10 @@ const (
 )
 
 // GetChannel simulates the official Arduino getchannel() response handling
-// as SPEC C-03 and Appendix C item 4 describe it: status by literal, exact
-// 200 required, header skip, one line up to LF; then for "ch":" and
+// as SPEC C-03 and Appendix C item 4 describe it: status by literal, header
+// skip, one line up to LF (whatever the status: a non-200 reply without LF
+// waits for the stream timeout, SPEC A1), exact 200 required for the
+// extraction; then for "ch":" and
 // "writeKey":" the closing quote-comma is searched from the opening match
 // onward, and without one the extraction runs to the end of the line. The
 // id is converted with a numeric parse that ignores trailing characters;
@@ -248,7 +262,7 @@ func GetChannel(raw []byte, keyBufLen int) ChannelResult {
 	s := &stream{b: raw}
 	r := ChannelResult{Status: s.status()}
 	if r.Status != 200 {
-		r.Waited = s.waited
+		r.Waited = s.rejected()
 		return r
 	}
 	s.skipHeaders()

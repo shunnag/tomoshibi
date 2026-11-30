@@ -34,7 +34,7 @@ steps:
       status: 403
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Forbidden"
+      body: "Forbidden\n"
   - name: "unknown channel"
     request:
       line: "PUT /api/v2/channels/79999/data HTTP/1.1"
@@ -44,7 +44,7 @@ steps:
       status: 404
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Not Found"
+      body: "Not Found\n"
   - name: "bad JSON"
     request:
       line: "PUT /api/v2/channels/70001/data HTTP/1.1"
@@ -54,4 +54,4 @@ steps:
       status: 400
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Invalid JSON format"
+      body: "Invalid JSON format\n"

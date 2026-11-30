@@ -16,8 +16,9 @@ var reasons = map[int]string{
 	http.StatusInternalServerError:   "Internal Server Error",
 }
 
-// Text returns the plain-text error response of status (SPEC T8): no
-// trailing newline, no JSON envelope.
+// Text returns the plain-text error response of status (SPEC T8): the bare
+// reason phrase, no JSON envelope, no trailing newline. It is the body sent
+// with compat.trailing_newline off; Error adds the newline of the default.
 func Text(status int) Response {
 	body, ok := reasons[status]
 	if !ok {
@@ -26,7 +27,21 @@ func Text(status int) Response {
 	return Response{Status: status, ContentType: ContentTypeText, Body: []byte(body)}
 }
 
-// OK is the 200 "OK" response of successful writes (SPEC 1.3, C-06).
+// Error returns the error response of status: Text followed by one LF when
+// trailingNewline is set (SPEC T8 as amended by A1; the same switch,
+// compat.trailing_newline, as the LF after JSON success bodies). Without
+// the LF the official Arduino read() and getchannel() wait for their whole
+// stream timeout on a non-200 reply. Content-Length counts the LF.
+func Error(status int, trailingNewline bool) Response {
+	r := Text(status)
+	if trailingNewline {
+		r.Body = append(r.Body, '\n')
+	}
+	return r
+}
+
+// OK is the 200 "OK" response of successful writes (SPEC 1.3, C-06); it
+// never gets a trailing newline.
 func OK() Response {
 	return Response{Status: http.StatusOK, ContentType: ContentTypeText, Body: []byte("OK")}
 }
@@ -49,5 +64,6 @@ func Preflight() Response {
 	}}
 }
 
-// NotImplemented marks handlers that M1 has not implemented yet.
+// NotImplemented marks handlers that are not implemented (a Handlers
+// without a Device); the body has no trailing newline.
 func NotImplemented() Response { return Text(http.StatusNotImplemented) }

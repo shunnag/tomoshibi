@@ -12,8 +12,10 @@
 // The simulators model the receive side of a socket whose peer has sent a
 // complete response and closed the connection: a read-until-LF call that
 // runs out of bytes before it sees the LF does not return at end-of-stream
-// but only when its stream timeout expires (SPEC T7, C-17). That case is
-// reported as Waited instead of being timed.
+// but only when its stream timeout expires (SPEC T7, C-17). The device calls
+// read that line for non-200 replies too, so an error body without LF stalls
+// them as well (SPEC amendment A1). That case is reported as Waited instead
+// of being timed.
 //
 // Owner rules: the orchestrator or an Opus agent writes these from the SPEC;
 // implementers of the server never edit them to make a test pass. Nothing

@@ -30,7 +30,7 @@ steps:
       status: 403
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Forbidden"
+      body: "Forbidden\n"
   - name: "missing key"
     request:
       line: "POST /api/v2/channels/70001/data HTTP/1.1"
@@ -40,7 +40,7 @@ steps:
       status: 403
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Forbidden"
+      body: "Forbidden\n"
   - name: "numeric key"
     request:
       line: "POST /api/v2/channels/70001/data HTTP/1.1"
@@ -50,7 +50,7 @@ steps:
       status: 403
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Forbidden"
+      body: "Forbidden\n"
   - name: "nothing stored"
     request:
       line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=5 HTTP/1.1"

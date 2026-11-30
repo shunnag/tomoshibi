@@ -34,7 +34,7 @@ steps:
       status: 404
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Not Found"
+      body: "Not Found\n"
   - name: "device key of another user"
     request:
       line: "GET /api/v2/channels/?userKey=9f8e7d6c5b4a392817&devKey=AA:BB:CC:DD:EE:01&level=1 HTTP/1.1"
@@ -43,7 +43,7 @@ steps:
       status: 404
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Not Found"
+      body: "Not Found\n"
   - name: "unknown user key"
     request:
       line: "GET /api/v2/channels/?userKey=000000000000000000&devKey=AA:BB:CC:DD:EE:01&level=1 HTTP/1.1"
@@ -52,4 +52,4 @@ steps:
       status: 403
       headers:
         Content-Type: "text/plain; charset=utf-8"
-      body: "Forbidden"
+      body: "Forbidden\n"

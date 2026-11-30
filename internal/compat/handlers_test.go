@@ -229,37 +229,52 @@ func TestOutcomeMapping(t *testing.T) {
 		{core.DailyCap, nil, 413, 413, "Payload Too Large"},
 		{core.OK, errors.New("disk on fire"), 429, 500, "Internal Server Error"},
 	}
-	for _, c := range cases {
-		dev := &fakeDevice{outcome: c.outcome, err: c.err}
-		h := &Handlers{Device: dev, Config: func() Config { return Config{TrailingNewline: true, DailyCapStatus: c.capCode} }}
-		for _, req := range [][3]string{
-			{"POST", "/api/v2/channels/70001/data", `{"writeKey":"k","d1":1}`},
-			{"POST", "/api/v2/channels/70001/dataarray/", `{"writeKey":"k","data":[{"d1":1}]}`},
-			{"POST", "/api/v2/channels/70001/urldataarray", "writeKey=k&data[0][d1]=1"},
-		} {
-			r := serve(h, req[0], req[1], req[2])
-			if r.Status != c.status || string(r.Body) != c.body || r.ContentType != ContentTypeText {
-				t.Fatalf("%v/%v %s %s = %d %q", c.outcome, c.err, req[0], req[1], r.Status, r.Body)
+	for _, tc := range cases {
+		for _, newline := range []bool{true, false} {
+			c := tc
+			// Error bodies end with LF when compat.trailing_newline is on
+			// (SPEC T8, A1); "OK" never does.
+			if newline && c.status != 200 {
+				c.body += "\n"
 			}
+			outcomeMapping(t, c.outcome, c.err, c.capCode, c.status, c.body, newline)
 		}
-		if c.outcome == core.DailyCap {
-			continue // PUT and DELETE never hit the cap
+	}
+}
+
+// outcomeMapping checks the response of every class-K route for one
+// outcome and switch position.
+func outcomeMapping(t *testing.T, outcome core.Outcome, err error, capCode, status int, body string, newline bool) {
+	t.Helper()
+	dev := &fakeDevice{outcome: outcome, err: err}
+	h := &Handlers{Device: dev, Config: func() Config { return Config{TrailingNewline: newline, DailyCapStatus: capCode} }}
+	for _, req := range [][3]string{
+		{"POST", "/api/v2/channels/70001/data", `{"writeKey":"k","d1":1}`},
+		{"POST", "/api/v2/channels/70001/dataarray/", `{"writeKey":"k","data":[{"d1":1}]}`},
+		{"POST", "/api/v2/channels/70001/urldataarray", "writeKey=k&data[0][d1]=1"},
+	} {
+		r := serve(h, req[0], req[1], req[2])
+		if r.Status != status || string(r.Body) != body || r.ContentType != ContentTypeText {
+			t.Fatalf("%v/%v newline=%v %s %s = %d %q", outcome, err, newline, req[0], req[1], r.Status, r.Body)
 		}
-		for _, req := range [][3]string{
-			{"PUT", "/api/v2/channels/70001/data", `{"writeKey":"k","created":"x","cmnt":"y"}`},
-			{"DELETE", "/api/v2/channels/70001/data?userKey=u", ""},
-		} {
-			r := serve(h, req[0], req[1], req[2])
-			if r.Status != c.status || string(r.Body) != c.body {
-				t.Fatalf("%v %s %s = %d %q", c.outcome, req[0], req[1], r.Status, r.Body)
-			}
+	}
+	if outcome == core.DailyCap {
+		return // PUT and DELETE never hit the cap
+	}
+	for _, req := range [][3]string{
+		{"PUT", "/api/v2/channels/70001/data", `{"writeKey":"k","created":"x","cmnt":"y"}`},
+		{"DELETE", "/api/v2/channels/70001/data?userKey=u", ""},
+	} {
+		r := serve(h, req[0], req[1], req[2])
+		if r.Status != status || string(r.Body) != body {
+			t.Fatalf("%v newline=%v %s %s = %d %q", outcome, newline, req[0], req[1], r.Status, r.Body)
 		}
-		if c.outcome != core.OK {
-			for _, target := range []string{"/api/v2/channels/70001/data?n=1", "/api/v2/channels/70001", "/api/v2/channels/?userKey=u", "/api/v2/channels?userKey=u&devKey=d"} {
-				r := serve(h, "GET", target, "")
-				if r.Status != c.status || string(r.Body) != c.body {
-					t.Fatalf("%v GET %s = %d %q", c.outcome, target, r.Status, r.Body)
-				}
+	}
+	if outcome != core.OK {
+		for _, target := range []string{"/api/v2/channels/70001/data?n=1", "/api/v2/channels/70001", "/api/v2/channels/?userKey=u", "/api/v2/channels?userKey=u&devKey=d"} {
+			r := serve(h, "GET", target, "")
+			if r.Status != status || string(r.Body) != body {
+				t.Fatalf("%v newline=%v GET %s = %d %q", outcome, newline, target, r.Status, r.Body)
 			}
 		}
 	}
@@ -268,21 +283,28 @@ func TestOutcomeMapping(t *testing.T) {
 func TestRejectionsAndRouting(t *testing.T) {
 	dev := &fakeDevice{}
 	h := &Handlers{Device: dev}
-	if r := serve(h, "POST", "/api/v2/channels/70001/data", "{oops"); r.Status != 400 || string(r.Body) != "Invalid JSON format" {
+	if r := serve(h, "POST", "/api/v2/channels/70001/data", "{oops"); r.Status != 400 || string(r.Body) != "Invalid JSON format\n" {
 		t.Fatalf("bad JSON = %d %q", r.Status, r.Body)
 	}
 	if r := serve(h, "PUT", "/api/v2/channels/70001/data", ""); r.Status != 400 {
 		t.Fatalf("empty PUT = %d", r.Status)
 	}
 	r := h.Serve(context.Background(), &Request{Method: "POST", Path: "/api/v2/channels/70001/dataarray", BodyTooLarge: true})
-	if r.Status != 413 || string(r.Body) != "Payload Too Large" {
+	if r.Status != 413 || string(r.Body) != "Payload Too Large\n" {
 		t.Fatalf("too large = %d %q", r.Status, r.Body)
 	}
 	if strings.Join(dev.rejected, ",") != "bad_json,bad_json,too_large" {
 		t.Fatalf("rejections = %v", dev.rejected)
 	}
-	if r := serve(h, "GET", "/api/v2/nothing/here", ""); r.Status != 404 {
-		t.Fatalf("unknown path = %d", r.Status)
+	if r := serve(h, "GET", "/api/v2/nothing/here", ""); r.Status != 404 || string(r.Body) != "Not Found\n" {
+		t.Fatalf("unknown path = %d %q", r.Status, r.Body)
+	}
+	off := &Handlers{Device: dev, Config: func() Config { return Config{DailyCapStatus: 429} }}
+	if r := serve(off, "GET", "/api/v2/nothing/here", ""); r.Status != 404 || string(r.Body) != "Not Found" {
+		t.Fatalf("unknown path, trailing newline off = %d %q", r.Status, r.Body)
+	}
+	if r := serve(off, "POST", "/api/v2/channels/70001/data", "{oops"); r.Status != 400 || string(r.Body) != "Invalid JSON format" {
+		t.Fatalf("bad JSON, trailing newline off = %d %q", r.Status, r.Body)
 	}
 	if r := serve(h, "PATCH", "/api/v2/channels/70001/data", ""); r.Status != 404 {
 		t.Fatalf("unsupported method = %d", r.Status)

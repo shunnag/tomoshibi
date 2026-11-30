@@ -35,16 +35,16 @@ func (h *Handlers) Serve(ctx context.Context, r *Request) Response {
 		return h.Options(ctx, r)
 	}
 	if route == RouteNone {
-		return Text(http.StatusNotFound)
+		return h.fail(http.StatusNotFound)
 	}
 	if h.Device == nil {
-		return NotImplemented()
+		return h.fail(http.StatusNotImplemented)
 	}
 	if r.BodyTooLarge && (route == RoutePostData || route == RoutePostDataArray ||
 		route == RoutePostURLDataArray || route == RoutePutData) {
 		// I7: the body size is checked first.
 		h.Device.NoteRejected(ctx, ch, "too_large", r.RemoteAddr)
-		return Text(http.StatusRequestEntityTooLarge)
+		return h.fail(http.StatusRequestEntityTooLarge)
 	}
 	switch route {
 	case RoutePostData:
@@ -64,7 +64,7 @@ func (h *Handlers) Serve(ctx context.Context, r *Request) Response {
 	case RouteListChannels:
 		return h.ListChannels(ctx, r)
 	}
-	return Text(http.StatusNotFound)
+	return h.fail(http.StatusNotFound)
 }
 
 // Options answers a CORS preflight (SPEC T10).
@@ -90,7 +90,7 @@ func (h *Handlers) ingest(ctx context.Context, r *Request, ch int64, route Route
 	body, ok := parseIngest(r.Body, route)
 	if !ok {
 		h.Device.NoteRejected(ctx, ch, "bad_json", r.RemoteAddr)
-		return Text(http.StatusBadRequest)
+		return h.fail(http.StatusBadRequest)
 	}
 	res, err := h.Device.Ingest(ctx, core.IngestRequest{Channel: ch, WriteKey: body.writeKey, Points: body.points,
 		Received: r.Received, Source: r.RemoteAddr})
@@ -108,7 +108,7 @@ func (h *Handlers) PutData(ctx context.Context, r *Request, ch int64) Response {
 	body, ok := parsePut(r.Body)
 	if !ok {
 		h.Device.NoteRejected(ctx, ch, "bad_json", r.RemoteAddr)
-		return Text(http.StatusBadRequest)
+		return h.fail(http.StatusBadRequest)
 	}
 	res, err := h.Device.Annotate(ctx, core.AnnotateRequest{Channel: ch, WriteKey: body.writeKey, Created: body.created,
 		Cmnt: body.cmnt, Hide: body.hide, Received: r.Received, Source: r.RemoteAddr})
@@ -206,18 +206,25 @@ func (h *Handlers) config() Config {
 
 // status maps a non-OK outcome to its fixed response (SPEC 1.11).
 func (h *Handlers) status(o core.Outcome) Response {
+	cfg := h.config()
 	switch o {
 	case core.NotFound:
-		return Text(http.StatusNotFound)
+		return Error(http.StatusNotFound, cfg.TrailingNewline)
 	case core.Forbidden, core.TooFast:
-		return Text(http.StatusForbidden)
+		return Error(http.StatusForbidden, cfg.TrailingNewline)
 	case core.DailyCap:
-		if h.config().DailyCapStatus == http.StatusRequestEntityTooLarge {
-			return Text(http.StatusRequestEntityTooLarge)
+		if cfg.DailyCapStatus == http.StatusRequestEntityTooLarge {
+			return Error(http.StatusRequestEntityTooLarge, cfg.TrailingNewline)
 		}
-		return Text(http.StatusTooManyRequests)
+		return Error(http.StatusTooManyRequests, cfg.TrailingNewline)
 	}
-	return Text(http.StatusInternalServerError)
+	return Error(http.StatusInternalServerError, cfg.TrailingNewline)
+}
+
+// fail is the error response of status with the configured trailing
+// newline (SPEC T8 as amended by A1).
+func (h *Handlers) fail(status int) Response {
+	return Error(status, h.config().TrailingNewline)
 }
 
 func (h *Handlers) internal(op string, ch int64, err error) Response {
@@ -226,7 +233,7 @@ func (h *Handlers) internal(op string, ch int64, err error) Response {
 		log = slog.Default()
 	}
 	log.Error("/api/v2 request failed", "op", op, "ch", ch, "err", err)
-	return Text(http.StatusInternalServerError)
+	return h.fail(http.StatusInternalServerError)
 }
 
 // param returns a query parameter as it arrived: raw, and percent-decoded

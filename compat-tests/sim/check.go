@@ -71,8 +71,9 @@ func Classify(requestLine string) Kind {
 // Options tune Check.
 type Options struct {
 	// TrailingNewline is the server setting compat.trailing_newline (SPEC
-	// T7, default on). When set, a device must obtain its body line without
-	// waiting for the stream timeout.
+	// T7 and A1, default on). When set, a device must obtain its body line,
+	// and get through a non-200 reply, without waiting for the stream
+	// timeout.
 	TrailingNewline bool
 	// KeyBuffer is the getchannel write-key buffer size (0 = 20).
 	KeyBuffer int
@@ -87,17 +88,23 @@ func DefaultOptions() Options { return Options{TrailingNewline: true, KeyBuffer:
 // message per problem a device would have; nil means the device reads it
 // as intended. Every response is checked for the status search (SPEC T3);
 // 200 responses of ArduinoRead and ArduinoGetChannel are also parsed the
-// device way and compared with a JSON decode of the same body.
+// device way and compared with a JSON decode of the same body, and their
+// non-200 responses must not make the call wait for its stream timeout
+// when TrailingNewline is set (SPEC A1).
 func Check(kind Kind, raw []byte, o Options) []string {
 	var msgs []string
 	want, body, err := splitResponse(raw)
 	if err != nil {
 		return []string{"sim: " + err.Error()}
 	}
-	if got := Status(raw); got != want {
+	got := Status(raw)
+	if got != want {
 		msgs = append(msgs, fmt.Sprintf("sim: the Arduino status search reads %d, the status line says %d (T3)", got, want))
 	}
 	if want != 200 {
+		if got == want && o.TrailingNewline {
+			msgs = append(msgs, checkRejected(kind, raw)...)
+		}
 		return msgs
 	}
 	switch kind {
@@ -151,6 +158,22 @@ func checkRead(raw, body []byte, o Options) []string {
 		}
 	}
 	return msgs
+}
+
+// checkRejected reports a non-200 reply that the device call can only
+// finish by waiting for its stream timeout (no LF after the body, SPEC A1).
+func checkRejected(kind Kind, raw []byte) []string {
+	switch kind {
+	case ArduinoRead:
+		if Read(raw, 0).Waited {
+			return []string{"sim: read(): no LF after the error body; the call would wait for its stream timeout (A1)"}
+		}
+	case ArduinoGetChannel:
+		if GetChannel(raw, 0).Waited {
+			return []string{"sim: getchannel(): no LF after the error body; the call would wait for its stream timeout (A1)"}
+		}
+	}
+	return nil
 }
 
 func checkGetChannel(raw, body []byte, o Options) []string {
