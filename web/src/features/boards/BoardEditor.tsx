@@ -162,7 +162,8 @@ export function BoardEditor({ board, charts }: { board: Board; charts: readonly 
     );
     const p = pending.current;
     p.tiles.set(id, rect);
-    if (h !== height) {
+    // Compare with the height not saved yet: renders can lag behind key presses.
+    if (h !== (p.height ?? height)) {
       p.height = h;
       qc.setQueryData<Board>(boardKeys.board(board.id), (old) =>
         old ? { ...old, chartHeight: h } : old,
@@ -174,7 +175,7 @@ export function BoardEditor({ board, charts }: { board: Board; charts: readonly 
 
   const commitHeight = (h: number) => {
     const v = clampHeight(h);
-    if (v === height) {
+    if (v === (pending.current.height ?? height)) {
       return;
     }
     setError("");

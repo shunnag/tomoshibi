@@ -19,6 +19,15 @@ export function parseCenter(s: string | undefined): [number, number] | null {
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
 }
 
+/**
+ * escapeHtml makes a stored text safe for Leaflet's attribution control,
+ * which inserts it as markup (DESIGN 11.4: no stored value is rendered as
+ * HTML).
+ */
+export function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => "&#" + String(c.charCodeAt(0)) + ";");
+}
+
 /** graticuleStep is the spacing in degrees of the coordinate grid for a span of degrees. */
 export function graticuleStep(span: number): number {
   const steps = [30, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001];

@@ -203,32 +203,33 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     await shot(page, "03-editor");
   });
 
+  /** dragBy drags a handle by whole grid cells with the mouse. */
+  const dragBy = async (handle: Locator, dx: number, dy: number) => {
+    // Mouse coordinates are those of the viewport: bring the handle to its middle.
+    await handle.evaluate((el) => {
+      el.scrollIntoView({ block: "center", inline: "center" });
+    });
+    const box = await page.getByRole("list", { name: "グラフの配置" }).boundingBox();
+    const h = await handle.boundingBox();
+    if (!box || !h) {
+      throw new Error("no grid or handle");
+    }
+    const pitch = (box.width + 8) / 12;
+    const x = h.x + h.width / 2;
+    const y = h.y + h.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx * pitch, y + dy * pitch, { steps: 8 });
+    await page.mouse.up();
+  };
   const charts = async () =>
     (await api(request, base, "GET", "/boards/" + String(boardId) + "/charts")) as ChartJSON[];
   let ids: number[] = [];
   await test.step("move and resize with the pointer and the keyboard", async () => {
     ids = (await charts()).map((c) => c.id);
     const [a, b, c] = ids as [number, number, number];
-    const grid = page.getByRole("list", { name: "グラフの配置" });
-    const box = await grid.boundingBox();
-    if (!box) {
-      throw new Error("no grid");
-    }
-    const pitch = (box.width + 8) / 12;
-    const drag = async (handle: Locator, dx: number, dy: number) => {
-      const h = await handle.boundingBox();
-      if (!h) {
-        throw new Error("no handle");
-      }
-      const x = h.x + h.width / 2;
-      const y = h.y + h.height / 2;
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x + dx * pitch, y + dy * pitch, { steps: 8 });
-      await page.mouse.up();
-    };
     // Tile A: dragged by its handle three rows down.
-    await drag(
+    await dragBy(
       page
         .locator("li[data-chart='" + String(a) + "']")
         .getByRole("button", { name: "「温度」を動かす" }),
@@ -240,7 +241,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
       "3",
     );
     // Tile B: resized from its corner, two columns wider and one row higher (the board height).
-    await drag(page.locator("li[data-chart='" + String(b) + "'] button[data-resize=true]"), 2, 1);
+    await dragBy(page.locator("li[data-chart='" + String(b) + "'] button[data-resize=true]"), 2, 1);
     await expect(page.locator("li[data-chart='" + String(b) + "']")).toHaveAttribute(
       "data-width",
       "6",
@@ -335,6 +336,59 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await expect(page.getByRole("list", { name: "グラフの配置" })).toBeVisible();
     await page.getByRole("button", { name: "編集を終える" }).click();
+  });
+
+  await test.step("delete a tile; add one through a moved and resized placeholder", async () => {
+    const [, , c] = ids as [number, number, number];
+    await page.getByRole("button", { name: "編集", exact: true }).click();
+    const tileC = page.locator("li[data-chart='" + String(c) + "']");
+    await tileC.getByRole("button", { name: /を削除$/ }).click();
+    await page
+      .getByRole("dialog", { name: "グラフを削除しますか？" })
+      .getByRole("button", { name: "削除する" })
+      .click();
+    await expect(tileC).toHaveCount(0);
+    await page.getByRole("button", { name: "グラフを追加" }).click();
+    const ph = page.locator("li[data-chart=new]");
+    // The first free area: right of the moved tile, below the gauge.
+    await expect(ph).toHaveAttribute("data-top", "4");
+    await expect(ph).toHaveAttribute("data-left", "4");
+    // The corner of the placeholder: two columns wider, one row higher.
+    await dragBy(ph.locator("button[data-resize=true]"), 2, 1);
+    await expect(ph).toHaveAttribute("data-width", "6");
+    await expect(ph).toHaveAttribute("data-height", "5");
+    await ph.locator("button[data-resize=false]").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(ph).toHaveAttribute("data-left", "6");
+    await shot(page, "06b-placeholder");
+    await page.getByRole("button", { name: "「新しいグラフ」の設定" }).click();
+    const dialog = page.getByRole("dialog", { name: "グラフを追加" });
+    await dialog.getByRole("radio", { name: "一覧表", exact: true }).check();
+    await dialog.getByRole("button", { name: "次へ" }).click();
+    await dialog.getByRole("button", { name: "追加", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    // The chart is created where the placeholder was; the board takes its height.
+    await expect
+      .poll(async () => (await charts()).map((x) => [x.type, x.left, x.top, x.width]))
+      .toEqual([
+        ["smooth", 0, 3, 4],
+        ["gauge", 4, 0, 6],
+        ["list", 6, 4, 6],
+      ]);
+    await expect
+      .poll(
+        async () =>
+          (
+            (await api(request, base, "GET", "/boards/" + String(boardId))) as {
+              chartHeight: number;
+            }
+          ).chartHeight,
+      )
+      .toBe(5);
+    await page.reload();
+    await expect(page.locator("li[data-chart]")).toHaveCount(3);
+    await expect(page.locator("li[data-chart]").first()).toHaveAttribute("data-height", "5");
   });
 
   await test.step("board settings", async () => {
