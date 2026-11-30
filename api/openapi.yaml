@@ -1371,6 +1371,71 @@ paths:
         "404":
           "$ref": "#/components/responses/NotFound"
       x-tomoshibi-milestone: "M2"
+  "/boards/{id}/share":
+    get:
+      tags: ["boards"]
+      summary: "Sharing state of a board"
+      operationId: "getBoardShare"
+      description: "Visibility, the view token of a public board (S-07) and whether the board is readable without login and listed in the gallery now. Owner or administrator."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/BoardShare"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+    put:
+      tags: ["boards"]
+      summary: "Publish or unpublish a board"
+      operationId: "putBoardShare"
+      description: "Sets the visibility. A board that becomes public gets a fresh view token; a board that stops being public loses it (SPEC 4.9, S-07). Owner or administrator."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/BoardShareInput"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/BoardShare"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
   "/gallery":
     get:
       tags: ["boards"]
@@ -1778,11 +1843,31 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/Session"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
         "404":
           "$ref": "#/components/responses/NotFound"
         "429":
           "$ref": "#/components/responses/TooManyRequests"
       security: []
+      x-tomoshibi-milestone: "M4"
+  "/monitors":
+    get:
+      tags: ["monitors"]
+      summary: "Monitors of all my channels"
+      operationId: "listMonitors"
+      description: "Every channel of the caller in id order with its last arrival, receive monitor and data-monitor rules (the monitor pages)."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/ChannelMonitors"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
       x-tomoshibi-milestone: "M4"
   "/channels/{ch}/monitors/alive":
     get:
@@ -3469,6 +3554,38 @@ components:
             additionalProperties: false
       required: ["page", "perPage", "total", "boards"]
       additionalProperties: false
+    BoardShare:
+      type: "object"
+      properties:
+        board:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        visibility:
+          type: "string"
+          enum: ["private", "members", "public"]
+        viewToken:
+          description: "Board-scoped read token of a public board for /api/v2 reads in place of the channels' read keys (S-07); null otherwise"
+          oneOf:
+            - type: "string"
+              pattern: "^[0-9a-f]{16}$"
+            - type: "null"
+        anonymous:
+          type: "boolean"
+          description: "Anyone with the link can read the board now (public, public.boards on, no intranet mode)"
+        listed:
+          type: "boolean"
+          description: "The board is listed in the gallery now (public and public.gallery on)"
+      required: ["board", "visibility", "viewToken", "anonymous", "listed"]
+      additionalProperties: false
+    BoardShareInput:
+      type: "object"
+      properties:
+        visibility:
+          type: "string"
+          enum: ["private", "members", "public"]
+      required: ["visibility"]
+      additionalProperties: false
     Chart:
       type: "object"
       properties:
@@ -3603,7 +3720,7 @@ components:
           "$ref": "#/components/schemas/KioskLink"
         url:
           type: "string"
-          description: "Shown once; built from server.public_url when set"
+          description: "Shown once: /k/<token>, prefixed with server.public_url when set (the client completes a path with its own origin)"
       required: ["link", "url"]
       additionalProperties: false
     AliveMonitor:
@@ -3727,6 +3844,36 @@ components:
             - type: "string"
               enum: ["true", "false"]
       additionalProperties: false
+    ChannelMonitors:
+      type: "object"
+      properties:
+        channel:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        name:
+          type: "string"
+        fields:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Field"
+          minItems: 8
+          maxItems: 8
+        lastPost:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+        alive:
+          oneOf:
+            - "$ref": "#/components/schemas/AliveMonitor"
+            - type: "null"
+        data:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/DataMonitor"
+      required: ["channel", "name", "fields", "lastPost", "alive", "data"]
+      additionalProperties: false
     NotifyTarget:
       type: "object"
       properties:
@@ -3749,6 +3896,10 @@ components:
         usable:
           type: "boolean"
           description: "false for imported LINE Notify targets"
+        problem:
+          type: "string"
+          enum: ["discontinued", "unreadable", "smtp_off"]
+          description: "Why the target cannot deliver: LINE Notify ended; the stored parameters cannot be decrypted (the instance secret changed); e-mail is not configured"
         created:
           type: "string"
           format: "date-time"
@@ -3771,7 +3922,12 @@ components:
           maxLength: 2048
         recipient:
           type: "string"
-          description: "line: recipient id"
+          maxLength: 128
+          description: "line: recipient id (user, group or room)"
+        secret:
+          type: "string"
+          maxLength: 256
+          description: "webhook with preset generic: key of the HMAC-SHA256 signature header X-Tomoshibi-Signature"
       required: ["service", "param"]
       additionalProperties: false
     NotifyTargetPatch:
@@ -3788,6 +3944,10 @@ components:
           maxLength: 2048
         recipient:
           type: "string"
+          maxLength: 128
+        secret:
+          type: "string"
+          maxLength: 256
       additionalProperties: false
     DeliveryResult:
       type: "object"
