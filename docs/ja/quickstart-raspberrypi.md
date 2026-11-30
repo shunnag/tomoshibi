@@ -203,3 +203,4 @@ microSD カードは、書き込みをくり返すと少しずつ傷みます。
 ## 関連する手引き
 
 - [Docker で Tomoshibi を始める](quickstart-docker.md)
+- [Ambient からの移行](migration.md)
