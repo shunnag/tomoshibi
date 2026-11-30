@@ -280,6 +280,20 @@ func (u users) PeekToken(ctx context.Context, hash []byte, kind domain.TokenKind
 	return t, nil
 }
 
+// DeleteTokens removes every token of kind of the user.
+func (u users) DeleteTokens(ctx context.Context, userID int64, kind domain.TokenKind) (int64, error) {
+	var n int64
+	err := u.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM user_tokens WHERE user_id = ? AND kind = ?", userID, string(kind))
+		if err != nil {
+			return err
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	return n, err
+}
+
 func nullString(s string) any {
 	if s == "" {
 		return nil

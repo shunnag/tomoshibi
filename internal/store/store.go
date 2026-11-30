@@ -57,6 +57,10 @@ type Users interface {
 	// PeekToken returns an unused, unexpired token of that kind without
 	// using it (input checks before ConsumeToken); ErrNotFound otherwise.
 	PeekToken(ctx context.Context, hash []byte, kind domain.TokenKind, now time.Time) (domain.UserToken, error)
+	// DeleteTokens removes every token of that kind of the user (used or
+	// not) and returns how many were removed: a password reset or change
+	// ends the user's other reset links.
+	DeleteTokens(ctx context.Context, userID int64, kind domain.TokenKind) (int64, error)
 }
 
 // UserCreate is the input of Users.Create.

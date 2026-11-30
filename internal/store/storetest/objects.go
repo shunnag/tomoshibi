@@ -593,6 +593,21 @@ func testSessionsTokens(t *testing.T, open Opener) {
 	if _, err := s.Users().ConsumeToken(ctx(t), []byte{7}, domain.TokenReset, now); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("second use: %v", err)
 	}
+	// DeleteTokens removes the user's tokens of one kind only.
+	for i, kind := range []domain.TokenKind{domain.TokenReset, domain.TokenReset, domain.TokenActivation} {
+		if err := s.Users().CreateToken(ctx(t), domain.UserToken{TokenHash: []byte{20, byte(i)}, Kind: kind, UserID: u.ID, Expires: exp}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := s.Users().DeleteTokens(ctx(t), u.ID, domain.TokenReset); err != nil || n != 3 { // two new ones and the used one
+		t.Fatalf("DeleteTokens = %d, %v", n, err)
+	}
+	if _, err := s.Users().PeekToken(ctx(t), []byte{20, 0}, domain.TokenReset, now); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deleted reset token: %v", err)
+	}
+	if _, err := s.Users().ConsumeToken(ctx(t), []byte{20, 2}, domain.TokenActivation, now); err != nil {
+		t.Fatalf("activation token after DeleteTokens(reset): %v", err)
+	}
 	if err := s.Users().CreateToken(ctx(t), domain.UserToken{TokenHash: []byte{8}, Kind: domain.TokenSetup, Expires: exp}); err != nil {
 		t.Fatal(err)
 	}

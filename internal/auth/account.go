@@ -234,8 +234,8 @@ func (s *Service) ResetLink(ctx context.Context, userID int64) (Issued, error) {
 
 // ResetPassword sets a new password with a reset link. The password is
 // checked before the link is used, so that a rejected password does not
-// use it up. A pending account becomes active; every session of the user
-// ends.
+// use it up. A pending account becomes active; every session and every
+// other reset link of the user ends.
 func (s *Service) ResetPassword(ctx context.Context, token, password string) (domain.User, error) {
 	token = strings.TrimSpace(token)
 	t, err := s.peek(ctx, token, domain.TokenReset)
@@ -266,6 +266,10 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) (do
 	}
 	u, err = s.store.Users().Update(ctx, u.ID, p)
 	if err != nil {
+		return domain.User{}, err
+	}
+	// The user's other reset links end with this one.
+	if _, err := s.store.Users().DeleteTokens(ctx, u.ID, domain.TokenReset); err != nil {
 		return domain.User{}, err
 	}
 	if _, err := s.store.Sessions().DeleteByUser(ctx, u.ID, nil); err != nil {
@@ -373,8 +377,8 @@ func (s *Service) ConfirmPassword(ctx context.Context, u domain.User, password s
 }
 
 // ChangePassword replaces the password of u after confirming the current
-// one; the user's other sessions end (keep is the hash of the session to
-// keep, nil = none).
+// one; the user's other sessions and every outstanding reset link end
+// (keep is the hash of the session to keep, nil = none).
 func (s *Service) ChangePassword(ctx context.Context, u domain.User, current, next string, keep []byte) error {
 	if err := s.ValidatePassword(next, u.Email); err != nil {
 		return err
@@ -387,6 +391,9 @@ func (s *Service) ChangePassword(ctx context.Context, u domain.User, current, ne
 		return err
 	}
 	if _, err := s.store.Users().Update(ctx, u.ID, store.UserPatch{PasswordHash: &hash}); err != nil {
+		return err
+	}
+	if _, err := s.store.Users().DeleteTokens(ctx, u.ID, domain.TokenReset); err != nil {
 		return err
 	}
 	_, err = s.store.Sessions().DeleteByUser(ctx, u.ID, keep)
