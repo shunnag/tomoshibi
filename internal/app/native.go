@@ -20,6 +20,7 @@ import (
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
 	"github.com/shunnag/tomoshibi/internal/auth"
 	"github.com/shunnag/tomoshibi/internal/core"
+	"github.com/shunnag/tomoshibi/internal/wire"
 )
 
 // nativePrefix is the path of the native API.
@@ -75,6 +76,15 @@ func (a *App) newNative(o Options) (http.Handler, error) {
 	a.mon = a.newMonitoring(o, adm.mailer)
 	deps.Monitors, deps.Targets, deps.Shares = a.mon.monitors, a.mon.targets, a.mon.shares
 	// --- end m3-monitors ---
+	// --- fix-auth ---
+	// The web throttles and the session list key on the client behind a
+	// trusted reverse proxy, as the per-source limits of /api/v2 do.
+	proxies, err := wire.ParseProxies(o.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	deps.ClientAddr = proxies.ClientAddr
+	// --- end fix-auth ---
 	return api.New(deps), nil
 }
 

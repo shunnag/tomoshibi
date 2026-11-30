@@ -50,6 +50,12 @@ type Deps struct {
 	Targets  notifyapi.Service // notification targets
 	Shares   sharing.Service   // board sharing, gallery, kiosk links
 	// --- end m3-monitors ---
+	// --- fix-auth ---
+	// ClientAddr names the client of a request for the web throttles and
+	// the session list, trusted reverse proxies evaluated
+	// (wire.Proxies.ClientAddr); nil = the direct peer.
+	ClientAddr func(*http.Request) string
+	// --- end fix-auth ---
 }
 
 // New returns the handler of everything below /api/t1: the guard (CSRF
@@ -89,7 +95,7 @@ func New(d Deps) http.Handler {
 	} {
 		rt.Handle(op[0], op[1], notImplemented)
 	}
-	return d.Guard.Wrap(httpx.WithSession(d.Auth, d.Guard, rt))
+	return d.Guard.Wrap(httpx.WithClientAddr(d.ClientAddr, httpx.WithSession(d.Auth, d.Guard, rt)))
 }
 
 func notImplemented(w http.ResponseWriter, r *http.Request) {

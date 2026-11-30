@@ -36,6 +36,21 @@ type Principal struct {
 
 type principalKey struct{}
 
+type clientAddrKey struct{}
+
+// WithClientAddr records the client address of every request for Source.
+// resolve names it: wire.Proxies.ClientAddr gives the right-most
+// X-Forwarded-For hop that is not a trusted proxy when the peer is one,
+// and the peer otherwise. A nil resolve leaves Source on the direct peer.
+func WithClientAddr(resolve func(*http.Request) string, next http.Handler) http.Handler {
+	if resolve == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientAddrKey{}, resolve(r))))
+	})
+}
+
 // WithSession resolves the session cookie of every request to a Principal
 // (anonymous when there is none or it is no longer valid; an invalid
 // cookie is cleared).
@@ -110,9 +125,13 @@ func ClearSessionCookie(w http.ResponseWriter, secure bool) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
 }
 
-// Source is the client address of r for throttling and the session list
-// (the direct peer: trusted proxies are not evaluated yet).
+// Source is the client address of r for throttling and the session list:
+// the address WithClientAddr recorded (trusted reverse proxies evaluated),
+// or else the direct peer.
 func Source(r *http.Request) string {
+	if a, ok := r.Context().Value(clientAddrKey{}).(string); ok && a != "" {
+		return a
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
