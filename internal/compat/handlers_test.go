@@ -76,7 +76,12 @@ func TestParseIngest(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, ok := parseIngest([]byte(c.body), c.route)
+			body, status := parseIngest([]byte(c.body), c.route, 0)
+			ok := status == 0
+			got := struct {
+				writeKey *string
+				points   []core.InPoint
+			}{body.writeKey, body.points()}
 			if ok != c.ok {
 				t.Fatalf("ok = %v, want %v", ok, c.ok)
 			}
@@ -318,7 +323,7 @@ func TestRejectionsAndRouting(t *testing.T) {
 	// Ingest requests carry arrival and source.
 	dev.outcome = core.OK
 	serve(h, "POST", "/api/v2/channels/70001/data", `{"writeKey":"k","d1":"1"}`)
-	if dev.ingest.Channel != 70001 || !dev.ingest.Received.Equal(received) || dev.ingest.Source != "192.0.2.1:5000" || len(dev.ingest.Points) != 1 {
+	if dev.ingest.Channel != 70001 || !dev.ingest.Received.Equal(received) || dev.ingest.Source != "192.0.2.1:5000" || dev.ingest.Decode == nil || len(dev.ingest.Decode()) != 1 {
 		t.Fatalf("ingest request = %+v", dev.ingest)
 	}
 }

@@ -24,13 +24,18 @@ type Handlers struct {
 
 // Serve dispatches one /api/v2 request (the entry point of the wire layer).
 //
-// The request context's cancellation is dropped: a device that sends its
-// request and half-closes the connection (net/http then cancels the
-// context) must still have its data stored and answered. Every call is
-// bounded by the body limit and the row caps.
+// For the routes that change data (Detached) the request context's
+// cancellation is dropped: a device that sends its request and half-closes
+// the connection (net/http then cancels the context) must still have its
+// data stored and answered. Reads keep the context: when the client is
+// gone or the caller's deadline passes, the query stops and the answer is
+// Abort. Every call is bounded by the body limit, the point limit and the
+// row caps.
 func (h *Handlers) Serve(ctx context.Context, r *Request) Response {
-	ctx = context.WithoutCancel(ctx)
 	route, ch := Match(r.Method, r.Path)
+	if Detached(route) {
+		ctx = context.WithoutCancel(ctx)
+	}
 	if route == RouteOptions {
 		return h.Options(ctx, r)
 	}
@@ -86,16 +91,23 @@ func (h *Handlers) PostURLDataArray(ctx context.Context, r *Request, ch int64) R
 	return h.ingest(ctx, r, ch, RoutePostURLDataArray)
 }
 
+// ingest checks the body (400, then 413 for too many points:
+// ingest.max_points_per_request) and hands it to the device service, which
+// builds the points only after the channel and the write key were accepted.
 func (h *Handlers) ingest(ctx context.Context, r *Request, ch int64, route RouteID) Response {
-	body, ok := parseIngest(r.Body, route)
-	if !ok {
+	body, status := parseIngest(r.Body, route, h.config().MaxPoints)
+	switch status {
+	case http.StatusBadRequest:
 		h.Device.NoteRejected(ctx, ch, "bad_json", r.RemoteAddr)
 		return h.fail(http.StatusBadRequest)
+	case http.StatusRequestEntityTooLarge:
+		h.Device.NoteRejected(ctx, ch, "too_large", r.RemoteAddr)
+		return h.fail(http.StatusRequestEntityTooLarge)
 	}
-	res, err := h.Device.Ingest(ctx, core.IngestRequest{Channel: ch, WriteKey: body.writeKey, Points: body.points,
+	res, err := h.Device.Ingest(ctx, core.IngestRequest{Channel: ch, WriteKey: body.writeKey, Decode: body.points,
 		Received: r.Received, Source: r.RemoteAddr})
 	if err != nil {
-		return h.internal("ingest", ch, err)
+		return h.internal(ctx, "ingest", ch, err)
 	}
 	if res.Outcome != core.OK {
 		return h.status(res.Outcome)
@@ -113,7 +125,7 @@ func (h *Handlers) PutData(ctx context.Context, r *Request, ch int64) Response {
 	res, err := h.Device.Annotate(ctx, core.AnnotateRequest{Channel: ch, WriteKey: body.writeKey, Created: body.created,
 		Cmnt: body.cmnt, Hide: body.hide, Received: r.Received, Source: r.RemoteAddr})
 	if err != nil {
-		return h.internal("annotate", ch, err)
+		return h.internal(ctx, "annotate", ch, err)
 	}
 	if res.Outcome != core.OK {
 		return h.status(res.Outcome)
@@ -135,7 +147,7 @@ func (h *Handlers) GetData(ctx context.Context, r *Request, ch int64) Response {
 		Received: r.Received,
 	})
 	if err != nil {
-		return h.internal("read", ch, err)
+		return h.internal(ctx, "read", ch, err)
 	}
 	if res.Outcome != core.OK {
 		return h.status(res.Outcome)
@@ -148,7 +160,7 @@ func (h *Handlers) DeleteData(ctx context.Context, r *Request, ch int64) Respons
 	q := qsform.ParseQuery(r.RawQuery)
 	res, err := h.Device.DeleteData(ctx, core.DeleteRequest{Channel: ch, UserKey: param(q, "userKey"), Received: r.Received})
 	if err != nil {
-		return h.internal("delete", ch, err)
+		return h.internal(ctx, "delete", ch, err)
 	}
 	if res.Outcome != core.OK {
 		return h.status(res.Outcome)
@@ -161,7 +173,7 @@ func (h *Handlers) GetChannel(ctx context.Context, r *Request, ch int64) Respons
 	q := qsform.ParseQuery(r.RawQuery)
 	res, err := h.Device.ChannelProps(ctx, core.PropsRequest{Channel: ch, Creds: credentials(q), Received: r.Received})
 	if err != nil {
-		return h.internal("getprop", ch, err)
+		return h.internal(ctx, "getprop", ch, err)
 	}
 	if res.Outcome != core.OK {
 		return h.status(res.Outcome)
@@ -177,7 +189,7 @@ func (h *Handlers) ListChannels(ctx context.Context, r *Request) Response {
 	if devKey := param(q, "devKey"); devKey.Present {
 		res, err := h.Device.LookupDevice(ctx, core.LookupRequest{UserKey: userKey, DevKey: devKey, Received: r.Received})
 		if err != nil {
-			return h.internal("getchannel", 0, err)
+			return h.internal(ctx, "getchannel", 0, err)
 		}
 		if res.Outcome != core.OK {
 			return h.status(res.Outcome)
@@ -189,7 +201,7 @@ func (h *Handlers) ListChannels(ctx context.Context, r *Request) Response {
 	}
 	res, err := h.Device.ListChannels(ctx, core.ListRequest{UserKey: userKey, Received: r.Received})
 	if err != nil {
-		return h.internal("list", 0, err)
+		return h.internal(ctx, "list", 0, err)
 	}
 	if res.Outcome != core.OK {
 		return h.status(res.Outcome)
@@ -227,7 +239,13 @@ func (h *Handlers) fail(status int) Response {
 	return Error(status, h.config().TrailingNewline)
 }
 
-func (h *Handlers) internal(op string, ch int64, err error) Response {
+// internal answers an internal failure with 500 and logs it; a read whose
+// context ended (client gone, deadline passed) is aborted instead, without
+// a log line.
+func (h *Handlers) internal(ctx context.Context, op string, ch int64, err error) Response {
+	if ctx.Err() != nil {
+		return Response{Abort: true}
+	}
 	log := h.Log
 	if log == nil {
 		log = slog.Default()

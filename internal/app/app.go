@@ -102,12 +102,16 @@ func New(ctx context.Context, o Options) (*App, error) {
 				TrailingNewline: s.Bool(config.KeyCompatTrailingNewline),
 				DailyCapStatus:  status,
 				MaxBodyBytes:    s.Int(config.KeyIngestMaxBodyBytes),
+				MaxPoints:       int(s.Int(config.KeyIngestMaxPointsPerRequest)),
 			}
 		},
 	}
-	api := wire.HTTPHandler(handlers,
-		func() int64 { return a.Settings().Int(config.KeyIngestMaxBodyBytes) },
-		a.clock.Now)
+	api := wire.HTTPHandler(handlers, wire.HandlerConfig{
+		MaxBody:     func() int64 { return a.Settings().Int(config.KeyIngestMaxBodyBytes) },
+		ParseBudget: func() int64 { return a.Settings().Int(config.KeyIngestParseBudgetBytes) },
+		Now:         a.clock.Now,
+		Log:         o.Logger,
+	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.HandleFunc("/api/t1/", notImplementedProblem)

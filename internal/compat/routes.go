@@ -108,6 +108,24 @@ func Match(method, path string) (RouteID, int64) {
 	return RouteNone, 0
 }
 
+// TakesBody reports whether a route reads the request body (the ingest
+// routes and PUT); the wire layer reads no body for any other request.
+func TakesBody(id RouteID) bool {
+	switch id {
+	case RoutePostData, RoutePostDataArray, RoutePostURLDataArray, RoutePutData:
+		return true
+	}
+	return false
+}
+
+// Detached reports whether a route runs to its end even when the client
+// goes away: the routes that change data (a device that sends and then
+// half-closes must still have its request carried out, SPEC T15). Reads
+// stop when the client is gone.
+func Detached(id RouteID) bool {
+	return TakesBody(id) || id == RouteDeleteData
+}
+
 // parseChannelID accepts a decimal integer in 1..2^31-1 (SPEC 1.2).
 func parseChannelID(s string) (int64, bool) {
 	if s == "" || len(s) > 10 || strings.Trim(s, "0123456789") != "" {

@@ -7,12 +7,14 @@ import (
 	"context"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/shunnag/tomoshibi/internal/compat"
+	"github.com/shunnag/tomoshibi/internal/limit"
 )
 
 // Server is the entry point of the /api/v2 handlers.
@@ -84,14 +86,23 @@ func NewServer(h http.Handler, cfg ServerConfig) *http.Server {
 		IdleTimeout:       it,
 		MaxHeaderBytes:    MaxHeadBytes,
 		BaseContext: func(net.Listener) context.Context {
-			return context.WithValue(context.Background(), writeTimeoutKey{}, wt)
+			return context.WithValue(context.Background(), timeoutsKey{}, timeouts{read: rt, write: wt})
 		},
 		ConnContext: ConnContext,
 		ErrorLog:    cfg.ErrorLog,
 	}
 }
 
-type writeTimeoutKey struct{}
+// timeouts are the server's read and write timeouts, carried in the base
+// context of every request (NewServer).
+type timeouts struct{ read, write time.Duration }
+
+type timeoutsKey struct{}
+
+func serverTimeouts(ctx context.Context) timeouts {
+	t, _ := ctx.Value(timeoutsKey{}).(timeouts)
+	return t
+}
 
 // armWriteDeadline sets the write deadline of the connection that carries
 // r to now plus the server's WriteTimeout. HTTPHandler calls it when the
@@ -100,8 +111,8 @@ type writeTimeoutKey struct{}
 // timeout in the context, or on a ResponseWriter without deadlines (tests),
 // it does nothing.
 func armWriteDeadline(w http.ResponseWriter, r *http.Request) {
-	d, ok := r.Context().Value(writeTimeoutKey{}).(time.Duration)
-	if !ok || d <= 0 {
+	d := serverTimeouts(r.Context()).write
+	if d <= 0 {
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(d))
@@ -120,36 +131,68 @@ func Dispatch(api, rest http.Handler) http.Handler {
 	})
 }
 
-// HTTPHandler adapts a compat Server to net/http: it reads the whole body
-// (at most maxBody bytes), calls the handler and writes the response with
-// explicit Content-Length, Access-Control-Allow-Origin: * and
-// Connection: close, never chunked or compressed (SPEC T4, T5, T9).
+// HandlerConfig configures HTTPHandler. Every function is called once per
+// request, so that runtime settings take effect without a restart.
+type HandlerConfig struct {
+	// MaxBody returns the largest accepted body (ingest.max_body_bytes).
+	MaxBody func() int64
+	// ParseBudget returns the bytes of request bodies that may be read and
+	// processed at the same time across the process
+	// (ingest.parse_budget_bytes); nil or a value <= 0: no budget.
+	ParseBudget func() int64
+	// Now returns the arrival time of a request; nil means time.Now.
+	Now func() time.Time
+	// Log receives the (rate-limited) warnings; nil means slog.Default().
+	Log *slog.Logger
+}
+
+// HTTPHandler adapts a compat Server to net/http: it reads the body of the
+// routes that take one (POST and PUT, compat.TakesBody; at most MaxBody
+// bytes), calls the handler and writes the response with explicit
+// Content-Length, Access-Control-Allow-Origin: * and Connection: close,
+// never chunked or compressed (SPEC T4, T5, T9). No other request has its
+// body read: GET, DELETE, OPTIONS and unknown routes answer without
+// buffering anything.
 //
-// A body declared larger than maxBody is not read at all: the request is
+// A body declared larger than MaxBody is not read at all: the request is
 // marked BodyTooLarge (413, SPEC I7), no "100 Continue" is sent, and the
 // connection is closed after the reply; the lingering close of Conn drains
-// what the client still sends. A chunked body is read up to maxBody+1
+// what the client still sends. A chunked body is read up to MaxBody+1
 // bytes. When the body cannot be read completely (read deadline, reset,
 // broken chunking) the handler is not called and the connection is closed
 // without an answer: nothing is answered before the body is complete
 // (SPEC T17).
 //
+// Bodies are read and processed inside a process-wide byte budget
+// (ParseBudget): a request reserves its declared length (MaxBody for a
+// chunked body) before reading and returns it when the handler has
+// answered. A request that finds the budget spent waits, at most until the
+// read timeout of the server has passed since it arrived; then it is
+// closed without an answer, as a body that never arrived would be.
+//
 // Requests arrive here after the head repair of Conn: net/http sees an
 // HTTP/1.0 /api/v2 request as HTTP/1.1, and Request.Proto reports the
 // version the client sent.
 //
-// The handler context is not cancelled when the client half-closes its
-// side after sending the request (simple socket senders do): net/http
-// reads that EOF as a dead connection and cancels the request context,
-// but the request is complete and its answer can still be delivered.
+// The handler context of the routes that change data is not cancelled when
+// the client half-closes its side after sending the request (simple socket
+// senders do): net/http reads that EOF as a dead connection and cancels the
+// request context, but the request is complete and its answer can still be
+// delivered. Reads keep the request context, bounded by the server's write
+// timeout, so that a client that goes away stops its query; a read whose
+// context ends is closed without an answer (compat.Response.Abort).
 //
 // The write deadline is re-armed (WriteTimeout of NewServer) after the body
 // has been read and the handler has answered, right before the reply is
 // written (SPEC A5).
-func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Handler {
+func HTTPHandler(s Server, c HandlerConfig) http.Handler {
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	budget := &limit.Budget{}
+	warn := &limit.Sampler{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		received := now()
-		limit := maxBody()
+		received := c.Now()
 		req := &compat.Request{
 			Method:      r.Method,
 			Path:        r.URL.EscapedPath(),
@@ -162,23 +205,85 @@ func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Hand
 		if h, ok := HeadFromContext(r.Context()); ok && h.Upgraded {
 			req.Proto = h.Proto
 		}
-		if r.ContentLength > limit {
-			req.BodyTooLarge = true
-		} else {
-			body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
-			switch {
-			case err != nil:
-				panic(http.ErrAbortHandler) // net/http closes without a response
-			case int64(len(body)) > limit:
+		to := serverTimeouts(r.Context())
+		route, _ := compat.Match(req.Method, req.Path)
+		release := func() {}
+		if compat.TakesBody(route) {
+			max := c.MaxBody()
+			if r.ContentLength > max {
 				req.BodyTooLarge = true
-			default:
-				req.Body = body
+			} else {
+				need := r.ContentLength
+				if need < 0 {
+					need = max // chunked: up to the limit
+				}
+				var capacity int64
+				if c.ParseBudget != nil {
+					capacity = c.ParseBudget()
+				}
+				ctx := r.Context()
+				if to.read > 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithDeadline(ctx, received.Add(to.read))
+					defer cancel()
+				}
+				var err error
+				if release, err = budget.Acquire(ctx, need, capacity); err != nil {
+					if ok, n := warn.Allow("budget", time.Now()); ok {
+						logger(c.Log).Warn("request body dropped: the parse budget stayed spent for the whole read timeout",
+							"budget_bytes", capacity, "remote", r.RemoteAddr, "suppressed", n)
+					}
+					panic(http.ErrAbortHandler) // net/http closes without a response
+				}
+				body, err := readBody(r, max)
+				switch {
+				case err != nil:
+					release()
+					panic(http.ErrAbortHandler)
+				case int64(len(body)) > max:
+					req.BodyTooLarge = true
+				default:
+					req.Body = body
+				}
 			}
 		}
-		resp := s.Serve(context.WithoutCancel(r.Context()), req)
+		ctx := r.Context()
+		switch {
+		case compat.Detached(route):
+			ctx = context.WithoutCancel(ctx)
+		case to.write > 0:
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, to.write)
+			defer cancel()
+		}
+		resp := func() compat.Response {
+			defer release()
+			return s.Serve(ctx, req)
+		}()
+		if resp.Abort {
+			panic(http.ErrAbortHandler)
+		}
 		armWriteDeadline(w, r)
 		WriteHTTP(w, resp)
 	})
+}
+
+// readBody reads the request body: exactly Content-Length bytes into one
+// buffer of that size, or a chunked body up to max+1 bytes.
+func readBody(r *http.Request, max int64) ([]byte, error) {
+	if r.ContentLength >= 0 {
+		b := make([]byte, r.ContentLength)
+		_, err := io.ReadFull(r.Body, b)
+		return b, err
+	}
+	return io.ReadAll(io.LimitReader(r.Body, max+1))
+}
+
+func logger(l *slog.Logger) *slog.Logger {
+	if l == nil {
+		return slog.Default()
+	}
+	return l
 }
 
 // WriteHTTP writes resp through net/http with the fixed /api/v2 headers.

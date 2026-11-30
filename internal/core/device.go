@@ -108,6 +108,11 @@ type IngestRequest struct {
 	// (form bodies always carry strings).
 	WriteKey *string
 	Points   []InPoint // in body order; may be empty
+	// Decode, when set, builds the points (in place of Points) once the
+	// channel and the write key have been accepted, so that a request for
+	// an unknown channel or with a wrong key never costs more than the
+	// checks of its body (compat's two-step parse).
+	Decode   func() []InPoint
 	Received time.Time // arrival time of the request (one per request, C1)
 	Source   string    // remote address, for diagnostics only
 }

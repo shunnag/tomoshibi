@@ -203,9 +203,13 @@ func (d *DeviceService) Ingest(ctx context.Context, r IngestRequest) (IngestResu
 	dailyCap := effective(ch.DailyCap, s.Int(config.KeyIngestDailyCap))
 	rules := tsparse.RulesFor(loc, string(ch.CreatedZone), s.String(config.KeyCompatZonelessT))
 	arrival := r.Received.UnixMilli()
-	pts := make([]domain.Point, len(r.Points))
+	inPoints := r.Points
+	if r.Decode != nil {
+		inPoints = r.Decode()
+	}
+	pts := make([]domain.Point, len(inPoints))
 	var bad int64
-	for i, in := range r.Points {
+	for i, in := range inPoints {
 		p := domain.Point{Has: in.Has, HasLoc: in.HasLoc, Cmnt: in.Cmnt}
 		for f := 0; f < 8; f++ {
 			if in.Has&(1<<uint(f)) != 0 {

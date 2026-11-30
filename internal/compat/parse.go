@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -42,129 +43,211 @@ func looksLikeForm(b []byte) bool {
 	return bytes.IndexByte(b, '=') >= 0 && b[0] != '{' && b[0] != '['
 }
 
-// decodeObject parses b as one JSON value. valid reports whether b is JSON
-// at all; obj is nil when the value is not an object (SPEC I4). Numbers
-// stay json.Number.
-func decodeObject(b []byte) (obj map[string]any, valid bool) {
-	if !json.Valid(b) {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	obj, _ = v.(map[string]any)
-	return obj, true
-}
-
-// ingestBody is a parsed ingest body.
+// ingestBody is an ingest body after the checks that need no store access
+// (syntax, point count). The points themselves are only built by points,
+// which the device service calls once the channel and the write key have
+// been accepted: an unauthorised request costs one pass over its body and
+// no allocation per point.
 type ingestBody struct {
 	writeKey *string
-	points   []core.InPoint
+	count    int    // points the body carries (at most the limit plus one)
+	data     []byte // JSON: the point object, or the "data" array
+	form     []byte // form body (data nil)
 }
 
-// parseIngest parses the body of POST /data, /dataarray (JSON first) or
-// /urldataarray (form first); ok is false for a 400 (SPEC I1, I2, I4, 1.4,
-// 1.5, C-18).
-func parseIngest(raw []byte, route RouteID) (ingestBody, bool) {
+// parseIngest checks the body of POST /data, /dataarray (JSON first) or
+// /urldataarray (form first) (SPEC I1, I2, I4, 1.4, 1.5, C-18). The
+// status is 0 for a usable body, 400 for one that is neither JSON nor a
+// form, and 413 for one that carries more than maxPoints points
+// (ingest.max_points_per_request; 0 = no limit).
+func parseIngest(raw []byte, route RouteID, maxPoints int) (ingestBody, int) {
 	b := trimBody(raw)
 	if len(b) == 0 {
-		return ingestBody{}, false
+		return ingestBody{}, http.StatusBadRequest
 	}
+	var out ingestBody
 	jsonFirst := route != RoutePostURLDataArray || b[0] == '{' || b[0] == '['
-	if jsonFirst {
-		obj, valid := decodeObject(b)
-		switch {
-		case obj != nil:
-			return jsonBody(obj, route), true
-		case valid || !looksLikeForm(b): // JSON but not an object, or neither JSON nor a form
-			return ingestBody{}, false
+	switch {
+	case jsonFirst && json.Valid(b):
+		if b[0] != '{' {
+			return ingestBody{}, http.StatusBadRequest // JSON, but not an object (I4)
+		}
+		out = jsonIngest(b, route, maxPoints)
+	case jsonFirst && !looksLikeForm(b):
+		return ingestBody{}, http.StatusBadRequest
+	default:
+		var ok bool
+		if out, ok = formIngest(b, maxPoints); !ok {
+			return ingestBody{}, http.StatusBadRequest
 		}
 	}
-	form, err := qsform.ParseForm(b)
-	if err != nil {
-		return ingestBody{}, false
+	if maxPoints > 0 && out.count > maxPoints {
+		return ingestBody{}, http.StatusRequestEntityTooLarge
 	}
-	return formBody(form), true
+	return out, 0
+}
+
+// jsonIngest reads the members of a JSON ingest body: the last writeKey
+// and data win, as in a decoded object; other members are only looked at
+// for their names.
+func jsonIngest(obj []byte, route RouteID, maxPoints int) ingestBody {
+	var out ingestBody
+	var data []byte
+	top := false
+	for k, v := range members(obj) {
+		switch i := memberIndex(k); {
+		case i == memWriteKey:
+			out.writeKey = nil
+			if v[0] == '"' {
+				s := jsonString(v)
+				out.writeKey = &s
+			}
+		case i == memData:
+			data = v
+		case isPointMember(i):
+			top = true
+		}
+	}
+	switch {
+	case data != nil && data[0] == '[':
+		out.data = data
+		for e := range elements(data) {
+			if e[0] == '{' { // other elements are skipped
+				out.count++
+				if maxPoints > 0 && out.count > maxPoints {
+					break
+				}
+			}
+		}
+	case data != nil && data[0] == '{':
+		out.data, out.count = data, 1
+	case route == RoutePostData || top:
+		out.data, out.count = obj, 1
+	}
+	return out
 }
 
 // pointMembers are the members that make a body without "data" a point.
 var pointMembers = []string{"d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "lat", "lng", "created", "cmnt"}
 
-func jsonBody(obj map[string]any, route RouteID) ingestBody {
-	var out ingestBody
-	if s, ok := obj["writeKey"].(string); ok {
-		out.writeKey = &s
-	}
-	switch data := obj["data"].(type) {
-	case []any:
-		out.points = make([]core.InPoint, 0, len(data))
-		for _, e := range data {
-			if m, ok := e.(map[string]any); ok { // other elements are skipped
-				out.points = append(out.points, jsonPoint(m))
-			}
+// formIngest reads the shape of a form body without building its points.
+func formIngest(b []byte, maxPoints int) (ingestBody, bool) {
+	out := ingestBody{form: b}
+	top := false
+	n, hasData, err := qsform.Inspect(b, maxPoints, func(key, value string) {
+		if key == "writeKey" {
+			s := value
+			out.writeKey = &s
 		}
-		return out
-	case map[string]any:
-		out.points = []core.InPoint{jsonPoint(data)}
-		return out
+		if !top && contains(pointMembers, key) {
+			top = true
+		}
+	})
+	if err != nil {
+		return ingestBody{}, false
 	}
-	if route == RoutePostData || hasAny(obj, pointMembers) {
-		out.points = []core.InPoint{jsonPoint(obj)}
+	switch {
+	case hasData:
+		out.count = n
+	case top:
+		out.count = 1
 	}
-	return out
+	return out, true
 }
 
-func hasAny[V any](m map[string]V, keys []string) bool {
-	for _, k := range keys {
-		if _, ok := m[k]; ok {
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
 			return true
 		}
 	}
 	return false
 }
 
-func formBody(f qsform.Form) ingestBody {
-	var out ingestBody
-	if s, ok := f.Top["writeKey"]; ok {
-		out.writeKey = &s
-	}
-	if f.HasData {
-		out.points = make([]core.InPoint, 0, len(f.Elements))
-		for _, e := range f.Elements {
-			out.points = append(out.points, formPoint(e))
+// points builds the points of a checked body in body order (I8-I13).
+func (b ingestBody) points() []core.InPoint {
+	switch {
+	case b.form != nil:
+		f, err := qsform.ParseForm(b.form)
+		if err != nil {
+			return nil // parseIngest accepted it: cannot happen
+		}
+		return formBody(f)
+	case b.count == 0:
+		return nil
+	case b.data[0] == '[':
+		out := make([]core.InPoint, 0, b.count)
+		for e := range elements(b.data) {
+			if e[0] == '{' {
+				out = append(out, jsonPoint(e))
+			}
 		}
 		return out
 	}
-	if hasAny(f.Top, pointMembers) {
-		out.points = []core.InPoint{formPoint(f.Top)}
+	return []core.InPoint{jsonPoint(b.data)}
+}
+
+func formBody(f qsform.Form) []core.InPoint {
+	if f.HasData {
+		out := make([]core.InPoint, 0, len(f.Elements))
+		for _, e := range f.Elements {
+			out = append(out, formPoint(e))
+		}
+		return out
 	}
-	return out
+	for _, k := range pointMembers {
+		if _, ok := f.Top[k]; ok {
+			return []core.InPoint{formPoint(f.Top)}
+		}
+	}
+	return nil
 }
 
 var fieldNames = [8]string{"d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"}
 
-// jsonPoint applies I8-I13 to one JSON point object.
-func jsonPoint(m map[string]any) core.InPoint {
+// jsonMembers returns the raw values of the members an ingest or annotate
+// body reads, by member index; the last of duplicate members wins.
+func jsonMembers(obj []byte) (vals [memCount][]byte) {
+	for k, v := range members(obj) {
+		if i := memberIndex(k); i >= 0 {
+			vals[i] = v
+		}
+	}
+	return vals
+}
+
+// jsonPoint applies I8-I13 to one raw JSON point object.
+func jsonPoint(obj []byte) core.InPoint {
+	m := jsonMembers(obj)
 	var p core.InPoint
-	for i, name := range fieldNames {
-		if v, ok := jsonNumber(m[name]); ok {
+	for i := range fieldNames {
+		if v, ok := jsonNumber(m[memD1+i]); ok {
 			p.D[i], p.Has = v, p.Has|1<<uint(i)
 		}
 	}
-	lat, okLat := jsonNumber(m["lat"])
-	lng, okLng := jsonNumber(m["lng"])
+	lat, okLat := jsonNumber(m[memLat])
+	lng, okLng := jsonNumber(m[memLng])
 	setLoc(&p, lat, lng, okLat && okLng)
-	switch c := m["cmnt"].(type) {
-	case string:
-		p.Cmnt = cutComment(c)
-	case json.Number:
-		p.Cmnt = cutComment(numberText(c))
+	if c, ok := jsonComment(m[memCmnt]); ok {
+		p.Cmnt = c
 	}
-	p.Created = jsonCreated(m["created"], m["time"])
+	p.Created = jsonCreated(m[memCreated], m[memTime])
 	return p
+}
+
+// jsonComment converts a raw cmnt value: a string, or a number as
+// ECMAScript prints it, cut to 64 code points (I13); ok is false for any
+// other type.
+func jsonComment(v []byte) (string, bool) {
+	switch {
+	case v == nil:
+		return "", false
+	case v[0] == '"':
+		return cutComment(jsonString(v)), true
+	case isNumber(v):
+		return cutComment(numberText(json.Number(v))), true
+	}
+	return "", false
 }
 
 // formPoint applies I8-I13 to one form point (all values are strings).
@@ -202,51 +285,54 @@ func setLoc(p *core.InPoint, lat, lng float64, ok bool) {
 	}
 }
 
-// jsonCreated classifies a JSON "created" member and its sibling "time"
-// flag (SPEC C1-C4, C9).
-func jsonCreated(v, timeFlag any) core.CreatedInput {
+// jsonCreated classifies a raw JSON "created" member and its sibling
+// "time" flag (SPEC C1-C4, C9); nil means absent.
+func jsonCreated(v, timeFlag []byte) core.CreatedInput {
 	var c core.CreatedInput
-	switch x := v.(type) {
-	case nil:
+	switch {
+	case v == nil || v[0] == 'n':
 		c.Kind = core.CreatedAbsent
-	case json.Number:
-		f, err := strconv.ParseFloat(string(x), 64)
+	case isNumber(v):
+		f, err := strconv.ParseFloat(string(v), 64)
 		if err != nil || math.IsInf(f, 0) {
 			c.Kind = core.CreatedOther
 		} else {
 			c.Kind, c.Num = core.CreatedNumber, f
 		}
-	case string:
+	case v[0] == '"':
+		c.Str = jsonString(v)
 		c.Kind = core.CreatedString
-		if x == "" {
+		if c.Str == "" {
 			c.Kind = core.CreatedAbsent
 		}
-		c.Str = x
 	default:
 		c.Kind = core.CreatedOther
 	}
-	switch t := timeFlag.(type) {
-	case json.Number:
-		f, err := strconv.ParseFloat(string(t), 64)
+	switch {
+	case timeFlag == nil:
+	case isNumber(timeFlag):
+		f, err := strconv.ParseFloat(string(timeFlag), 64)
 		c.Seconds = err == nil && f == 1
-	case string:
-		c.Seconds = t == "1"
+	case timeFlag[0] == '"':
+		c.Seconds = jsonString(timeFlag) == "1"
 	}
 	return c
 }
 
-// jsonNumber coerces a JSON value to a finite number: numbers as they are,
-// numeric strings parsed (SPEC I8); anything else is absent (I9).
-func jsonNumber(v any) (float64, bool) {
-	switch x := v.(type) {
-	case json.Number:
-		f, err := strconv.ParseFloat(string(x), 64)
+// jsonNumber coerces a raw JSON value to a finite number: numbers as they
+// are, numeric strings parsed (SPEC I8); anything else is absent (I9).
+func jsonNumber(v []byte) (float64, bool) {
+	switch {
+	case v == nil:
+		return 0, false
+	case isNumber(v):
+		f, err := strconv.ParseFloat(string(v), 64)
 		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
 			return 0, false
 		}
 		return f, true
-	case string:
-		return decimal(x)
+	case v[0] == '"':
+		return decimal(jsonString(v))
 	}
 	return 0, false
 }
@@ -305,74 +391,87 @@ type putBody struct {
 }
 
 // parsePut parses a PUT body: a JSON object, or a form by the I1 rule.
+// Like the ingest bodies it is read without building a value per member.
 func parsePut(raw []byte) (putBody, bool) {
 	var out putBody
 	b := trimBody(raw)
 	if len(b) == 0 {
 		return out, false
 	}
-	obj, valid := decodeObject(b)
-	if valid && obj == nil {
-		return out, false // JSON, but not an object (I4)
-	}
-	if obj != nil {
-		if s, ok := obj["writeKey"].(string); ok {
+	if json.Valid(b) {
+		if b[0] != '{' {
+			return out, false // JSON, but not an object (I4)
+		}
+		m := jsonMembers(b)
+		if v := m[memWriteKey]; v != nil && v[0] == '"' {
+			s := jsonString(v)
 			out.writeKey = &s
 		}
-		out.created = jsonCreated(obj["created"], obj["time"])
-		switch c := obj["cmnt"].(type) {
-		case string:
-			s := cutComment(c)
-			out.cmnt = &s
-		case json.Number:
-			s := cutComment(numberText(c))
-			out.cmnt = &s
+		out.created = jsonCreated(m[memCreated], m[memTime])
+		if c, ok := jsonComment(m[memCmnt]); ok {
+			out.cmnt = &c
 		}
-		out.hide = hideValue(obj["hide"])
+		out.hide = jsonHide(m[memHide])
 		return out, true
 	}
 	if !looksLikeForm(b) {
 		return out, false
 	}
-	f, err := qsform.ParseForm(b)
+	var created, timeFlag string
+	_, _, err := qsform.Inspect(b, -1, func(key, value string) {
+		switch key {
+		case "writeKey":
+			s := value
+			out.writeKey = &s
+		case "created":
+			created = value
+		case "time":
+			timeFlag = value
+		case "cmnt":
+			s := cutComment(value)
+			out.cmnt = &s
+		case "hide":
+			out.hide = hideText(value)
+		}
+	})
 	if err != nil {
 		return out, false
 	}
-	if s, ok := f.Top["writeKey"]; ok {
-		out.writeKey = &s
-	}
-	out.created = formCreated(f.Top["created"], f.Top["time"])
-	if s, ok := f.Top["cmnt"]; ok {
-		s = cutComment(s)
-		out.cmnt = &s
-	}
-	if s, ok := f.Top["hide"]; ok {
-		out.hide = hideValue(s)
-	}
+	out.created = formCreated(created, timeFlag)
 	return out, true
 }
 
-// hideValue accepts true/false, the strings "true"/"false" and the numbers
+// jsonHide accepts true/false, the strings "true"/"false" and the numbers
 // (or digit strings) 1/0 (SPEC 1.9); anything else leaves hide unchanged.
-func hideValue(v any) *bool {
+func jsonHide(v []byte) *bool {
 	t, f := true, false
-	switch x := v.(type) {
-	case bool:
-		return &x
-	case string:
-		switch strings.Trim(x, asciiSpace) {
-		case "true", "1":
-			return &t
-		case "false", "0":
-			return &f
-		}
-	case json.Number:
-		switch n, err := strconv.ParseFloat(string(x), 64); {
+	switch {
+	case v == nil:
+	case v[0] == 't':
+		return &t
+	case v[0] == 'f':
+		return &f
+	case v[0] == '"':
+		return hideText(jsonString(v))
+	case isNumber(v):
+		switch n, err := strconv.ParseFloat(string(v), 64); {
 		case err == nil && n == 1:
 			return &t
 		case err == nil && n == 0:
 			return &f
 		}
+	}
+	return nil
+}
+
+// hideText reads a hide value given as a string.
+func hideText(s string) *bool {
+	t, f := true, false
+	switch strings.Trim(s, asciiSpace) {
+	case "true", "1":
+		return &t
+	case "false", "0":
+		return &f
 	}
 	return nil
 }

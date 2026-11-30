@@ -44,6 +44,9 @@ type Response struct {
 	ContentType string // "" for 204
 	Body        []byte
 	Header      []Header // extra headers (OPTIONS preflight)
+	// Abort asks the wire layer to close the connection without an answer:
+	// a read whose client went away or whose time ran out.
+	Abort bool
 }
 
 // Content types of /api/v2 responses (SPEC T6, T8).
@@ -57,4 +60,5 @@ type Config struct {
 	TrailingNewline bool  // compat.trailing_newline (T7; error bodies: T8 as amended by A1)
 	DailyCapStatus  int   // compat.daily_cap_status: 429 or 413
 	MaxBodyBytes    int64 // ingest.max_body_bytes (enforced by the wire layer)
+	MaxPoints       int   // ingest.max_points_per_request; 0 = no limit
 }

@@ -25,16 +25,31 @@ type stub struct {
 	mu      sync.Mutex
 	reqs    []compat.Request
 	ctxErrs []error
+	hold    chan struct{} // "hold" requests wait until it is closed
 }
 
 func (s *stub) Serve(ctx context.Context, r *compat.Request) compat.Response {
 	if r.RawQuery == "wait" {
 		time.Sleep(100 * time.Millisecond) // let net/http see a half-close
 	}
+	if r.RawQuery == "ctx" {
+		select { // a read that waits for its context
+		case <-ctx.Done():
+			s.mu.Lock()
+			s.reqs = append(s.reqs, *r)
+			s.ctxErrs = append(s.ctxErrs, ctx.Err())
+			s.mu.Unlock()
+			return compat.Response{Abort: true}
+		case <-time.After(5 * time.Second):
+		}
+	}
 	s.mu.Lock()
 	s.reqs = append(s.reqs, *r)
 	s.ctxErrs = append(s.ctxErrs, ctx.Err())
 	s.mu.Unlock()
+	if r.RawQuery == "hold" {
+		<-s.hold
+	}
 	switch {
 	case r.Method == "OPTIONS":
 		return compat.Preflight()
@@ -67,6 +82,7 @@ type serverOpts struct {
 	readTimeout  time.Duration
 	writeTimeout time.Duration
 	maxConns     int
+	parseBudget  int64
 }
 
 // startServer runs the shipped composition of the wire layer (NewServer,
@@ -80,8 +96,8 @@ func startServer(t *testing.T, o serverOpts) *testServer {
 	if o.maxBody == 0 {
 		o.maxBody = 1 << 20
 	}
-	st := &stub{}
-	api := HTTPHandler(st, func() int64 { return o.maxBody }, time.Now)
+	st := &stub{hold: make(chan struct{})}
+	api := HTTPHandler(st, HandlerConfig{MaxBody: func() int64 { return o.maxBody }, ParseBudget: func() int64 { return o.parseBudget }})
 	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "ui %s host=%q", r.Proto, r.Host)
 	})
@@ -211,9 +227,9 @@ func TestRepairedRequestsOverTCP(t *testing.T) {
 		{"two Host fields",
 			"GET /api/v2/channels/1 HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n",
 			"HTTP/1.1 /api/v2/channels/1  0"},
-		{"leading slashes reach the api handler",
+		{"leading slashes reach the api handler (no route: body not read)",
 			"POST //api/v2/channels/70001/data HTTP/1.1\r\nHost: a\r\nContent-Length: " + cl + "\r\n\r\n" + body,
-			"HTTP/1.1 //api/v2/channels/70001/data  40"},
+			"HTTP/1.1 //api/v2/channels/70001/data  0"},
 		{"chunked body",
 			"POST /api/v2/channels/70001/data HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
 			"HTTP/1.1 /api/v2/channels/70001/data  5"},
@@ -596,5 +612,99 @@ func TestWriteDeadlineAfterSlowBody(t *testing.T) {
 	checkFraming(t, r)
 	if r.status != "HTTP/1.1 200 OK" || len(r.body) != 200000 {
 		t.Fatalf("got %q with a %d-byte body", r.status, len(r.body))
+	}
+}
+
+// TestBodyReadOnlyForBodyRoutes: GET, DELETE, OPTIONS and unknown routes
+// are answered without reading (buffering) their bodies; the ingest routes
+// and PUT get theirs (decision: the wire layer reads a body only for the
+// routes that take one).
+func TestBodyReadOnlyForBodyRoutes(t *testing.T) {
+	t.Parallel()
+	ts := startServer(t, serverOpts{direct: true})
+	payload := strings.Repeat("z", 1000)
+	for _, tc := range []struct {
+		method, path string
+		read         bool
+	}{
+		{"GET", "/api/v2/channels/70001/data", false},
+		{"DELETE", "/api/v2/channels/70001/data", false},
+		{"GET", "/api/v2/channels/70001", false},
+		{"POST", "/api/v2/unknown", false},
+		{"PATCH", "/api/v2/channels/70001/data", false},
+		{"POST", "/api/v2/channels/70001/data", true},
+		{"POST", "/api/v2/channels/70001/dataarray", true},
+		{"POST", "/api/v2/channels/70001/urldataarray/", true},
+		{"PUT", "/api/v2/channels/70001/data", true},
+	} {
+		r := parse(t, ts.exchange(t, tc.method+" "+tc.path+" HTTP/1.1\r\nHost: a\r\nContent-Length: 1000\r\n\r\n"+payload))
+		checkFraming(t, r)
+		want := "0"
+		if tc.read {
+			want = "1000"
+		}
+		if !strings.HasSuffix(r.body, " "+want) {
+			t.Errorf("%s %s: handler saw %q, want a body of %s bytes", tc.method, tc.path, r.body, want)
+		}
+	}
+}
+
+// TestParseBudget: while the budget is spent, a further body waits; once
+// the read timeout has passed since it arrived it is closed without an
+// answer, and a request that fits once the budget is free is served.
+func TestParseBudget(t *testing.T) {
+	t.Parallel()
+	ts := startServer(t, serverOpts{direct: true, parseBudget: 50, readTimeout: 400 * time.Millisecond})
+	post := func(query string) net.Conn {
+		c := ts.dial(t)
+		_, _ = io.WriteString(c, "POST /api/v2/channels/70001/data?"+query+" HTTP/1.1\r\nHost: a\r\nContent-Length: 40\r\n\r\n"+strings.Repeat("b", 40))
+		return c
+	}
+	a := post("hold") // holds 40 of 50 bytes until released
+	deadline := time.Now().Add(5 * time.Second)
+	for len(ts.stub.requests()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	start := time.Now()
+	b := post("x") // needs 40 more: waits, then is dropped
+	raw, _ := io.ReadAll(b)
+	if len(raw) != 0 {
+		t.Fatalf("request beyond the budget answered: %q", raw)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("waiter dropped after %v", d)
+	}
+	close(ts.stub.hold)
+	if r := parse(t, func() string { raw, _ := io.ReadAll(a); return string(raw) }()); r.status != "HTTP/1.1 200 OK" {
+		t.Fatalf("holder: %q", r.status)
+	}
+	if r := parse(t, func() string { raw, _ := io.ReadAll(post("y")); return string(raw) }()); r.body != "HTTP/1.1 /api/v2/channels/70001/data y 40" {
+		t.Fatalf("after release: %q", r.body)
+	}
+	if n := len(ts.stub.requests()); n != 2 {
+		t.Fatalf("handler called %d times, want 2 (the dropped request never reaches it)", n)
+	}
+}
+
+// TestReadContextEndsWithClient: a read (GET) whose client goes away has
+// its context cancelled and is closed without an answer; the write routes
+// keep a live context (TestHalfClosingClient).
+func TestReadContextEndsWithClient(t *testing.T) {
+	t.Parallel()
+	ts := startServer(t, serverOpts{direct: true})
+	c := ts.dial(t)
+	_, _ = io.WriteString(c, "GET /api/v2/channels/70001/data?ctx HTTP/1.1\r\nHost: a\r\n\r\n")
+	if err := c.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	raw, _ := io.ReadAll(c)
+	if len(raw) != 0 || time.Since(start) > 3*time.Second {
+		t.Fatalf("got %q after %v", raw, time.Since(start))
+	}
+	ts.stub.mu.Lock()
+	defer ts.stub.mu.Unlock()
+	if len(ts.stub.ctxErrs) != 1 || ts.stub.ctxErrs[0] == nil {
+		t.Fatalf("handler context: %v", ts.stub.ctxErrs)
 	}
 }

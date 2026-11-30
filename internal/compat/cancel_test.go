@@ -15,9 +15,10 @@ import (
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
 )
 
-// TestCancelledRequestContext: the device path completes even when the
-// request context is already cancelled (a sender that half-closed after its
-// body; net/http cancels the context on that EOF).
+// TestCancelledRequestContext: the routes that change data complete even
+// when the request context is already cancelled (a sender that half-closed
+// after its body; net/http cancels the context on that EOF); a read stops
+// and is aborted without an answer (the client is gone).
 func TestCancelledRequestContext(t *testing.T) {
 	st, err := sqlite.Open(t.Context(), sqlite.Options{Dir: t.TempDir()})
 	if err != nil {
@@ -40,8 +41,12 @@ func TestCancelledRequestContext(t *testing.T) {
 		t.Fatalf("POST with a cancelled context = %d %s", r.Status, r.Body)
 	}
 	r = h.Serve(ctx, &compat.Request{Method: "GET", Path: "/api/v2/channels/70001/data", RawQuery: "readKey=f0e1d2c3b4a59687&n=1", Received: now})
-	if r.Status != 200 || len(r.Body) < 10 {
-		t.Fatalf("GET with a cancelled context = %d %s", r.Status, r.Body)
+	if !r.Abort {
+		t.Fatalf("GET with a cancelled context = %d %s, want an abort", r.Status, r.Body)
+	}
+	r = h.Serve(context.Background(), &compat.Request{Method: "GET", Path: "/api/v2/channels/70001/data", RawQuery: "readKey=f0e1d2c3b4a59687&n=1", Received: now})
+	if r.Status != 200 || r.Abort || len(r.Body) < 10 {
+		t.Fatalf("GET = %d %s", r.Status, r.Body)
 	}
 	if n, _ := st.Points().Count(t.Context(), 70001); n != 1 {
 		t.Fatalf("stored %d points", n)

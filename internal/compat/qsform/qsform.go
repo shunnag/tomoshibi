@@ -165,6 +165,61 @@ func ParseForm(body []byte) (Form, error) {
 	return form, nil
 }
 
+// Inspect reads a form body as ParseForm does without building its
+// elements: it calls top for every member outside data[...] in body order
+// (decoded as in Form.Top; a repeated member is reported each time, so the
+// last call carries the value ParseForm keeps) and returns the number of
+// elements ParseForm would return and whether any data[...] member was
+// present. Counting stops as soon as it passes limit (limit 0: no limit),
+// so the result is then limit+1 and the members after that point are not
+// reported. With limit < 0 elements are not counted at all (0). The error
+// is ParseForm's. Memory stays bounded by the limit, whatever the body.
+func Inspect(body []byte, limit int, top func(key, value string)) (elements int, hasData bool, err error) {
+	raw := string(body)
+	head := strings.TrimLeft(raw, " \t\r\n\v\f\uFEFF")
+	if !strings.Contains(raw, "=") || strings.HasPrefix(head, "{") || strings.HasPrefix(head, "[") {
+		return 0, false, errors.New("qsform: expected a form body")
+	}
+	indexed := make(map[string]struct{})
+	appended := 0
+	object := false
+	for key, value := range fields(raw) {
+		key = formDecode(key)
+		path, isData := strings.CutPrefix(key, "data")
+		index, tail, ok := cutBracket(path)
+		if !isData || !ok {
+			if top != nil {
+				top(key, formDecode(value))
+			}
+			continue
+		}
+		hasData = true
+		if limit < 0 {
+			continue
+		}
+		if strings.Trim(index, "0123456789") != "" {
+			object = true
+			continue
+		}
+		if member, _, ok := cutBracket(tail); !ok || member == "" {
+			continue
+		}
+		if index == "" {
+			appended++
+		} else {
+			indexed[strings.TrimLeft(index, "0")] = struct{}{}
+		}
+		if limit > 0 && len(indexed)+appended > limit {
+			return len(indexed) + appended, true, nil
+		}
+	}
+	n := len(indexed) + appended
+	if n == 0 && object {
+		n = 1
+	}
+	return n, hasData, nil
+}
+
 // cutBracket consumes one [name] from a decoded path.
 func cutBracket(path string) (name, tail string, ok bool) {
 	path, ok = strings.CutPrefix(path, "[")
