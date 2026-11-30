@@ -14,6 +14,10 @@
 // query-only connections (Options.Readers, default 4). An OS lock on
 // <data>/tomoshibi.lock keeps a second process out of the directory. Point
 // sequence numbers are instance-wide, persisted in id_alloc as 'point_seq'.
+// User keys and board view tokens are looked up by a keyed hash
+// (HMAC-SHA-256 with the instance secret <data>/secrets.key, created on the
+// first Open) and confirmed with a constant-time comparison; the hashes are
+// rebuilt from the stored keys whenever the secret changes (secrets.go).
 //
 // Every store method is implemented; storetest passes in full. The quick
 // performance check runs with TOMOSHIBI_PERF=1 (perf_test.go).

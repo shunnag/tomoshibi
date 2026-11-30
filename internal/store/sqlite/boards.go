@@ -129,6 +129,7 @@ func (b boards) Update(ctx context.Context, id int64, p store.BoardPatch) (domai
 	}
 	if p.ViewToken != nil {
 		add("view_token", nullString(*p.ViewToken))
+		add("view_token_mac", b.d.nullMAC(macViewToken, *p.ViewToken))
 	}
 	if p.BgImage != nil {
 		add("bgimage", *p.BgImage)
@@ -308,11 +309,20 @@ func (b boards) TouchScore(ctx context.Context, ch, score int64) error {
 	})
 }
 
+// ByViewToken implements store.Boards: the row is found by the lookup hash
+// of the token and confirmed with a constant-time comparison.
 func (b boards) ByViewToken(ctx context.Context, token string) (domain.Board, error) {
 	if token == "" {
 		return domain.Board{}, store.ErrNotFound
 	}
-	return scanBoard(b.d.db.QueryRowContext(ctx, "SELECT "+boardCols+" FROM boards WHERE view_token = ?", token))
+	x, err := scanBoard(b.d.db.QueryRowContext(ctx, "SELECT "+boardCols+" FROM boards WHERE view_token_mac = ?", b.d.lookupMAC(macViewToken, token)))
+	if err != nil {
+		return domain.Board{}, err
+	}
+	if !keyMatches(token, x.ViewToken) {
+		return domain.Board{}, store.ErrNotFound
+	}
+	return x, nil
 }
 
 func (b boards) ChartsChannel(ctx context.Context, boardID, ch int64) (bool, error) {

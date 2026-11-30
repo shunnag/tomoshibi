@@ -158,7 +158,16 @@ func TestUserCreate(t *testing.T) {
 		if err != nil || h.Role != domain.RoleMember || h.UserKey != "" || !verifyPHC(t, h.PasswordHash, "another password") {
 			t.Errorf("hanako: %+v %v", h, err)
 		}
+		// The imported key is found through its lookup hash, which the
+		// CLI filled like every other write path (devices use the key at
+		// once, SPEC 1.8).
+		if k, err := db.Users().ByUserKey(t.Context(), userKey1); err != nil || k.ID != u.ID {
+			t.Errorf("ByUserKey after user create = %+v, %v", k, err)
+		}
 	})
+	if fi, err := os.Stat(filepath.Join(dir, sqlite.SecretsName)); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+		t.Errorf("secrets.key after the first offline command: %v, %v", fi, err)
+	}
 
 	base := []string{"user", "create", "--data", dir, "--name", "X", "--password-stdin"}
 	with := func(extra ...string) []string { return append(append([]string{}, base...), extra...) }

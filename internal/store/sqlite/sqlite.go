@@ -74,6 +74,7 @@ type DB struct {
 	path        string
 	nativeStart atomic.Int64
 	lock        *os.File
+	secret      []byte // instance secret (SecretsName): key of the lookup hashes
 
 	ops  chan *op
 	quit chan struct{}
@@ -150,7 +151,13 @@ func Open(ctx context.Context, o Options) (*DB, error) {
 		_ = unlockDir(lock)
 		return nil, err
 	}
+	if d.secret, err = loadSecret(o.Dir); err != nil {
+		return fail(err)
+	}
 	if err := d.migrate(ctx); err != nil {
+		return fail(err)
+	}
+	if err := d.reconcile(ctx); err != nil {
 		return fail(err)
 	}
 	if d.seq, err = loadSeq(ctx, w); err != nil {
@@ -177,6 +184,20 @@ func Open(ctx context.Context, o Options) (*DB, error) {
 	d.db = r
 	go d.loop()
 	return d, nil
+}
+
+// reconcile rebuilds the lookup hashes when the instance secret changed
+// since they were made (reconcileMACs), in its own transaction.
+func (d *DB) reconcile(ctx context.Context) error {
+	tx, err := d.w.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := d.reconcileMACs(ctx, tx); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("sqlite: lookup hashes: %w", err)
+	}
+	return tx.Commit()
 }
 
 // loadSeq returns the next point sequence number: the persisted counter, or

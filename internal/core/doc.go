@@ -18,10 +18,10 @@
 // start/end (C1-C11 via compat/tsparse), limits (1.6), read selection and
 // row caps (1.7) and the channel shapes' data (1.8).
 //
-// Dependency direction: core imports domain, store (interfaces only), config
-// and the pure leaf package compat/tsparse. It never imports compat itself,
-// wire, api, webui or a concrete store engine (its external tests use the
-// SQLite engine as a fixture).
+// Dependency direction: core imports domain, store (interfaces only),
+// config, limit and the pure leaf package compat/tsparse. It never imports
+// compat itself, wire, api, webui or a concrete store engine (its external
+// tests use the SQLite engine as a fixture).
 //
 // Owner rules: one implementer per milestone package; changing an interface
 // or a request/result type is an orchestrator decision.

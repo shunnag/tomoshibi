@@ -10,7 +10,7 @@ methods (see the package documentation).
 | Group.Method | Needed by | M0 |
 |---|---|---|
 | Users.Create / Get / ByEmail / Count | setup, accounts, admin (DESIGN 11.2), import with legacy uid (SPEC 2.11) | M0 |
-| Users.ByUserKey | user-key auth of DELETE /data, channel list, getchannel (SPEC 1.7-1.10) | M0 |
+| Users.ByUserKey | user-key auth of DELETE /data, channel list, getchannel (SPEC 1.7-1.10); found by the keyed lookup hash (HMAC-SHA-256 with the instance secret `<data>/secrets.key`, migration 0002) and confirmed with a constant-time comparison, never by an index on the key | M0 |
 | Users.List / Update / Delete | admin users (S-10 plain substring search), profile, account deletion | |
 | Users.CreateToken / ConsumeToken | activation, reset, invite, setup code (24 h, single use) | |
 | Sessions.* | session cookie, session list and revocation, kiosk-link sessions (DESIGN 11.2, 11.5) | |
@@ -23,6 +23,7 @@ methods (see the package documentation).
 | Channels.CountRejected | diagnostics counters (S-14, DESIGN 17.3) | |
 | Points.Ingest | POST /data, /dataarray, /urldataarray: min interval, daily cap with partial store, day counter, lastpost, lastdata (SPEC 1.3-1.6, C-16) | |
 | Points.Query | GET /data all modes, row caps, after_seq polling, monitor windows (SPEC 1.7, 4.11) | |
+| Points.Each | the rows of Query streamed from the cursor, stopping when the context ends: GET /data encodes large reads without collecting them (security review M1) | |
 | Points.Scan | CSV export oldest first (4.8), server-side aggregation (4.7) | |
 | Points.Annotate | PUT /data: earliest-inserted row at a timestamp (1.9) | |
 | Points.AnnotateRow | PATCH /api/t1/channels/{ch}/points/{ts}/{seq} (list chart edits) | |
@@ -36,7 +37,7 @@ methods (see the package documentation).
 | Boards.Repoint | importing a legacy board for a channel with an auto-created board (2.11) | |
 | Boards.SetLayout | drag and resize: tile positions and the board's chartHeight in one gesture (4.5) | |
 | Boards.TouchScore | gallery score = latest data arrival (C-20) | |
-| Boards.ByViewToken / ChartsChannel / ChannelOnPublicBoard | view-token reads (S-07, 1.7 cond. 4), compat.public_board_implies_public_channel | |
+| Boards.ByViewToken / ChartsChannel / ChannelOnPublicBoard | view-token reads (S-07, 1.7 cond. 4; by the token's lookup hash like Users.ByUserKey), compat.public_board_implies_public_channel | |
 | Boards.CreateChart / Chart / Charts / UpdateChart / DeleteChart | charts (2.7), id order, maxCharts, merge semantics | |
 | Boards.CountChartsByChannel | channel object member "charts" (2.2) | |
 | Boards.*KioskLink* | kiosk links (DESIGN 11.5) | |

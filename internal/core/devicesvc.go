@@ -134,6 +134,9 @@ func (d *DeviceService) userByKey(ctx context.Context, p Param) (domain.User, bo
 		if err != nil {
 			return domain.User{}, false, err
 		}
+		if !keyEqual(k, u.UserKey) { // the store confirms too; never trust an index alone
+			continue
+		}
 		if u.State == domain.UserDisabled {
 			return domain.User{}, false, nil
 		}
@@ -654,26 +657,7 @@ func (d *DeviceService) LookupDevice(ctx context.Context, r LookupRequest) (Look
 	if err != nil {
 		return LookupResult{}, err
 	}
-	var match int64
-	for _, cmp := range []func(a, b string) bool{
-		func(a, b string) bool { return a == b },
-		strings.EqualFold,
-	} {
-		for _, f := range forms {
-			for _, k := range keys {
-				if cmp(f, k.Key) {
-					match = k.Channel
-					break
-				}
-			}
-			if match != 0 {
-				break
-			}
-		}
-		if match != 0 {
-			break
-		}
-	}
+	match := matchDeviceKey(forms, keys)
 	if match == 0 {
 		return LookupResult{Outcome: NotFound}, nil
 	}

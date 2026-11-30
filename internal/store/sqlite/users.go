@@ -51,9 +51,9 @@ func (u users) Create(ctx context.Context, c store.UserCreate) (domain.User, err
 		if id, err = u.d.pickID(ctx, tx, "user", c.ID); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO users(id, email, name, password_hash, role, state, user_key, paid, prop, locale, created)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, c.Email, c.Name, pw, string(role), string(state), key, b2i(c.Paid), propJSON, locale, ms(c.Now))
+		_, err = tx.ExecContext(ctx, `INSERT INTO users(id, email, name, password_hash, role, state, user_key, user_key_mac, paid, prop, locale, created)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, c.Email, c.Name, pw, string(role), string(state), key, u.d.nullMAC(macUserKey, c.UserKey), b2i(c.Paid), propJSON, locale, ms(c.Now))
 		if err != nil && isConstraint(err) {
 			return fmt.Errorf("%w: user id, e-mail or user key in use", store.ErrConflict)
 		}
@@ -73,11 +73,20 @@ func (u users) ByEmail(ctx context.Context, email string) (domain.User, error) {
 	return scanUser(u.d.db.QueryRowContext(ctx, "SELECT "+userCols+" FROM users WHERE email = ?", email))
 }
 
+// ByUserKey implements store.Users: the row is found by the lookup hash of
+// the key and confirmed with a constant-time comparison.
 func (u users) ByUserKey(ctx context.Context, key string) (domain.User, error) {
 	if key == "" {
 		return domain.User{}, store.ErrNotFound
 	}
-	return scanUser(u.d.db.QueryRowContext(ctx, "SELECT "+userCols+" FROM users WHERE user_key = ?", key))
+	x, err := scanUser(u.d.db.QueryRowContext(ctx, "SELECT "+userCols+" FROM users WHERE user_key_mac = ?", u.d.lookupMAC(macUserKey, key)))
+	if err != nil {
+		return domain.User{}, err
+	}
+	if !keyMatches(key, x.UserKey) {
+		return domain.User{}, store.ErrNotFound
+	}
+	return x, nil
 }
 
 func (u users) Count(ctx context.Context) (int64, error) {
@@ -146,6 +155,7 @@ func (u users) Update(ctx context.Context, id int64, p store.UserPatch) (domain.
 		} else {
 			add("user_key", *p.UserKey)
 		}
+		add("user_key_mac", u.d.nullMAC(macUserKey, *p.UserKey))
 	}
 	if p.Locale != nil {
 		add("locale", *p.Locale)

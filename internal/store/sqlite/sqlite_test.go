@@ -4,10 +4,14 @@
 package sqlite_test
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"math"
+	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -208,5 +212,131 @@ func TestGroupCommitIsolation(t *testing.T) {
 	}
 	if c, _ := s.Points().Count(t.Context(), 70001); c != n/2 {
 		t.Fatalf("%d points stored, want %d", c, n/2)
+	}
+}
+
+// TestLookupHashes: user keys and board view tokens are looked up by their
+// keyed hash (the column is filled on every write path), the stored plain
+// key confirms the match, migration 0002 backfills existing rows, and a
+// lost or replaced secrets.key (0600) is made again with every hash
+// rebuilt at the next start.
+func TestLookupHashes(t *testing.T) {
+	dir := t.TempDir()
+	ctx := t.Context()
+	db, err := sqlite.Open(ctx, sqlite.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key, token = "0a1b2c3d4e5f607182", "f0e1d2c3b4a59687"
+	now := time.Now()
+	u, err := db.Users().Create(ctx, store.UserCreate{Email: "mac@example.invalid", UserKey: key, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := db.Boards().Create(ctx, store.BoardCreate{UserID: u.ID, Name: "b", Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := token
+	if _, err := db.Boards().Update(ctx, b.ID, store.BoardPatch{ViewToken: &tok, Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(stage string, db *sqlite.DB) {
+		t.Helper()
+		if got, err := db.Users().ByUserKey(ctx, key); err != nil || got.ID != u.ID {
+			t.Fatalf("%s: ByUserKey = %+v, %v", stage, got, err)
+		}
+		if got, err := db.Boards().ByViewToken(ctx, token); err != nil || got.ID != b.ID {
+			t.Fatalf("%s: ByViewToken = %+v, %v", stage, got, err)
+		}
+		for _, wrong := range []string{key[:17], key + "0", "9f8e7d6c5b4a392817"} {
+			if _, err := db.Users().ByUserKey(ctx, wrong); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("%s: ByUserKey(%q) = %v", stage, wrong, err)
+			}
+		}
+	}
+	check("new", db)
+	// Changing and removing the key moves the hash with it.
+	other := "9f8e7d6c5b4a392817"
+	if _, err := db.Users().Update(ctx, u.ID, store.UserPatch{UserKey: &other}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Users().ByUserKey(ctx, key); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("old key still found: %v", err)
+	}
+	if got, err := db.Users().ByUserKey(ctx, other); err != nil || got.ID != u.ID {
+		t.Fatalf("new key: %v", err)
+	}
+	k := key
+	if _, err := db.Users().Update(ctx, u.ID, store.UserPatch{UserKey: &k}); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	raw := func() *sql.DB {
+		r, err := sql.Open("sqlite", "file:"+filepath.Join(dir, sqlite.FileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := raw()
+	var userMAC, boardMAC []byte
+	if err := r.QueryRow("SELECT user_key_mac FROM users WHERE id = ?", u.ID).Scan(&userMAC); err != nil || len(userMAC) != 32 {
+		t.Fatalf("user_key_mac = %x, %v", userMAC, err)
+	}
+	if err := r.QueryRow("SELECT view_token_mac FROM boards WHERE id = ?", b.ID).Scan(&boardMAC); err != nil || len(boardMAC) != 32 {
+		t.Fatalf("view_token_mac = %x, %v", boardMAC, err)
+	}
+	// Back to a database as schema 1 left it: migration 0002 must fill the
+	// hashes of the existing rows.
+	for _, stmt := range []string{
+		"DROP INDEX users_user_key_mac", "ALTER TABLE users DROP COLUMN user_key_mac",
+		"DROP INDEX boards_view_token_mac", "ALTER TABLE boards DROP COLUMN view_token_mac",
+		"DROP TABLE instance_meta", "DELETE FROM schema_migrations WHERE version = 2",
+	} {
+		if _, err := r.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	_ = r.Close()
+	db, err = sqlite.Open(ctx, sqlite.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("after migration 0002", db)
+	_ = db.Close()
+	r = raw()
+	var again []byte
+	if err := r.QueryRow("SELECT user_key_mac FROM users WHERE id = ?", u.ID).Scan(&again); err != nil || !bytes.Equal(again, userMAC) {
+		t.Fatalf("backfilled hash %x, want %x (%v)", again, userMAC, err)
+	}
+	_ = r.Close()
+
+	// A lost secret: a new one is made (mode 0600) and the hashes follow.
+	secret := filepath.Join(dir, sqlite.SecretsName)
+	if err := os.Remove(secret); err != nil {
+		t.Fatal(err)
+	}
+	db, err = sqlite.Open(ctx, sqlite.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("new secret", db)
+	_ = db.Close()
+	if fi, err := os.Stat(secret); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) || fi.Size() != 32 {
+		t.Fatalf("secrets.key: %v, %v", fi, err)
+	}
+	r = raw()
+	if err := r.QueryRow("SELECT user_key_mac FROM users WHERE id = ?", u.ID).Scan(&again); err != nil || bytes.Equal(again, userMAC) {
+		t.Fatalf("hash not rebuilt with the new secret: %x (%v)", again, err)
+	}
+	_ = r.Close()
+	// A damaged secret is refused, not silently replaced.
+	if err := os.WriteFile(secret, []byte("short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlite.Open(ctx, sqlite.Options{Dir: dir}); err == nil || !strings.Contains(err.Error(), sqlite.SecretsName) {
+		t.Fatalf("damaged secret: %v", err)
 	}
 }

@@ -12,9 +12,9 @@
 //   - RepairHead (head.go) is a pure function over the first request head of
 //     a connection: Host injected or replaced, HTTP/1.0 /api/v2 requests
 //     upgraded to HTTP/1.1 with Expect and Transfer-Encoding dropped, raw
-//     spaces in the target
-//     percent-encoded on direct listeners (SPEC T12a), empty lines before
-//     the request line dropped. FuzzRepairHead checks it against net/http.
+//     spaces in the target percent-encoded on direct listeners (SPEC
+//     T12a), empty lines before the request line dropped. FuzzRepairHead
+//     checks it against net/http.
 //   - Conn and Conns (conn.go) put the repair in front of net/http, answer a
 //     head over MaxHeadBytes with a framed 431, close with a half-close and
 //     a background drain (DefaultLinger), and cap open connections, per
@@ -31,6 +31,6 @@
 // kept-alive UI connection go through net/http unchanged. An /api/v2
 // response always closes its connection.
 //
-// Dependency direction: wire imports compat (types and handlers) and the
-// standard library; it never imports api, webui or a store.
+// Dependency direction: wire imports compat (types and handlers), limit
+// and the standard library; it never imports api, webui or a store.
 package wire

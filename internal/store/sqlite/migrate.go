@@ -5,6 +5,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -48,6 +49,14 @@ func migrations() ([]migration, error) {
 	return out, nil
 }
 
+// migrationSteps are the Go parts of migrations, run after the SQL of the
+// same version inside its transaction.
+func (d *DB) migrationSteps() map[int]func(ctx context.Context, tx *sql.Tx) error {
+	return map[int]func(ctx context.Context, tx *sql.Tx) error{
+		2: d.reconcileMACs, // 0002: fill the lookup hashes
+	}
+}
+
 // LatestVersion is the highest migration embedded in this binary.
 func LatestVersion() int {
 	ms, err := migrations()
@@ -88,6 +97,7 @@ func (d *DB) migrate(ctx context.Context) error {
 	if latest := LatestVersion(); current > latest {
 		return fmt.Errorf("sqlite: database schema %d is newer than this binary (%d); refusing to open", current, latest)
 	}
+	steps := d.migrationSteps()
 	for _, m := range all {
 		if m.version <= current {
 			continue
@@ -99,6 +109,12 @@ func (d *DB) migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("sqlite: migration %s: %w", m.name, err)
+		}
+		if step := steps[m.version]; step != nil {
+			if err := step(ctx, tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("sqlite: migration %s: %w", m.name, err)
+			}
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", m.version, time.Now().UnixMilli()); err != nil {
 			_ = tx.Rollback()
