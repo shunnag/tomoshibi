@@ -7,7 +7,4 @@
 // level=1 reply (C-03) and strings escaped exactly as ECMAScript
 // JSON.stringify escapes them (no HTML escaping). Output is compact and on a
 // single line; the trailing LF of T7 is added by the caller.
-//
-// M0 state: signatures and a test skeleton; implemented in M1 (W3d). Pure,
-// no I/O; imports domain and compat/jsnum.
 package encode
