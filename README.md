@@ -28,6 +28,8 @@ make vectors   # 互換性テストベクタの実行結果を表示 / run the c
 - 依存関係とバージョン / toolchain and pins: [docs/adr/0002-toolchain.md](docs/adr/0002-toolchain.md)
 - テストベクタの形式 / vector format: [docs/dev/vectors.md](docs/dev/vectors.md)
 - ネットワークなしでのビルド / offline builds: [docs/dev/offline-build.md](docs/dev/offline-build.md)
+- 設定と負荷・攻撃への備え / settings and hardening: [docs/dev/settings.md](docs/dev/settings.md)
+- リバースプロキシの後ろで動かす / behind a reverse proxy: [docs/dev/reverse-proxy.md](docs/dev/reverse-proxy.md)
 - 今後の予定 / roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 - 参加方法 / contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [CLEANROOM.md](CLEANROOM.md), [SECURITY.md](SECURITY.md)
 
