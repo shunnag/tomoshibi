@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,17 +22,20 @@ import (
 	"github.com/shunnag/tomoshibi/internal/core"
 	"github.com/shunnag/tomoshibi/internal/domain"
 	"github.com/shunnag/tomoshibi/internal/store"
+	"github.com/shunnag/tomoshibi/internal/tlsx"
 )
 
 // inProcess runs the real server stack on a temporary data directory and
-// connects through vector.Pipe.
+// connects through vector.Pipe; with useTLS, through TLS over the pipe.
 type inProcess struct {
-	dir   string
-	clock *core.FakeClock
-	app   *app.App
+	useTLS bool
+	dir    string
+	clock  *core.FakeClock
+	app    *app.App
+	tls    *tlsx.Server
 }
 
-func newInProcess() *inProcess { return &inProcess{} }
+func newInProcess(useTLS bool) *inProcess { return &inProcess{useTLS: useTLS} }
 
 func (t *inProcess) Prepare(ctx context.Context, g *vector.Given) error {
 	dir, err := os.MkdirTemp("", "tomoshibi-vector-")
@@ -47,7 +51,16 @@ func (t *inProcess) Prepare(ctx context.Context, g *vector.Given) error {
 	}
 	t.clock = core.NewFakeClock(now)
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if t.app, err = app.New(ctx, app.Options{DataDir: dir, Clock: t.clock, Logger: quiet}); err != nil {
+	if t.useTLS {
+		// The TLS listener of the self-signed mode, as "tomoshibi serve
+		// --tls-mode selfsigned" builds it.
+		t.tls, err = tlsx.New(tlsx.Config{Mode: tlsx.ModeSelfSigned, DataDir: dir, Domains: []string{"localhost"},
+			RedirectUI: true, Log: quiet})
+		if err != nil {
+			return err
+		}
+	}
+	if t.app, err = app.New(ctx, app.Options{DataDir: dir, Clock: t.clock, Logger: quiet, TLS: t.tls}); err != nil {
 		return err
 	}
 	if g == nil {
@@ -61,8 +74,18 @@ func (t *inProcess) Prepare(ctx context.Context, g *vector.Given) error {
 
 func (t *inProcess) Dial(ctx context.Context) (net.Conn, error) {
 	client, server := vector.Pipe()
-	t.app.ServeConn(server)
-	return client, nil
+	if t.tls == nil {
+		t.app.ServeConn(server)
+		return client, nil
+	}
+	t.app.ServeConn(t.tls.Conn(server))
+	return tls.Client(client, insecureTLS("localhost")), nil
+}
+
+// insecureTLS is the client configuration of -tls: the vectors test the
+// bytes inside TLS, not the certificate, so it is not verified.
+func insecureTLS(serverName string) *tls.Config {
+	return &tls.Config{ServerName: serverName, InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}} //nolint:gosec // test runner only
 }
 
 func (t *inProcess) Advance(d time.Duration) error {
@@ -209,7 +232,10 @@ func insertPoint(ctx context.Context, s store.Store, loc *time.Location, now tim
 }
 
 // tcpTarget talks to a running server; it cannot load pre-state.
-type tcpTarget struct{ addr string }
+type tcpTarget struct {
+	addr string
+	tls  bool
+}
 
 func (t tcpTarget) Prepare(ctx context.Context, g *vector.Given) error {
 	if g.NeedsState() {
@@ -219,6 +245,14 @@ func (t tcpTarget) Prepare(ctx context.Context, g *vector.Given) error {
 }
 
 func (t tcpTarget) Dial(ctx context.Context) (net.Conn, error) {
+	if t.tls {
+		host, _, err := net.SplitHostPort(t.addr)
+		if err != nil {
+			return nil, err
+		}
+		d := tls.Dialer{Config: insecureTLS(host)}
+		return d.DialContext(ctx, "tcp", t.addr)
+	}
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp", t.addr)
 }

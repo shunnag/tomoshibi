@@ -226,8 +226,9 @@ The SPEC owner added amendments A1-A6 at the top of SPEC.md. Three of them conce
 ## Open items
 
 - A1 and A5 as described above.
-- TLS listeners (M5): the wrapper must wrap the connections returned by `tls.Listener`, on the
-  plaintext side.
+- TLS listeners (M5): done. `internal/tlsx` puts TLS under the wrapper (`Server.Listener`), so the
+  repair works on the plaintext side; `wire.TLSFromContext` gives handlers the TLS state that net/http
+  cannot see. All vectors pass over TLS (`make vectors-tls`).
 - Reverse proxies: not measured; the proxy test matrix is deferred (docs/ROADMAP.md). The raw-space
   repair stays on direct listeners only.
 - Only the first request of a connection is repaired (unchanged).

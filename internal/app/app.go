@@ -20,6 +20,7 @@ import (
 	"github.com/shunnag/tomoshibi/internal/core"
 	"github.com/shunnag/tomoshibi/internal/mailer"
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
+	"github.com/shunnag/tomoshibi/internal/tlsx"
 	"github.com/shunnag/tomoshibi/internal/webui"
 	"github.com/shunnag/tomoshibi/internal/wire"
 )
@@ -74,6 +75,10 @@ type Options struct {
 	// sends account e-mail and e-mail notification targets (tests).
 	Mailer mailer.Mailer
 	// --- end m3-admin, m3-monitors ---
+	// TLS is the TLS mode of the HTTPS listener; nil while tls.mode is
+	// off. Serve its Listener (or ServeConn its Conn) for HTTPS; its rules
+	// for the web UI apply to every listener (see withTLS).
+	TLS *tlsx.Server
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection
@@ -163,7 +168,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	mux.Handle(nativePrefix+"/", native)
 	a.registerLegacy(mux) // --- m3-monitors ---
 	mux.Handle("/", webui.Handler())
-	a.handler = recoverPanics(o.Logger, wire.Dispatch(api, mux))
+	a.handler = recoverPanics(o.Logger, wire.Dispatch(api, withTLS(mux, o.TLS, o.PublicURL)))
 	a.srv = wire.NewServer(a.handler, wire.ServerConfig{
 		ReadTimeout:  o.ReadTimeout,
 		WriteTimeout: o.WriteTimeout,

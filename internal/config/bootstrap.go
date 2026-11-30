@@ -26,24 +26,26 @@ type StorageConfig struct {
 
 // HTTPConfig is the [http] section.
 type HTTPConfig struct {
-	Listen          []string `toml:"listen"`
-	ReadTimeoutS    int      `toml:"read_timeout_s"`  // minimum 30 (SPEC T17)
-	WriteTimeoutS   int      `toml:"write_timeout_s"` // minimum 10 (SPEC A5)
-	MaxConnections  int      `toml:"max_connections"`
-	MaxConnsPerIP   int      `toml:"max_connections_per_ip"` // 0 = no limit; trusted proxies exempt
-	IdleTimeoutS    int      `toml:"idle_timeout_s"`         // keep-alive idle timeout (web UI)
-	TrustedProxies  []string `toml:"trusted_proxies"`        // CIDR prefixes or addresses (docs/dev/reverse-proxy.md)
-	UIRedirectHTTPS bool     `toml:"ui_redirect_https"`
+	Listen         []string `toml:"listen"`
+	TLSListen      string   `toml:"tls_listen"`      // HTTPS listener while tls.mode is not off (DESIGN 4.2)
+	ReadTimeoutS   int      `toml:"read_timeout_s"`  // minimum 30 (SPEC T17)
+	WriteTimeoutS  int      `toml:"write_timeout_s"` // minimum 10 (SPEC A5)
+	MaxConnections int      `toml:"max_connections"`
+	MaxConnsPerIP  int      `toml:"max_connections_per_ip"` // 0 = no limit; trusted proxies exempt
+	IdleTimeoutS   int      `toml:"idle_timeout_s"`         // keep-alive idle timeout (web UI)
+	TrustedProxies []string `toml:"trusted_proxies"`        // CIDR prefixes or addresses (docs/dev/reverse-proxy.md)
 }
 
-// TLSConfig is the [tls] section.
+// TLSConfig is the [tls] section (internal/tlsx, docs/dev/settings.md).
 type TLSConfig struct {
-	Mode      string   `toml:"mode"` // off | acme | files | selfsigned
-	Listen    string   `toml:"listen"`
-	Hosts     []string `toml:"hosts"`
-	ACMEEmail string   `toml:"acme_email"`
-	CertFile  string   `toml:"cert_file"`
-	KeyFile   string   `toml:"key_file"`
+	Mode          string   `toml:"mode"`           // off | acme | files | selfsigned
+	Domains       []string `toml:"domains"`        // acme: certificate names; selfsigned: names and addresses
+	Email         string   `toml:"email"`          // ACME account contact (optional)
+	Cert          string   `toml:"cert"`           // files: PEM certificate chain
+	Key           string   `toml:"key"`            // files: PEM private key
+	ACMEDirectory string   `toml:"acme_directory"` // "" = Let's Encrypt production
+	RedirectUI    bool     `toml:"redirect_ui"`    // plain-HTTP web UI requests get 308 to https (never /api/)
+	HSTS          bool     `toml:"hsts"`           // HSTS on HTTPS web UI responses (SPEC S-08: off unless enabled)
 }
 
 // ServerConfig is the [server] section.
@@ -75,8 +77,8 @@ type SetupConfig struct {
 func DefaultBootstrap() Bootstrap {
 	return Bootstrap{
 		Storage: StorageConfig{DataDir: "./tomoshibi-data", Engine: "sqlite", SQLiteSynchronous: "normal", SQLiteReaders: 4, MinFreeBytes: DefaultMinFreeBytes},
-		HTTP:    HTTPConfig{Listen: []string{":80"}, ReadTimeoutS: 60, WriteTimeoutS: 60, MaxConnections: 2048, MaxConnsPerIP: 64, IdleTimeoutS: 30, TrustedProxies: []string{}},
-		TLS:     TLSConfig{Mode: "off", Listen: ":443", Hosts: []string{}},
+		HTTP:    HTTPConfig{Listen: []string{":80"}, TLSListen: ":443", ReadTimeoutS: 60, WriteTimeoutS: 60, MaxConnections: 2048, MaxConnsPerIP: 64, IdleTimeoutS: 30, TrustedProxies: []string{}},
+		TLS:     TLSConfig{Mode: "off", Domains: []string{}, RedirectUI: true},
 		Log:     LogConfig{Level: "info", Format: "text", Access: true},
 	}
 }

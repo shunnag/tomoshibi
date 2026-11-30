@@ -113,6 +113,25 @@ fuzz-wire:
 	$(GO) test ./internal/wire -run '^$$' -fuzz FuzzRepairHead -fuzztime $(FUZZTIME)
 # --- end wire ---
 
+# --- tls ---
+# HTTPS listener (internal/tlsx). vectors-tls replays every vector over TLS
+# against the self-signed mode in-process (the runner skips certificate
+# verification). test-acme runs the ACME integration test against Pebble
+# (PEBBLE_IMAGE) in Docker: certificates through HTTP-01 and TLS-ALPN-01,
+# then HTTPS; it removes its containers when done.
+PEBBLE_IMAGE ?= ghcr.io/letsencrypt/pebble:2.10.3
+
+.PHONY: vectors-tls test-acme
+
+## vectors-tls: run every compatibility vector in-process over TLS (self-signed) and print the table
+vectors-tls:
+	$(GO) run ./compat-tests/runner -tls $(VECTORS_FLAGS)
+
+## test-acme: ACME integration test against Pebble in Docker (build tag pebble)
+test-acme:
+	PEBBLE_IMAGE="$(PEBBLE_IMAGE)" $(GO) test -tags pebble -run TestPebble -count=1 -v ./internal/tlsx
+# --- end tls ---
+
 # --- e2e ---
 # End-to-end test of the vertical slice (web/e2e): builds bin/tomoshibi with
 # the embedded SPA, installs the Chromium build that Playwright drives
