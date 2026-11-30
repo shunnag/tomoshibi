@@ -6,7 +6,6 @@ package notify
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/shunnag/tomoshibi/internal/domain"
@@ -63,13 +62,16 @@ func (p RetryPolicy) AfterAttempt(item domain.OutboxItem, now time.Time, status 
 	}
 	transient := status == 0 || status == 408 || status == 425 || status == 429 || status >= 500 && status < 600
 	switch {
+	case errors.Is(err, ErrPrivateTarget):
+		transient = false
+		item.LastError = ErrPrivateTarget.Error()
 	case errors.Is(err, ErrInvalidTarget):
 		transient = false
 		item.LastError = ErrInvalidTarget.Error()
 	case status == 0:
 		item.LastError = "notification transport failed"
 	default:
-		item.LastError = fmt.Sprintf("HTTP %d", status)
+		item.LastError = StatusText(status)
 	}
 	if transient && item.Attempts < MaxAttempts {
 		item.NextTry = now.Add(p.delay(item.Attempts))

@@ -238,6 +238,9 @@ func (w *Worker) deliver(ctx context.Context, t domain.NotifyTarget, e notify.Ev
 	policy := w.policy()
 	msg, err := target.Build(ctx, t, p, e, policy, "")
 	if err != nil {
+		if errors.Is(err, notify.ErrPrivateTarget) {
+			return 0, notify.ErrPrivateTarget
+		}
 		if errors.Is(err, notify.ErrInvalidTarget) {
 			return 0, notify.ErrInvalidTarget
 		}

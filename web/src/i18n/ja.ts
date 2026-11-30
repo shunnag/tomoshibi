@@ -47,6 +47,8 @@ export const ja = {
     passwordTooCommon: "よく使われるパスワードは使えません。推測されにくいものにしてください。",
     passwordEqualsEmail: "メールアドレスと同じパスワードは使えません。",
     invalidTimezone: "タイムゾーンの名前が正しくありません（例: Asia/Tokyo）。",
+    privateTarget:
+      "LAN の中のアドレス（プライベートアドレス）です。このサーバーは、管理者が「管理 > 設定」で LAN の中への通知を許可したときだけ、ここへ送ります。",
   },
   setup: {
     title: "初期セットアップ",

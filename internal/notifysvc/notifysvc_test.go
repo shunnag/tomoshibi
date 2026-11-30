@@ -183,9 +183,18 @@ func TestTestDeliveryAndPolicy(t *testing.T) {
 	ctx := t.Context()
 	// Literal private addresses are refused at creation by default
 	// (notify.allow_private is off).
-	for _, u := range []string{"http://10.0.0.5/hook", "http://100.64.1.2/hook", "http://[fd12::1]/hook", "http://[::ffff:192.168.1.2]/hook"} {
-		if _, err := f.svc.Create(ctx, f.owner, notifysvc.Input{Service: str("webhook"), Param: str(u)}); err == nil {
-			t.Fatalf("private literal %s accepted", u)
+	for _, u := range []string{"http://10.0.0.5/hook", "http://100.64.1.2/hook", "http://[fd12::1]/hook", "http://[::ffff:192.168.1.2]/hook",
+		"http://127.0.0.1/hook", "http://169.254.169.254/"} {
+		_, err := f.svc.Create(ctx, f.owner, notifysvc.Input{Service: str("webhook"), Param: str(u)})
+		var inv *domain.InvalidError
+		if !errors.As(err, &inv) || len(inv.Fields) != 1 || inv.Fields[0].Field != "param" {
+			t.Fatalf("%s: %v", u, err)
+		}
+		// A private address gets its own code (the UI explains the
+		// setting); loopback and metadata are plainly invalid.
+		private := !strings.Contains(u, "127.0.0.1") && !strings.Contains(u, "169.254")
+		if want := map[bool]string{true: "private_target", false: "invalid"}[private]; inv.Fields[0].Code != want {
+			t.Errorf("%s: code %s, want %s", u, inv.Fields[0].Code, want)
 		}
 	}
 	v := f.create(notifysvc.Input{Name: str("Team"), Service: str("webhook"), Preset: str("discord"), Param: str("https://chat.example.invalid/api/webhooks/1/secret")})
@@ -221,7 +230,7 @@ func TestTestDeliveryAndPolicy(t *testing.T) {
 	}
 	f.clock.Advance(10 * time.Second)
 	res, err = f.svc.Test(ctx, f.owner, v.Target.ID)
-	if err != nil || res.OK || !strings.Contains(res.Detail, "disallowed") {
+	if err != nil || res.OK || !strings.Contains(res.Detail, "disallowed") || !strings.Contains(res.Detail, "notify.allow_private") {
 		t.Fatalf("private resolution %+v %v", res, err)
 	}
 }

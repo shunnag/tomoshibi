@@ -47,6 +47,8 @@ export const en: Messages = {
     passwordTooCommon: "This password is too common. Choose one that is harder to guess.",
     passwordEqualsEmail: "The password cannot be the e-mail address.",
     invalidTimezone: "Unknown time zone name (for example Asia/Tokyo).",
+    privateTarget:
+      "This is an address inside a local network (a private address). The server sends there only when an administrator allows notifications to private addresses in Admin > Settings.",
   },
   setup: {
     title: "First-run setup",

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -22,15 +23,33 @@ import (
 // Errors returned by the policy omit the URL, which can contain a secret.
 var ErrInvalidTarget = errors.New("invalid or disallowed notification target")
 
+// ErrPrivateTarget is the ErrInvalidTarget of a destination in a private
+// range while the policy does not allow private targets (the setting
+// notify.allow_private is off). errors.Is(err, ErrInvalidTarget) holds.
+var ErrPrivateTarget = fmt.Errorf("%w: a private (LAN) address, which this server does not send to (notify.allow_private)", ErrInvalidTarget)
+
+// StatusText describes an HTTP status of a delivery for the delivery log.
+// Redirects are never followed (a redirect could lead to an address the
+// policy refuses), which the text says.
+func StatusText(status int) string {
+	if status >= 300 && status < 400 {
+		return fmt.Sprintf("HTTP %d (redirects are not followed; use the final URL)", status)
+	}
+	return "HTTP " + strconv.Itoa(status)
+}
+
 // URLPolicy validates literal addresses without resolving hostnames. The
 // supplied transport must resolve and pin DNS and apply its address policy
 // (PinnedTransport applies AddrAllowed to every resolved address).
+// Redirects are never followed: Send makes one request and reports a 3xx
+// answer as it is.
 type URLPolicy struct {
 	AllowHTTP bool
 	// AllowPrivate admits private ranges (RFC 1918, unique local IPv6 and
-	// the shared address space): on-premises hooks are legitimate
-	// (notify.allow_private_targets, DESIGN 13.3). Loopback, link-local and
-	// cloud metadata addresses stay refused.
+	// the shared address space 100.64.0.0/10): on-premises hooks such as
+	// Node-RED (notify.allow_private, off by default; DESIGN 13.3).
+	// Loopback, link-local, cloud metadata, unspecified and multicast
+	// addresses stay refused.
 	AllowPrivate bool
 	// AllowLoopback admits loopback addresses. It exists only for tests of
 	// the whole binary that run a mock receiver on the same machine; no
@@ -59,8 +78,11 @@ func (p URLPolicy) Parse(raw string) (*url.URL, error) {
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	ip, err := netip.ParseAddr(host)
 	if err == nil {
-		if strings.HasPrefix(u.Host, "[") != ip.Is6() || ip.Zone() != "" || !p.AddrAllowed(ip) {
+		if strings.HasPrefix(u.Host, "[") != ip.Is6() || ip.Zone() != "" {
 			return nil, ErrInvalidTarget
+		}
+		if !p.AddrAllowed(ip) {
+			return nil, p.refusal([]netip.Addr{ip})
 		}
 	} else if strings.HasPrefix(u.Host, "[") || !validHostname(host) {
 		return nil, ErrInvalidTarget
@@ -114,6 +136,21 @@ func (p URLPolicy) AddrAllowed(ip netip.Addr) bool {
 	return p.AllowPrivate && ip.IsGlobalUnicast() && (ip.IsPrivate() || sharedRange.Contains(ip))
 }
 
+// refusal is the error for destinations that the policy refused:
+// ErrPrivateTarget when one of them would be allowed with AllowPrivate.
+func (p URLPolicy) refusal(addrs []netip.Addr) error {
+	if !p.AllowPrivate {
+		lan := p
+		lan.AllowPrivate = true
+		for _, a := range addrs {
+			if lan.AddrAllowed(a) {
+				return ErrPrivateTarget
+			}
+		}
+	}
+	return ErrInvalidTarget
+}
+
 func publicIP(ip netip.Addr) bool {
 	// Includes link-local metadata endpoints and the shared carrier range
 	// containing Alibaba's metadata service. Azure also has a virtual IP.
@@ -155,8 +192,10 @@ func JSONRequest(ctx context.Context, policy URLPolicy, endpoint string, payload
 	return req, nil
 }
 
-// Send executes one request using only rt. RoundTrip does not follow redirects.
-// A received HTTP status is authoritative even if draining its body fails.
+// Send executes one request using only rt. RoundTrip does not follow
+// redirects, and neither does Send: a 3xx answer is the result of the
+// delivery (StatusText). A received HTTP status is authoritative even if
+// draining its body fails.
 func Send(rt http.RoundTripper, policy URLPolicy, req *http.Request) (int, error) {
 	if rt == nil || req == nil || req.URL == nil || req.URL.Opaque != "" || (req.Host != "" && req.Host != req.URL.Host) {
 		return 0, ErrInvalidTarget
@@ -168,6 +207,9 @@ func Send(rt http.RoundTripper, policy URLPolicy, req *http.Request) (int, error
 	defer cancel()
 	resp, err := rt.RoundTrip(req.WithContext(ctx))
 	if err != nil || resp == nil {
+		if errors.Is(err, ErrPrivateTarget) {
+			return 0, ErrPrivateTarget
+		}
 		if errors.Is(err, ErrInvalidTarget) {
 			return 0, ErrInvalidTarget
 		}

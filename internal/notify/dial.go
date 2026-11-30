@@ -25,8 +25,10 @@ type Resolver interface {
 // keeps only the addresses that Policy.AddrAllowed admits and connects to
 // one of those checked addresses, never to a name: a second DNS answer
 // (rebinding) cannot change the destination. It uses no proxy, keeps no
-// idle connections and follows no redirects (RoundTrip never does). TLS
-// still verifies the certificate against the host name of the URL.
+// idle connections and follows no redirects (RoundTrip never does; a
+// client that follows them sends every hop through RoundTrip, which checks
+// the new host again). TLS still verifies the certificate against the host
+// name of the URL.
 type PinnedTransport struct {
 	Policy URLPolicy
 	// Resolver defaults to net.DefaultResolver.
@@ -65,7 +67,7 @@ func (p PinnedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	if len(allowed) == 0 {
-		return nil, ErrInvalidTarget
+		return nil, p.Policy.refusal(addrs)
 	}
 	dial := p.Dial
 	if dial == nil {

@@ -155,6 +155,32 @@ types, then HTTPS).
 | `read.max_rows_range` | 100000 | ≥ 1 | Safety cap of day, range and days reads (newest rows kept). |
 | `read.concurrent_large_reads` | 4 | ≥ 0 | Day, range and days reads (selections capped by `read.max_rows_range`) running at the same time; further ones wait while their client is connected and within the write timeout. Rows are encoded straight from the database cursor, and a read whose client goes away stops its query. 0 = no limit. |
 
+## Notification targets
+
+Webhook, Slack, ntfy and LINE deliveries go out through one outbound policy (`internal/notify`, DESIGN
+13.3, SPEC S-12):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `notify.allow_private` | `false` | Allow destinations in private ranges: RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), unique local IPv6 (`fc00::/7`) and the shared range `100.64.0.0/10`, for example a Node-RED webhook on the LAN. Users add their own targets, so turning it on lets them make the server send requests into the local network; the admin settings page says so next to the switch. |
+
+Always refused, whatever the setting: loopback (`127/8`, `::1`), link-local (`169.254/16`, `fe80::/10`), cloud
+metadata addresses (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`, `168.63.129.16`, the names
+`metadata.google.internal` and `metadata.goog`), unspecified (`0.0.0.0/8`, `::`) and multicast or broadcast
+addresses, `localhost` names and numeric IPv4 spellings such as `2130706433`. IPv4-mapped (`::ffff:a.b.c.d`),
+NAT64 (`64:ff9b::/96`) and IPv4-compatible IPv6 addresses are judged by the IPv4 address they carry.
+
+- A literal address is checked when a target is created or edited (a private one while the setting is off
+  is answered with the field error code `private_target`, which the UI explains) and again at every
+  delivery.
+- A host name is resolved once per delivery; only the addresses the policy admits are kept and the
+  connection goes to one of them, never to the name, so a second DNS answer (rebinding) cannot change the
+  destination. A name whose addresses are all refused is not connected to.
+- Redirects are never followed: a 3xx answer is the result of the delivery ("HTTP 302 (redirects are not
+  followed; use the final URL)" in the delivery log) and is not retried. A client that does follow
+  redirects through the same transport is refused at the next hop before it connects.
+- No proxy from the environment is used; connections are not reused.
+
 ## How the limits fit together
 
 - **Before authentication** a request costs at most its body: the body is read only for POST and PUT
