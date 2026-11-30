@@ -26,6 +26,7 @@ type Deps struct {
 	Reload   func(context.Context) error
 	Channels core.Channels
 	Export   channels.Exporter
+	Points   core.Points // DELETE /channels/{ch}/points (M3 boards)
 	Boards   boards.Service
 	Guard    httpx.Guard
 	Version  string
@@ -39,7 +40,7 @@ type Deps struct {
 func New(d Deps) http.Handler {
 	rt := httpx.NewRouter(Prefix, http.HandlerFunc(notImplemented))
 	(&account.Handlers{Auth: d.Auth, Settings: d.Settings, Reload: d.Reload, Version: d.Version, Guard: d.Guard}).Register(rt)
-	(&channels.Handlers{Channels: d.Channels, Export: d.Export, Log: d.Log}).Register(rt)
+	(&channels.Handlers{Channels: d.Channels, Export: d.Export, Points: d.Points, Log: d.Log}).Register(rt)
 	(&boards.Handlers{Boards: d.Boards}).Register(rt)
 	return d.Guard.Wrap(httpx.WithSession(d.Auth, d.Guard, rt))
 }

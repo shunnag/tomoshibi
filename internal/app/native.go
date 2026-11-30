@@ -60,7 +60,11 @@ func (a *App) newNative(o Options) (http.Handler, error) {
 	n.points = core.NewPoints(a.Store, a, a.clock, a.log)
 	n.boards = core.NewBoards(a.Store, a, a.clock, a.log)
 	return api.New(api.Deps{Auth: n.auth, Settings: a, Reload: a.ReloadSettings, Channels: n.channels,
-		Export: n.points, Boards: n.boards, Guard: guard, Version: o.Version, Log: a.log}), nil
+		Export: n.points, Boards: n.boards, Guard: guard, Version: o.Version, Log: a.log,
+		// --- boards ---
+		Points: n.points,
+		// --- end boards ---
+	}), nil
 }
 
 // SetupCode returns the one-time setup code while the instance has no

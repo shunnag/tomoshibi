@@ -214,14 +214,6 @@ func TestChannelUpdate(t *testing.T) {
 	if utf8.RuneCountInString(long) != 81 {
 		t.Fatal("test data")
 	}
-	for name, err := range map[string]error{
-		"delete":     n.ch.Delete(ctx, n.owner, c.ID),
-		"devicekeys": n.ch.SetDeviceKeys(ctx, n.owner, c.ID, nil),
-	} {
-		if !errors.Is(err, core.ErrNotImplemented) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
 }
 
 func TestSeries(t *testing.T) {

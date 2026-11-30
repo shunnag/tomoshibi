@@ -58,9 +58,15 @@ type ChartView struct {
 	Fields         [8]domain.Field
 }
 
-// canEdit reports whether a may change the board.
-func canEdit(a domain.Actor, b domain.Board) bool {
+// ownsOrAdmin reports whether a is the board's owner or an administrator.
+func ownsOrAdmin(a domain.Actor, b domain.Board) bool {
 	return isUser(a) && (a.UserID == b.UserID || a.Role == domain.RoleAdmin)
+}
+
+// canEdit reports whether a may change the board: its owner or an
+// administrator, never a read-only viewer account (DESIGN 11.2).
+func canEdit(a domain.Actor, b domain.Board) bool {
+	return ownsOrAdmin(a, b) && a.Role != domain.RoleViewer
 }
 
 // canView applies the visibility rules of DESIGN 11.6.
@@ -69,7 +75,7 @@ func canView(a domain.Actor, b domain.Board, s config.Snapshot) bool {
 		return a.BoardID == b.ID
 	}
 	switch {
-	case canEdit(a, b):
+	case ownsOrAdmin(a, b):
 		return true
 	case b.Visibility == domain.VisibilityMembers:
 		return isUser(a)
@@ -300,50 +306,7 @@ func (s *BoardService) GenerateDefaultCharts(ctx context.Context, ch int64) (set
 	return true, nil
 }
 
-// List is implemented by a later M2 work package.
-func (s *BoardService) List(context.Context, domain.Actor, string) ([]domain.Board, error) {
-	return nil, ErrNotImplemented
-}
-
-// Create is implemented by a later M2 work package.
-func (s *BoardService) Create(context.Context, domain.Actor, BoardInput) (domain.Board, bool, error) {
-	return domain.Board{}, false, ErrNotImplemented
-}
-
-// Update is implemented by a later M2 work package.
-func (s *BoardService) Update(context.Context, domain.Actor, int64, BoardInput) (domain.Board, error) {
-	return domain.Board{}, ErrNotImplemented
-}
-
-// Delete is implemented by a later M2 work package.
-func (s *BoardService) Delete(context.Context, domain.Actor, int64) error { return ErrNotImplemented }
-
-// Layout is implemented by a later M2 work package.
-func (s *BoardService) Layout(context.Context, domain.Actor, int64, *int, []TileLayout) error {
-	return ErrNotImplemented
-}
-
 // Gallery is implemented by a later M2 work package.
 func (s *BoardService) Gallery(context.Context, int) ([]domain.Board, int64, error) {
 	return nil, 0, ErrNotImplemented
-}
-
-// CreateChart is implemented by a later M2 work package.
-func (s *BoardService) CreateChart(context.Context, domain.Actor, int64, ChartInput) (domain.Chart, error) {
-	return domain.Chart{}, ErrNotImplemented
-}
-
-// Chart is implemented by a later M2 work package.
-func (s *BoardService) Chart(context.Context, domain.Actor, int64) (domain.Chart, error) {
-	return domain.Chart{}, ErrNotImplemented
-}
-
-// UpdateChart is implemented by a later M2 work package.
-func (s *BoardService) UpdateChart(context.Context, domain.Actor, int64, ChartInput) (domain.Chart, error) {
-	return domain.Chart{}, ErrNotImplemented
-}
-
-// DeleteChart is implemented by a later M2 work package.
-func (s *BoardService) DeleteChart(context.Context, domain.Actor, int64) error {
-	return ErrNotImplemented
 }
