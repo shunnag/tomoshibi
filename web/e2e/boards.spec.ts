@@ -364,7 +364,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     await shot(page, "06b-placeholder");
     await page.getByRole("button", { name: "「新しいグラフ」の設定" }).click();
     const dialog = page.getByRole("dialog", { name: "グラフを追加" });
-    await dialog.getByRole("radio", { name: "一覧表", exact: true }).check();
+    await dialog.getByRole("radio", { name: "データ一覧", exact: true }).check();
     await dialog.getByRole("button", { name: "次へ" }).click();
     await dialog.getByRole("button", { name: "追加", exact: true }).click();
     await expect(dialog).toBeHidden();
