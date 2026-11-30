@@ -35,11 +35,11 @@ type DeviceService struct {
 	log      *slog.Logger
 	locs     sync.Map // time zone name -> *time.Location
 
-	rejected   rejectCounts
-	scoreMu    sync.Mutex
-	scored     map[int64]int64
-	largeReads limit.Budget  // concurrent large reads (read.concurrent_large_reads)
-	lowDisk    func() bool   // disk guard (SetDiskGuard); nil = none
+	rejected    rejectCounts
+	scoreMu     sync.Mutex
+	scored      map[int64]int64
+	largeReads  limit.Budget  // concurrent large reads (read.concurrent_large_reads)
+	lowDisk     func() bool   // disk guard (SetDiskGuard); nil = none
 	failedKeys  limit.Buckets // wrong keys per client and channel (ingest.failed_key_throttle)
 	refusedKeys refusedKeys   // recent wrong credentials per client and channel
 	keyWarn     limit.Sampler // repeated wrong keys, logged per client and channel
