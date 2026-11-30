@@ -48,6 +48,7 @@ methods (see the package documentation).
 | Settings.* | runtime settings (DESIGN 15.3) | M0 |
 | Maintenance.SchemaVersion / Ping / SetNativeStart / QuickCheck | migrations, /healthz, ids.native_start, integrity check after unclean stop (9.5) | M0 |
 | Maintenance.Snapshot / Vacuum / Stats / ReapSessions / ReapTokens | backups (17.1), incremental vacuum, admin system page, housekeeping | |
+| Maintenance.ReapPendingUsers | hourly purge of sign-ups never activated whose links have expired (pending, no live token, owning nothing; SPEC 2.1) | |
 
 Deferred (no method yet, docs/ROADMAP.md): audit log, uploads, adopt-mode list, API tokens, OIDC
 identities, PostgreSQL engine, in-memory engine.

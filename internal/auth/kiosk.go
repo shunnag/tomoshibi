@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -32,11 +33,28 @@ const kioskTokenBytes = 16
 const kioskLinkMark = "kiosk-link/"
 
 // MaxKioskSessionsPerLink bounds the live sessions made from one kiosk
-// link: an exchange beyond it ends the oldest, so that whoever holds a link
-// cannot grow the sessions table without bound. Each display that opened
-// the link holds one session (a display that opens the link at every start
-// makes a new one each time; its older ones are the first to go).
+// link, so that whoever holds a link cannot grow the sessions table
+// without bound. Each display that opened the link holds one session (a
+// display that opens the link at every start makes a new one each time).
+// An exchange beyond the bound ends the sessions idle longest, but never
+// one in use (seen within KioskIdleAfter): when every session is in use,
+// the exchange waits (*ThrottledError), so a link holder cannot log the
+// displays out. It is also the number of exchanges of one link per hour.
 const MaxKioskSessionsPerLink = 20
+
+// --- last-auth ---
+
+// KioskIdleAfter is how long a kiosk session must have gone unused before
+// an exchange of its link may end it to make room. A display in use reads
+// its board at least every few minutes (ui.poll_max_s, 300 s by default),
+// and a session's last use is recorded at most once a minute.
+const KioskIdleAfter = 15 * time.Minute
+
+// kioskExchangesPerSource bounds the kiosk-link exchanges of one client
+// prefix per hour (several displays behind one router share an address).
+const kioskExchangesPerSource = 3 * MaxKioskSessionsPerLink
+
+// --- end last-auth ---
 
 // ErrNoKioskLink is the answer to a token that names no usable kiosk link
 // (unknown, revoked or expired); the native API answers 404.
@@ -71,11 +89,17 @@ func KioskLinkUsable(l domain.KioskLink, now time.Time) bool {
 // ExchangeKioskToken starts a view-only session for the board of the
 // kiosk link named by token (POST /kiosk/{token}/session). Unknown,
 // revoked and expired tokens are ErrNoKioskLink and count as failures of
-// the source, which is throttled like logins (*ThrottledError).
+// the source prefix, which is throttled like logins (*ThrottledError).
+// Exchanges are limited per link (MaxKioskSessionsPerLink an hour) and per
+// source prefix (kioskExchangesPerSource an hour), and wait while every
+// session of the link is in use (kioskRoom).
 func (s *Service) ExchangeKioskToken(ctx context.Context, token, source string) (string, domain.Session, error) {
-	key := "kiosk:" + source
+	key := "kiosk:" + sourcePrefix(source) // --- last-auth ---
 	if err := throttled(s.sources, key); err != nil {
 		return "", domain.Session{}, err
+	}
+	if wait := s.kioskSources.Wait(key); wait > 0 { // --- last-auth ---
+		return "", domain.Session{}, &ThrottledError{RetryAfter: wait}
 	}
 	fail := func() (string, domain.Session, error) {
 		s.sources.Fail(key)
@@ -95,6 +119,15 @@ func (s *Service) ExchangeKioskToken(ctx context.Context, token, source string) 
 	if !KioskLinkUsable(link, now) {
 		return fail()
 	}
+	// --- last-auth ---
+	linkKey := strconv.FormatInt(link.ID, 10)
+	if wait := s.kioskLinks.Wait(linkKey); wait > 0 {
+		return "", domain.Session{}, &ThrottledError{RetryAfter: wait}
+	}
+	if err := s.kioskRoom(ctx, link.BoardID, kioskLinkMark+linkKey, now); err != nil {
+		return "", domain.Session{}, err
+	}
+	// --- end last-auth ---
 	idle, abs := s.lifetimes()
 	session := randomToken(sessionTokenBytes)
 	sess := domain.Session{IDHash: HashToken(session), Kind: domain.SessionKioskLink, BoardID: link.BoardID,
@@ -109,34 +142,87 @@ func (s *Service) ExchangeKioskToken(ctx context.Context, token, source string) 
 		}
 		return "", domain.Session{}, err
 	}
-	if err := s.boundKioskSessions(ctx, link.BoardID, sess.UA, sess.IDHash); err != nil {
+	s.kioskSources.Take(key) // --- last-auth ---
+	s.kioskLinks.Take(linkKey)
+	if err := s.boundKioskSessions(ctx, link.BoardID, sess.UA, sess.IDHash, now); err != nil {
 		return "", domain.Session{}, err
 	}
 	return session, sess, nil
 }
 
-// boundKioskSessions ends the oldest sessions of the kiosk link marked
-// mark beyond MaxKioskSessionsPerLink; the new session keep is never one
-// of them.
-func (s *Service) boundKioskSessions(ctx context.Context, board int64, mark string, keep []byte) error {
+// --- last-auth ---
+
+// kioskStalest returns the sessions of the kiosk link marked mark on
+// board, the expired ones first, then by last use, oldest first.
+func (s *Service) kioskStalest(ctx context.Context, board int64, mark string, now time.Time) ([]domain.Session, error) {
 	list, err := s.store.Sessions().ListByBoard(ctx, board)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	own := []domain.Session{} // oldest first, the new one last
+	var own []domain.Session
 	for _, x := range list {
-		if x.UA == mark && !bytes.Equal(x.IDHash, keep) {
+		if x.UA == mark {
 			own = append(own, x)
 		}
 	}
-	own = append(own, domain.Session{IDHash: keep})
-	for i := 0; i < len(own)-MaxKioskSessionsPerLink; i++ {
-		if err := s.store.Sessions().Delete(ctx, own[i].IDHash); err != nil {
+	used := func(x domain.Session) time.Time {
+		if !now.Before(x.Expires) {
+			return time.Time{}
+		}
+		return x.LastSeen
+	}
+	sort.SliceStable(own, func(i, j int) bool { return used(own[i]).Before(used(own[j])) })
+	return own, nil
+}
+
+// kioskRoom makes room for one more session of the kiosk link marked mark:
+// beyond MaxKioskSessionsPerLink-1 sessions it ends the ones idle longest,
+// but only expired ones and ones unused for KioskIdleAfter. When that is
+// not enough the exchange waits (*ThrottledError) until the session it
+// would end has been idle long enough.
+func (s *Service) kioskRoom(ctx context.Context, board int64, mark string, now time.Time) error {
+	own, err := s.kioskStalest(ctx, board, mark, now)
+	if err != nil {
+		return err
+	}
+	excess := len(own) - (MaxKioskSessionsPerLink - 1)
+	if excess <= 0 {
+		return nil
+	}
+	if last := own[excess-1]; now.Before(last.Expires) && now.Sub(last.LastSeen) < KioskIdleAfter {
+		return &ThrottledError{RetryAfter: max(time.Second, last.LastSeen.Add(KioskIdleAfter).Sub(now))}
+	}
+	for _, x := range own[:excess] {
+		if err := s.store.Sessions().Delete(ctx, x.IDHash); err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// boundKioskSessions ends the sessions of the kiosk link marked mark idle
+// longest beyond MaxKioskSessionsPerLink (only concurrent exchanges get
+// past kioskRoom); the new session keep is never one of them.
+func (s *Service) boundKioskSessions(ctx context.Context, board int64, mark string, keep []byte, now time.Time) error {
+	own, err := s.kioskStalest(ctx, board, mark, now)
+	if err != nil {
+		return err
+	}
+	others := own[:0]
+	for _, x := range own {
+		if !bytes.Equal(x.IDHash, keep) {
+			others = append(others, x)
+		}
+	}
+	for i := 0; i < len(others)+1-MaxKioskSessionsPerLink; i++ {
+		if err := s.store.Sessions().Delete(ctx, others[i].IDHash); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// --- end last-auth ---
 
 // kioskLinkLive reports whether the kiosk link a kiosk-link session was
 // made from still exists and is usable.

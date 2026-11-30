@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -80,14 +82,27 @@ type Service struct {
 	log      *slog.Logger
 	onSetup  func()
 
-	accounts *Throttle // per (e-mail address, source address); "acct:" keys: per account (ConfirmPassword)
-	sources  *Throttle // per source address
-	setups   *Throttle // setup-code attempts per source address
-	mails    *Throttle // sign-up and reset requests per source and address (account.go)
-	// failed counts the failed logins of an account from every client; it
-	// never delays a login (the owner's correct password must not wait for
-	// someone else's failures) and only reports sustained attacks.
-	failed *Throttle
+	// The source throttles key on the client's prefix (sourcePrefix: the
+	// /64 of an IPv6 address, the full IPv4 address).
+	accounts *Throttle // per (e-mail address, source prefix); "acct:" keys: per account (ConfirmPassword)
+	sources  *Throttle // per source prefix
+	setups   *Throttle // setup-code attempts per source prefix
+	mails    *Throttle // sign-up and reset requests per source prefix and address (account.go)
+	// --- last-auth: account-wide login throttle ---
+	// failed counts the failed logins of each existing account from every
+	// client, by id; failedNames those of addresses without an account, by
+	// address, in a table of their own, so that a flood of made-up
+	// addresses cannot push a real account's count out. Past
+	// accountFreeFailures failures not yet forgotten, a client that has
+	// not started a session of the account before waits (knownClient);
+	// the owner's networks are never delayed by someone else's failures.
+	failed      *Throttle
+	failedNames *Throttle
+	known       knownClients
+	// Kiosk-link exchanges (kiosk.go): per link and per source prefix.
+	kioskLinks   *rate
+	kioskSources *rate
+	// --- end last-auth ---
 
 	dummyOnce sync.Once
 	dummy     string
@@ -115,9 +130,63 @@ func New(st store.Store, settings SettingsSource, clock Clock, o Options) *Servi
 		sources:  NewThrottle(clock, 20),
 		setups:   NewThrottle(clock, 5),
 		mails:    NewThrottle(clock, 5),
-		failed:   NewThrottle(clock, 0),
+		// --- last-auth ---
+		failed:       newAccountThrottle(clock),
+		failedNames:  NewThrottle(clock, accountFreeFailures),
+		kioskLinks:   newRate(clock, MaxKioskSessionsPerLink, time.Hour),
+		kioskSources: newRate(clock, kioskExchangesPerSource, time.Hour),
+		// --- end last-auth ---
 	}
 }
+
+// --- last-auth ---
+
+// accountFreeFailures is the number of failed logins of one account, from
+// any client and not yet forgotten (a count is forgotten an hour after its
+// last failure), after which clients that have not started a session of
+// the account before wait: 1 s, 2 s, 4 s ... up to 15 minutes per attempt.
+const accountFreeFailures = 100
+
+// newAccountThrottle is the account-wide throttle of existing accounts:
+// its keys are account ids, bounded by the accounts themselves, so the
+// table has no limit of its own.
+func newAccountThrottle(clock Clock) *Throttle {
+	t := NewThrottle(clock, accountFreeFailures)
+	t.limit = math.MaxInt
+	return t
+}
+
+// accountCounter returns the account-wide throttle and key of a login of
+// email (u is the account, zero when there is none).
+func (s *Service) accountCounter(u domain.User, lower string) (*Throttle, string) {
+	if u.ID != 0 {
+		return s.failed, "user:" + strconv.FormatInt(u.ID, 10)
+	}
+	return s.failedNames, "name:" + lower
+}
+
+// knownClient reports whether the client prefix started a session of the
+// account before: remembered in memory (knownClients), or the address of
+// one of the account's live sessions. An address without an account
+// (userID 0) takes the same path and is never known (S-05).
+func (s *Service) knownClient(ctx context.Context, userID int64, prefix string) (bool, error) {
+	now := s.clock.Now()
+	if s.known.knows(userID, prefix, now) {
+		return true, nil
+	}
+	list, err := s.store.Sessions().ListByUser(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	for _, x := range list {
+		if x.Kind == domain.SessionFull && now.Before(x.Expires) && x.IP != "" && sourcePrefix(x.IP) == prefix {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// --- end last-auth ---
 
 // acquire takes a hashing slot, or fails when ctx ends first.
 func (s *Service) acquire(ctx context.Context) error {
@@ -186,13 +255,18 @@ const failedLoginReport = 50
 // Login checks an e-mail address and password. Every failure, including an
 // unknown address and an account that is not active, is
 // ErrInvalidCredentials and takes the time of one password verification
-// (S-05). Repeated failures are throttled per (account, source) and per
-// source (*ThrottledError); failures from other sources never delay a
-// login, so a third party who knows an address cannot lock its owner out.
+// (S-05). Repeated failures are throttled per (account, source prefix) and
+// per source prefix (*ThrottledError), the prefix being the /64 of an IPv6
+// address. Past accountFreeFailures failures of the account from any
+// client, a client that has not started a session of the account before
+// waits as well; the owner's own networks are never delayed by someone
+// else's failures, so a third party who knows an address cannot lock its
+// owner out.
 func (s *Service) Login(ctx context.Context, email, password, source string) (domain.User, error) {
 	email = strings.TrimSpace(email)
 	lower := strings.ToLower(email)
-	acct, src := "acct-ip:"+lower+"\x00"+source, "ip:"+source
+	prefix := sourcePrefix(source) // --- last-auth ---
+	acct, src := "acct-ip:"+lower+"\x00"+prefix, "ip:"+prefix
 	if err := throttled(s.accounts, acct, s.sources, src); err != nil {
 		return domain.User{}, err
 	}
@@ -205,6 +279,18 @@ func (s *Service) Login(ctx context.Context, email, password, source string) (do
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return domain.User{}, err
 	}
+	// --- last-auth: account-wide throttle, before the verification ---
+	counter, key := s.accountCounter(u, lower)
+	if wait := counter.Wait(key); wait > 0 {
+		known, kerr := s.knownClient(ctx, u.ID, prefix)
+		if kerr != nil {
+			return domain.User{}, kerr
+		}
+		if !known {
+			return domain.User{}, &ThrottledError{RetryAfter: wait}
+		}
+	}
+	// --- end last-auth ---
 	ok, verr := s.verify(ctx, u.PasswordHash, password)
 	if verr != nil {
 		return domain.User{}, verr
@@ -212,14 +298,18 @@ func (s *Service) Login(ctx context.Context, email, password, source string) (do
 	if err != nil || !ok || u.State != domain.UserActive {
 		s.accounts.Fail(acct)
 		s.sources.Fail(src)
-		if n := s.failed.Fail("acct:" + lower); u.ID != 0 && n%failedLoginReport == 0 {
-			s.log.Warn("many failed logins for one account; logins from other clients are not delayed",
-				"user", u.ID, "failures", n)
+		if n := counter.Fail(key); u.ID != 0 && n%failedLoginReport == 0 {
+			msg := "many failed logins for one account; logins from its known networks are not delayed"
+			if n >= accountFreeFailures {
+				msg = "many failed logins for one account; clients that have not logged in to it before now wait"
+			}
+			s.log.Warn(msg, "user", u.ID, "failures", n)
 		}
 		return domain.User{}, ErrInvalidCredentials
 	}
 	s.accounts.Reset(acct)
 	now := s.clock.Now()
+	s.known.remember(u.ID, prefix, now) // --- last-auth ---
 	if u2, err := s.store.Users().Update(ctx, u.ID, store.UserPatch{LastLogin: &now}); err == nil {
 		u = u2
 	}
@@ -279,6 +369,7 @@ func (s *Service) StartSession(ctx context.Context, userID int64, source, userAg
 	if err := s.store.Sessions().Create(ctx, sess); err != nil {
 		return "", domain.Session{}, err
 	}
+	s.known.remember(userID, sourcePrefix(source), now) // --- last-auth ---
 	return token, sess, nil
 }
 
@@ -503,7 +594,7 @@ func (s *Service) CompleteSetup(ctx context.Context, in SetupInput, source strin
 	if len(bad) > 0 {
 		return domain.User{}, &domain.InvalidError{Fields: bad}
 	}
-	key := "setup:" + source
+	key := "setup:" + sourcePrefix(source) // --- last-auth ---
 	if err := throttled(s.setups, key); err != nil {
 		return domain.User{}, err
 	}

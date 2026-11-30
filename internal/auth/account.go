@@ -103,10 +103,10 @@ func (s *Service) consume(ctx context.Context, token string, kind domain.TokenKi
 	return t, err
 }
 
-// mailThrottled limits sign-up and reset requests per source and per
-// address; every request counts.
+// mailThrottled limits sign-up and reset requests per source prefix (the
+// /64 of an IPv6 address) and per address; every request counts.
 func (s *Service) mailThrottled(source, email string) error {
-	src, acct := "mail-ip:"+source, "mail-acct:"+strings.ToLower(email)
+	src, acct := "mail-ip:"+sourcePrefix(source), "mail-acct:"+strings.ToLower(email) // --- last-auth ---
 	if err := throttled(s.mails, src, s.mails, acct); err != nil {
 		return err
 	}
@@ -302,7 +302,9 @@ type invitePayload struct {
 }
 
 // CreateInvite makes an invitation link for email with role.
-// ErrEmailTaken when the address is registered.
+// ErrEmailTaken when the address is registered; an account that was
+// signed up for and never activated does not count (AcceptInvite takes it
+// over).
 func (s *Service) CreateInvite(ctx context.Context, email string, role domain.Role) (Issued, error) {
 	email = strings.TrimSpace(email)
 	if !ValidEmail(email) {
@@ -314,9 +316,9 @@ func (s *Service) CreateInvite(ctx context.Context, email string, role domain.Ro
 	if !ValidRole(role) {
 		return Issued{}, domain.Invalid("role", "invalid", "admin, member or viewer")
 	}
-	if _, err := s.store.Users().ByEmail(ctx, email); err == nil {
+	if u, err := s.store.Users().ByEmail(ctx, email); err == nil && u.State != domain.UserPending { // --- last-auth ---
 		return Issued{}, ErrEmailTaken
-	} else if !errors.Is(err, store.ErrNotFound) {
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return Issued{}, err
 	}
 	b, _ := json.Marshal(invitePayload{Email: email, Role: role})
@@ -329,7 +331,11 @@ func ValidRole(r domain.Role) bool {
 }
 
 // AcceptInvite creates the invited account (active) with the chosen
-// password and name. The input is checked before the link is used.
+// password and name. The input is checked before the link is used. A
+// pending account of the address (someone asked for a sign-up with it and
+// it was never activated) is taken over: it becomes the invited account,
+// with the invited role, and its activation and reset links end, so a
+// stranger's sign-up cannot block an invitation.
 func (s *Service) AcceptInvite(ctx context.Context, token, password, name, locale string) (domain.User, error) {
 	token = strings.TrimSpace(token)
 	t, err := s.peek(ctx, token, domain.TokenInvite)
@@ -347,11 +353,14 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, name, local
 	if err := s.ValidatePassword(password, p.Email); err != nil {
 		return domain.User{}, err
 	}
-	if _, err := s.store.Users().ByEmail(ctx, p.Email); err == nil {
+	existing, err := s.store.Users().ByEmail(ctx, p.Email)
+	switch {
+	case err == nil && existing.State != domain.UserPending: // --- last-auth ---
 		return domain.User{}, ErrEmailTaken
-	} else if !errors.Is(err, store.ErrNotFound) {
+	case err != nil && !errors.Is(err, store.ErrNotFound):
 		return domain.User{}, err
 	}
+	pending := err == nil
 	hash, err := s.hash(ctx, password)
 	if err != nil {
 		return domain.User{}, err
@@ -362,6 +371,13 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, name, local
 	if locale != "en" {
 		locale = "ja"
 	}
+	if pending { // --- last-auth ---
+		u, err := s.takeOverPending(ctx, existing.ID, p.Role, name, hash, locale)
+		if !errors.Is(err, store.ErrNotFound) {
+			return u, err
+		}
+		// The pending account was deleted meanwhile: create the account.
+	}
 	u, err := s.store.Users().Create(ctx, store.UserCreate{Email: p.Email, Name: name, PasswordHash: hash, Role: p.Role,
 		State: domain.UserActive, Locale: locale, Now: s.now()})
 	if errors.Is(err, store.ErrConflict) {
@@ -369,6 +385,47 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, name, local
 	}
 	return u, err
 }
+
+// --- last-auth ---
+
+// ReapPending deletes the accounts that were signed up for and never
+// activated once their activation links have expired (LinkTTL after the
+// newest one; one created by an administrator's reset link lives as long
+// as that link), and returns how many were deleted. Accounts that own
+// anything are kept (store.Maintenance.ReapPendingUsers). The jobs call it
+// every hour.
+func (s *Service) ReapPending(ctx context.Context) (int64, error) {
+	now := s.clock.Now()
+	return s.store.Maintenance().ReapPendingUsers(ctx, now.Add(-LinkTTL), now)
+}
+
+// takeOverPending turns the pending account id into the invited account:
+// active, with the invited role, name, password and locale; its
+// activation and reset links end. An account that was activated
+// meanwhile is ErrEmailTaken, one that was deleted store.ErrNotFound.
+func (s *Service) takeOverPending(ctx context.Context, id int64, role domain.Role, name, hash, locale string) (domain.User, error) {
+	u, err := s.store.Users().Get(ctx, id)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if u.State != domain.UserPending {
+		return domain.User{}, ErrEmailTaken
+	}
+	active := domain.UserActive
+	u, err = s.store.Users().Update(ctx, id, store.UserPatch{Name: &name, PasswordHash: &hash, Role: &role,
+		State: &active, Locale: &locale})
+	if err != nil {
+		return domain.User{}, err
+	}
+	for _, kind := range []domain.TokenKind{domain.TokenActivation, domain.TokenReset} {
+		if _, err := s.store.Users().DeleteTokens(ctx, id, kind); err != nil {
+			return domain.User{}, err
+		}
+	}
+	return u, nil
+}
+
+// --- end last-auth ---
 
 // ConfirmPassword checks the current password of u before a sensitive
 // change; failures are throttled like logins (ErrWrongPassword).

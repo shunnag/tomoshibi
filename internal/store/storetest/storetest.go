@@ -79,6 +79,9 @@ var cases = []struct {
 	// --- fix-auth ---
 	{"KioskSessionsByBoard", testKioskSessionsByBoard}, // DESIGN 11.5
 	// --- end fix-auth ---
+	// --- last-auth ---
+	{"ReapPendingUsers", testReapPendingUsers}, // SPEC 2.1 activation links
+	// --- end last-auth ---
 }
 
 func ctx(t *testing.T) context.Context { return t.Context() }
