@@ -23,21 +23,11 @@ import (
 // so they work only while it is stopped (SPEC amendment A6); on a running
 // instance the web setup and the admin import pages are the documented path.
 
-// problem is a mistake in the input or the data, reported in Japanese and
-// English. Both texts take the same arguments in the same order.
-type problem struct{ ja, en string }
-
-func (p *problem) Error() string { return p.en }
-
-func newProblem(ja, en string, args ...any) *problem {
-	return &problem{ja: fmt.Sprintf(ja, args...), en: fmt.Sprintf(en, args...)}
-}
-
 // report prints err for the user and returns exit status 1.
 func report(stderr io.Writer, err error) int {
 	var p *problem
 	if errors.As(err, &p) {
-		fmt.Fprintf(stderr, "エラー: %s\nerror: %s\n", p.ja, p.en)
+		fmt.Fprintf(stderr, "エラー: %s\nerror: %s\n", p.Ja, p.En)
 		return 1
 	}
 	fmt.Fprintf(stderr, "エラー / error: %v\n", err)
@@ -46,7 +36,7 @@ func report(stderr io.Writer, err error) int {
 
 // warn prints a warning in both languages.
 func warn(stderr io.Writer, p *problem) {
-	fmt.Fprintf(stderr, "注意: %s\nwarning: %s\n", p.ja, p.en)
+	fmt.Fprintf(stderr, "注意: %s\nwarning: %s\n", p.Ja, p.En)
 }
 
 // lockedProblem is the answer when the server holds the data directory.
