@@ -56,6 +56,15 @@ var implemented = map[string][]int{
 	// --- end charts ---
 }
 
+// --- boards ---
+func init() {
+	for op, statuses := range boardsOperations { // contract_boards_test.go
+		implemented[op] = statuses
+	}
+}
+
+// --- end boards ---
+
 // contract validates every request and response of /api/t1 against the
 // OpenAPI document and records which operation answered which status.
 type contract struct {
@@ -581,6 +590,10 @@ func TestContract(t *testing.T) {
 	if strings.Contains(string(anon.do("GET", fmt.Sprintf("/api/t1/boards/%d/charts", ch.DefaultBoard), nil, nil).body), keys.ReadKey) {
 		t.Fatal("chart list leaks the read key")
 	}
+
+	// --- boards ---
+	boardsContract(t, a, clock, newClient, owner)
+	// --- end boards ---
 
 	// Quota: 409 quota_exceeded with the limit and its maximum.
 	limit := int64(2)

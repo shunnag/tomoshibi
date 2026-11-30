@@ -286,7 +286,3 @@ func (s *PointService) List(context.Context, domain.Actor, PointsQuery) ([]domai
 	return nil, ErrNotImplemented
 }
 
-// DeleteAll is implemented by a later M2 work package.
-func (s *PointService) DeleteAll(context.Context, domain.Actor, int64) error {
-	return ErrNotImplemented
-}

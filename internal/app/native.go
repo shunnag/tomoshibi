@@ -61,7 +61,7 @@ func (a *App) newNative(o Options) (http.Handler, error) {
 	n.boards = core.NewBoards(a.Store, a, a.clock, a.log)
 	return api.New(api.Deps{Auth: n.auth, Settings: a, Reload: a.ReloadSettings, Channels: n.channels,
 		Export: n.points, Boards: n.boards, Guard: guard, Version: o.Version, Log: a.log,
-		Points: n.points, // charts: series and point edits
+		Points: n.points, // charts: series and point edits; boards: DELETE /channels/{ch}/points
 	}), nil
 }
 

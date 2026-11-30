@@ -7,6 +7,9 @@ import { LoginPage } from "../features/auth/LoginPage";
 import { LogoutPage } from "../features/auth/LogoutPage";
 import { ChannelCreatedPage } from "../features/channels/ChannelCreatedPage";
 import { ChannelListPage } from "../features/channels/ChannelListPage";
+import { BoardListPage } from "../features/boards/BoardListPage";
+import { BoardSettingsPage } from "../features/boards/BoardSettingsPage";
+import { DeviceKeysPage } from "../features/devkeys/DeviceKeysPage";
 import { SetupPage } from "../features/setup/SetupPage";
 import { AppLayout } from "./AppLayout";
 import { HomePage } from "./HomePage";
@@ -30,6 +33,14 @@ const ChartSamplesPage = lazy(() =>
   })),
 );
 // --- end charts ---
+// --- boards ---
+// The channel settings carry the map library; loaded on first use as well.
+const ChannelSettingsPage = lazy(() =>
+  import("../features/channels/ChannelSettingsPage").then((m) => ({
+    default: m.ChannelSettingsPage,
+  })),
+);
+// --- end boards ---
 
 export const plannedRoutes: readonly { path: string; feature: string }[] = [
   { path: "signup", feature: "auth" },
@@ -37,10 +48,6 @@ export const plannedRoutes: readonly { path: string; feature: string }[] = [
   { path: "activate", feature: "auth" },
   { path: "password/*", feature: "auth" },
   { path: "profile", feature: "auth" },
-  { path: "channels/:ch/settings", feature: "channels" },
-  { path: "device-keys", feature: "devkeys" },
-  { path: "boards", feature: "boards" },
-  { path: "boards/:id/settings", feature: "boards" },
   { path: "boards/:id/tiles/:chart", feature: "boards" },
   { path: "gallery", feature: "gallery" },
   { path: "monitors/alive", feature: "monitors" },
@@ -96,6 +103,42 @@ export const routes: RouteObject[] = [
           </Suspense>
         ),
       },
+      // --- boards ---
+      {
+        path: "boards",
+        element: (
+          <RequireAuth>
+            <BoardListPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "boards/:id/settings",
+        element: (
+          <RequireAuth>
+            <BoardSettingsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "channels/:ch/settings",
+        element: (
+          <RequireAuth>
+            <Suspense fallback={<Loading />}>
+              <ChannelSettingsPage />
+            </Suspense>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "device-keys",
+        element: (
+          <RequireAuth>
+            <DeviceKeysPage />
+          </RequireAuth>
+        ),
+      },
+      // --- end boards ---
       ...plannedRoutes.map((r) => ({
         path: r.path,
         element: <PlaceholderPage feature={r.feature} />,

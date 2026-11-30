@@ -26,7 +26,15 @@ export function ChartTile({ chart, poll }: { chart: Chart; poll: { minS: number;
   const [skip, setSkip] = useState(0);
   const [date, setDate] = useState(() => (dateMode ? today() : ""));
   const live = dateMode ? date === today() : skip === 0;
-  const series = useLiveSeries(chart.id, { n, skip, date }, live && !chart.channelMissing, poll);
+  // Tiles that have no drawing yet (location and photo tiles, types not
+  // registered) say so and read no data.
+  const drawable = chart.infotype === "data" && isChartKind(chart.type);
+  const series = useLiveSeries(
+    chart.id,
+    { n, skip, date },
+    live && drawable && !chart.channelMissing,
+    poll,
+  );
   const fields = shownFields(chart);
   const title = chartTitle(chart, t);
 
@@ -77,8 +85,8 @@ export function ChartTile({ chart, poll }: { chart: Chart; poll: { minS: number;
   let body;
   if (chart.channelMissing) {
     body = <p className={styles.tileNote}>{t.chart.noChannel}</p>;
-  } else if (!isChartKind(chart.type)) {
-    body = <p className={styles.tileNote}>{t.chart.error}</p>;
+  } else if (!drawable || !isChartKind(chart.type)) {
+    body = <p className={styles.tileNote}>{t.boardPage.notDrawable}</p>;
   } else if (series.isPending) {
     body = <Loading label={t.chart.loading} />;
   } else if (series.isError) {

@@ -1,0 +1,47 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+ * Copyright (c) 2026 shunnag */
+.page {
+  max-width: 40rem;
+}
+
+.form {
+  max-width: 40rem;
+}
+
+.form textarea,
+.form input[type="url"] {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  width: 100%;
+}
+
+.warning {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--accent);
+  background: var(--accent-soft);
+}
+
+.ok {
+  color: var(--success);
+}
+
+.danger {
+  margin-top: 2rem;
+  padding: 1rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+}
+
+.danger h2 {
+  margin-top: 0;
+  color: var(--danger);
+}
+
+.dangerButton {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: var(--surface);
+}

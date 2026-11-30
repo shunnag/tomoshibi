@@ -28,10 +28,11 @@ type Exporter interface {
 
 // Handlers serves the channel endpoints of the slice: GET/POST /channels,
 // GET/PATCH /channels/{ch}, GET /channels/{ch}/keys and
-// GET /channels/{ch}/export.csv.
+// GET /channels/{ch}/export.csv, and channel management (manage.go).
 type Handlers struct {
 	Channels core.Channels
 	Export   Exporter
+	Points   core.Points // DELETE /channels/{ch}/points
 	Log      *slog.Logger
 }
 
@@ -43,6 +44,7 @@ func (h *Handlers) Register(r *httpx.Router) {
 	r.Handle("PATCH", "/channels/{ch}", h.patch)
 	r.Handle("GET", "/channels/{ch}/keys", h.keys)
 	r.Handle("GET", "/channels/{ch}/export.csv", h.export)
+	h.registerManage(r)
 }
 
 // maxChannelID: channel ids stay below 2^31 (SPEC 1.2).

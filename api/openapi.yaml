@@ -567,6 +567,7 @@ paths:
       tags: ["channels"]
       summary: "Delete a channel and its data"
       operationId: "deleteChannel"
+      description: "Irreversible: deletes the channel with its data, device keys and monitors. Boards and charts that reference the channel remain; their charts show the no-channel state (SPEC 2.2)."
       parameters:
         - name: "ch"
           in: "path"
@@ -621,6 +622,7 @@ paths:
       tags: ["channels"]
       summary: "Regenerate the read or write key"
       operationId: "regenerateChannelKey"
+      description: "Replaces the chosen key with a new generated one and answers with both keys revealed; the old key stops working at once, so devices must be updated (SPEC 2.4). A key name other than read or write is 404."
       parameters:
         - name: "ch"
           in: "path"
@@ -691,6 +693,10 @@ paths:
           "$ref": "#/components/responses/NotFound"
         "409":
           "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
   "/channels/{ch}/diagnostics":
     get:
@@ -1190,6 +1196,7 @@ paths:
       tags: ["boards"]
       summary: "List boards"
       operationId: "listBoards"
+      description: "scope=my: the caller's own boards by id. scope=members: boards of other users that logged-in accounts may read (visibility members, and public while public.boards is on), by score, then id."
       parameters:
         - name: "scope"
           in: "query"
@@ -1217,7 +1224,7 @@ paths:
       tags: ["boards"]
       summary: "Create a board (idempotent with ch)"
       operationId: "createBoard"
-      description: "With ch the call returns the default board of that channel unchanged (200) or creates and links it (201); default boards are exempt from maxBd (SPEC 3.3)."
+      description: "With channel the call returns the default board of that channel unchanged (200) or creates and links it (201); default boards are exempt from maxBd (SPEC 3.3). Without it a board of the caller is created (201); quota: 409 quota_exceeded with limit maxBd. Viewer accounts cannot own boards (403)."
       requestBody:
         required: false
         content:
@@ -1247,6 +1254,10 @@ paths:
           "$ref": "#/components/responses/NotFound"
         "409":
           "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
   "/boards/{id}":
     get:
@@ -1312,6 +1323,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "404":
           "$ref": "#/components/responses/NotFound"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
     delete:
       tags: ["boards"]
@@ -1341,6 +1356,7 @@ paths:
       tags: ["boards"]
       summary: "Move or resize tiles in one gesture"
       operationId: "patchLayout"
+      description: "One move or resize gesture in one request: positions and widths of the listed tiles and, when given, the board's chartHeight (the one tile height of the board). Every tile must be a chart of the board, at most once; left + width must not exceed 12."
       parameters:
         - name: "id"
           in: "path"
@@ -1371,6 +1387,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "404":
           "$ref": "#/components/responses/NotFound"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
   "/gallery":
     get:
@@ -1437,6 +1457,7 @@ paths:
       tags: ["charts"]
       summary: "Add a chart"
       operationId: "createChart"
+      description: "Adds a tile: infotype data (with type), loc or photo (fixed afterwards). The channel must be one of the board owner's channels; loc tiles need a channel location, photo tiles a channel photo. Without left and top the tile goes to the first free area; the default width is 4. Options are validated by the rules of SPEC 4.7 and stored in canonical form (see ChartOptions). Quota: 409 quota_exceeded with limit maxCharts. The first chart added by hand ends the first-time state of a default board."
       parameters:
         - name: "id"
           in: "path"
@@ -1469,6 +1490,10 @@ paths:
           "$ref": "#/components/responses/NotFound"
         "409":
           "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
   "/charts/{id}":
     get:
@@ -1503,6 +1528,7 @@ paths:
       tags: ["charts"]
       summary: "Change a chart (merge)"
       operationId: "patchChart"
+      description: "Merges the members sent; options are merged member by member and only the rules the request touches are checked, so that stored legacy objects never block an unrelated edit. infotype is immutable."
       parameters:
         - name: "id"
           in: "path"
@@ -1533,6 +1559,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "404":
           "$ref": "#/components/responses/NotFound"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
     delete:
       tags: ["charts"]
@@ -3426,9 +3456,11 @@ components:
         background:
           type: "string"
           maxLength: 2048
+          description: "https image URL or \"\""
         chartHeight:
           type: "integer"
           minimum: 2
+          maximum: 24
       additionalProperties: false
     Layout:
       type: "object"
@@ -3436,6 +3468,7 @@ components:
         chartHeight:
           type: "integer"
           minimum: 2
+          maximum: 24
         tiles:
           type: "array"
           items:
@@ -3452,6 +3485,7 @@ components:
               top:
                 type: "integer"
                 minimum: 0
+                maximum: 1000
               width:
                 type: "integer"
                 minimum: 2
@@ -3549,7 +3583,7 @@ components:
       additionalProperties: false
     ChartOptions:
       type: "object"
-      description: "Superset of type options as stored (SPEC 2.7): d1..d8 (\"none\" | \"0\" | \"1\"), n, datepick, calc, calcrange, v0Min..v1Max, v0log, v1log, GMin..RMax, opacity, zindex. Numbers, numeric strings, \"\" and null are accepted interchangeably on input."
+      description: "Superset of type options as stored (SPEC 2.7): d1..d8 (\"none\" | \"0\" | \"1\"), n, datepick, calc, calcrange, v0Min..v1Max, v0log, v1log, GMin..RMax, opacity, zindex (and the legacy size). Numbers, numeric strings, \"\" and null are accepted interchangeably on input; other members are refused. Stored form: d1..d8 strings; n, the axis bounds and the zones numbers or \"\" when blank; calcrange \"none\" or minutes; datepick, v0log and v1log booleans; opacity and zindex strings (numeric text or \"\")."
       additionalProperties: true
     ChartInput:
       type: "object"
@@ -3564,15 +3598,18 @@ components:
           description: "Creation only"
         type:
           type: "string"
+          description: "Chart type of a data tile: line, smooth, column, stackedcolumn, scatter, map, timeline, gauge, bar, list, state, boxplot or number (default line). loc and photo tiles have none: leave it out (it may repeat the infotype); the default is stored."
         name:
           type: "string"
           maxLength: 32
         left:
           type: "integer"
           minimum: 0
+          maximum: 10
         top:
           type: "integer"
           minimum: 0
+          maximum: 1000
         width:
           type: "integer"
           minimum: 2

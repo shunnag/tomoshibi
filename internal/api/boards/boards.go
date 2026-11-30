@@ -22,11 +22,13 @@ type Service interface {
 	View(ctx context.Context, a domain.Actor, id int64) (core.BoardView, error)
 	ChartViews(ctx context.Context, a domain.Actor, board int64) ([]core.ChartView, error)
 	ChartData(ctx context.Context, a domain.Actor, id int64, q core.SeriesQuery) (core.Series, error)
+	Manager // board and chart management (manage.go)
 }
 
 // Handlers serves GET /boards/{id}, GET /boards/{id}/charts and
-// GET /charts/{id}/data. All three are readable without a session when
-// the board's visibility allows it (DESIGN 11.6).
+// GET /charts/{id}/data, readable without a session when the board's
+// visibility allows it (DESIGN 11.6), and board and chart management
+// (manage.go).
 type Handlers struct {
 	Boards Service
 }
@@ -36,6 +38,7 @@ func (h *Handlers) Register(r *httpx.Router) {
 	r.Handle("GET", "/boards/{id}", h.board)
 	r.Handle("GET", "/boards/{id}/charts", h.charts)
 	r.Handle("GET", "/charts/{id}/data", h.data)
+	h.registerManage(r)
 }
 
 // pathID reads the {id} path value; a malformed id names no object.
@@ -77,19 +80,7 @@ func (h *Handlers) board(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	b := v.Board
-	out := boardJSON{ID: b.ID, Owner: b.UserID, OwnerName: v.OwnerName, Name: b.Name, Description: b.Desc,
-		Visibility: string(b.Visibility), Background: b.BgImage, ChartHeight: b.ChartHeight, Charts: v.Charts,
-		Score: b.Score, Created: httpx.Time(b.Created), Modified: httpx.Time(b.Modified), Editable: v.Editable}
-	if b.Channel != 0 {
-		ch := b.Channel
-		out.Channel = &ch
-	}
-	if v.Editable {
-		ft := b.FirstTime // owner responses only (SPEC 2.6)
-		out.FirstTime = &ft
-	}
-	httpx.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, boardOf(v))
 }
 
 type fieldJSON struct {
@@ -129,22 +120,7 @@ func (h *Handlers) charts(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]chartJSON, 0, len(views))
 	for _, v := range views {
-		c := v.Chart
-		opts := c.Opts
-		if len(opts) == 0 || opts[0] != '{' {
-			opts = json.RawMessage("{}")
-		}
-		j := chartJSON{ID: c.ID, Board: c.BoardID, Channel: c.Channel, ChannelMissing: v.ChannelMissing,
-			InfoType: string(c.InfoType), Type: c.Type, Name: c.Name, Left: c.Left, Top: c.Top, Width: c.Width,
-			Options: opts, Created: httpx.Time(c.Created), Modified: httpx.Time(c.Modified)}
-		if !v.ChannelMissing {
-			name := v.ChannelName
-			j.ChannelName = &name
-			for _, f := range v.Fields {
-				j.Fields = append(j.Fields, fieldJSON(f))
-			}
-		}
-		out = append(out, j)
+		out = append(out, chartOf(v))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

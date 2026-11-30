@@ -320,21 +320,6 @@ func validHTTPSURL(s string) bool {
 	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
 }
 
-// Delete is implemented by a later M2 work package.
-func (s *ChannelService) Delete(context.Context, domain.Actor, int64) error {
-	return ErrNotImplemented
-}
-
-// RegenerateKey is implemented by a later M2 work package.
-func (s *ChannelService) RegenerateKey(context.Context, domain.Actor, int64, string) (domain.Channel, error) {
-	return domain.Channel{}, ErrNotImplemented
-}
-
-// SetDeviceKeys is implemented by a later M2 work package.
-func (s *ChannelService) SetDeviceKeys(context.Context, domain.Actor, int64, []string) error {
-	return ErrNotImplemented
-}
-
 // Diagnostics is implemented by a later M2 work package.
 func (s *ChannelService) Diagnostics(context.Context, domain.Actor, int64) (Diagnostics, error) {
 	return Diagnostics{}, ErrNotImplemented

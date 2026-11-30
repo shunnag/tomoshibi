@@ -58,6 +58,83 @@ export function useChannelKeys(ch: number) {
   return useQuery({ ...keysQuery(ch), enabled: false });
 }
 
+/** usePatchChannel changes channel settings (merge). */
+export function usePatchChannel(ch: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["ChannelInput"]) =>
+      call("patch", "/channels/{ch}", { path: { ch }, body }),
+    onSuccess: (c) => {
+      qc.setQueryData(channelKeys.one(ch), c);
+      void qc.invalidateQueries({ queryKey: channelKeys.all });
+      // Field names and colours appear on every chart of the channel.
+      void qc.invalidateQueries({ queryKey: ["boardCharts"] });
+    },
+  });
+}
+
+/** useDeleteChannel deletes a channel with its data; charts stay without a channel. */
+export function useDeleteChannel(ch: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => call("delete", "/channels/{ch}", { path: { ch } }),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: channelKeys.one(ch) });
+      qc.removeQueries({ queryKey: channelKeys.keys(ch) });
+      void qc.invalidateQueries({ queryKey: channelKeys.all });
+      void qc.invalidateQueries({ queryKey: ["boardCharts"] });
+      void qc.invalidateQueries({ queryKey: ["boards"] });
+    },
+  });
+}
+
+/**
+ * useRegenerateKey replaces the read or write key. The answer reveals both
+ * keys; it replaces the revealed keys in the cache so that no page keeps
+ * showing the old one.
+ */
+export function useRegenerateKey(ch: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (which: "read" | "write") =>
+      call("post", "/channels/{ch}/keys/{which}/regenerate", { path: { ch, which } }),
+    onSuccess: (keys) => {
+      qc.setQueryData(channelKeys.keys(ch), keys);
+      void qc.invalidateQueries({ queryKey: channelKeys.one(ch) });
+      void qc.invalidateQueries({ queryKey: channelKeys.all });
+    },
+  });
+}
+
+/** useDeleteData deletes every data point of a channel. */
+export function useDeleteData(ch: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => call("delete", "/channels/{ch}/points", { path: { ch } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: channelKeys.one(ch) });
+      void qc.invalidateQueries({ queryKey: channelKeys.all });
+      void qc.invalidateQueries({ queryKey: ["chartData"] });
+    },
+  });
+}
+
+/** useSetDeviceKeys replaces the device keys of a channel. */
+export function useSetDeviceKeys() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { ch: number; keys: string[] }) =>
+      call("put", "/channels/{ch}/device-keys", {
+        path: { ch: v.ch },
+        body: { deviceKeys: v.keys },
+      }),
+    onSuccess: (_, v) => {
+      void qc.invalidateQueries({ queryKey: channelKeys.one(v.ch) });
+      void qc.invalidateQueries({ queryKey: channelKeys.all });
+    },
+  });
+}
+
 /** displayName is a channel's name cut to 20 characters (SPEC 4.4), or "". */
 export function displayName(name: string): string {
   const chars = Array.from(name);
