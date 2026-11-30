@@ -30,40 +30,47 @@ func Run(t *testing.T, open Opener) {
 	t.Run("ChannelIDs", func(t *testing.T) { testChannelIDs(t, open) })
 	t.Run("DefaultBoard", func(t *testing.T) { testDefaultBoard(t, open) })
 	t.Run("Quota", func(t *testing.T) { testChannelQuota(t, open) })
-	for _, c := range pending {
-		t.Run(c.name, func(t *testing.T) { t.Skip("M1 W4: not written yet: " + c.what) })
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { c.fn(t, open) })
 	}
 }
 
-// pending lists the cases still to be written (DESIGN 9.4, SPEC rules).
-var pending = []struct{ name, what string }{
-	{"PointsOrdering", "Query returns created DESC, seq DESC; duplicate and out-of-order created values keep insertion order as tie-break (R1, I15)"},
-	{"Points1970", "1970-era and pre-1970 created values round-trip exactly; years 0001 and 9999 (C2, C11)"},
-	{"PointsSparse", "absent fields stay absent; loc both-or-neither; cmnt and the tri-state hide round-trip (I10, I12, R6)"},
-	{"PointsRangeEdges", "From/To are inclusive; Skip and Limit; AfterSeq; ExcludeHidden; RequireField (1.7, C-11)"},
-	{"IngestDayCounter", "day counter resets when Day changes (instance-zone midnight), counts each stored point, survives DeleteAll (1.6, C-16)"},
-	{"IngestDailyCap", "partial store up to DailyCap, Dropped and CapReached; a request at the cap stores nothing (1.6)"},
-	{"IngestMinInterval", "TooFast inside MinIntervalMs of LastPost; a rejected request does not move the timer; empty requests do not start it (1.6, C-07)"},
-	{"IngestState", "LastPost and LastPoint follow the last stored point; Received = Now; BadCreated accumulates (2.2)"},
-	{"AnnotateEarliest", "Annotate updates the lowest seq at a duplicated created; no match returns false; empty cmnt removes (1.9)"},
-	{"DeleteAll", "DeleteAll removes points, clears LastPoint, keeps LastPost and the day counter (1.10)"},
-	{"Scan", "Scan streams created ASC, seq ASC and stops on the callback error (4.8)"},
-	{"Retention", "Prune deletes by created, and by received for rows created before 2000-01-01 (2.5)"},
-	{"IDsAllKinds", "boards, charts, users and notification targets allocate from NativeStart, skip imported ids, reject conflicts (C.17, C-34)"},
-	{"DeviceKeys", "SetDeviceKeys keeps order, rejects a key used by another channel of the same user, allows the same key for another user (2.3)"},
-	{"ChannelDelete", "Delete removes points, state, device keys and monitors; charts and boards remain (2.2)"},
-	{"BoardsEnsureDefault", "EnsureDefault is idempotent and recreates a deleted default board (3.3, C.18)"},
-	{"BoardsRepoint", "Repoint deletes an untouched auto board, keeps a touched one (2.11)"},
-	{"BoardsQuota", "default boards are exempt from maxBd; maxCharts per board (5.1, C.18)"},
-	{"BoardsLayout", "SetLayout updates tiles and chart height atomically"},
-	{"ViewToken", "ByViewToken, ChartsChannel and ChannelOnPublicBoard (S-07, 1.7)"},
-	{"GenerateDefaultCharts", "only once while FirstTime is set (4.5)"},
-	{"SessionsTokens", "sessions CRUD and expiry; ConsumeToken is single use and honours expiry"},
-	{"UsersDelete", "Delete cascades to everything the user owns"},
-	{"Monitors", "one alive monitor per channel; data rules keep positions and shift on delete; latch updates (2.9)"},
-	{"Outbox", "Due, MarkSent, MarkFailed (retry and final), Log order (13.3)"},
-	{"Imports", "batch uniqueness per (channel, sha256), duplicate skipping, Rollback deletes exactly the batch rows (14.2)"},
-	{"ConcurrentWriters", "concurrent Ingest calls on several channels lose nothing and keep seq unique"},
+// cases are the conformance cases beyond the M0 skeleton (DESIGN 9.4, SPEC
+// rules); each name states the rule it checks next to its function.
+var cases = []struct {
+	name string
+	fn   func(*testing.T, Opener)
+}{
+	{"PointsOrdering", testPointsOrdering},               // R1, I15
+	{"Points1970", testPoints1970},                       // C2, C11
+	{"PointsSparse", testPointsSparse},                   // I10, I12, R6
+	{"PointsRangeEdges", testPointsRangeEdges},           // 1.7, C-11
+	{"IngestDayCounter", testIngestDayCounter},           // 1.6, C-16
+	{"IngestDailyCap", testIngestDailyCap},               // 1.6
+	{"IngestMinInterval", testIngestMinInterval},         // 1.6, C-07
+	{"IngestState", testIngestState},                     // 2.2
+	{"AnnotateEarliest", testAnnotateEarliest},           // 1.9
+	{"DeleteAll", testDeleteAll},                         // 1.10
+	{"Scan", testScan},                                   // 4.8
+	{"Retention", testRetention},                         // 2.5
+	{"IDsAllKinds", testIDsAllKinds},                     // C.17, C-34
+	{"DeviceKeys", testDeviceKeys},                       // 2.3
+	{"ChannelsUpdate", testChannelsUpdate},               // 2.2, 1.6
+	{"ChannelDelete", testChannelDelete},                 // 2.2
+	{"BoardsEnsureDefault", testBoardsEnsureDefault},     // 3.3, C.18
+	{"BoardsRepoint", testBoardsRepoint},                 // 2.11
+	{"BoardsQuota", testBoardsQuota},                     // 5.1, C.18
+	{"BoardsLayout", testBoardsLayout},                   // 4.5
+	{"ViewToken", testViewToken},                         // S-07, 1.7
+	{"GenerateDefaultCharts", testGenerateDefaultCharts}, // 4.5
+	{"SessionsTokens", testSessionsTokens},               // DESIGN 11.2
+	{"UsersListUpdate", testUsersListUpdate},             // S-10
+	{"UsersDelete", testUsersDelete},                     // cascade
+	{"Monitors", testMonitors},                           // 2.9
+	{"Outbox", testOutbox},                               // DESIGN 13.3
+	{"Imports", testImports},                             // DESIGN 14.2
+	{"MaintenanceExtra", testMaintenanceExtra},           // DESIGN 17.1
+	{"ConcurrentWriters", testConcurrentWriters},         // DESIGN 9.1
 }
 
 func ctx(t *testing.T) context.Context { return t.Context() }
