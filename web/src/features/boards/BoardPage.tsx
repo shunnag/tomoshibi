@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Copyright (c) 2026 shunnag
-import type { CSSProperties } from "react";
-import { Navigate, useLocation, useParams } from "react-router";
+import { useState, type CSSProperties } from "react";
+import { Link, Navigate, useLocation, useParams } from "react-router";
 import { isStatus } from "../../api";
 import { ErrorBoundary } from "../../app/ErrorBoundary";
 import { Alert, errorMessage } from "../../app/forms";
@@ -10,9 +10,11 @@ import { useDocumentTitle } from "../../app/useDocumentTitle";
 import { fmt, useT } from "../../i18n";
 import type { Messages } from "../../i18n/ja";
 import { useMeta, useSession } from "../auth/hooks";
+import { BoardEditor } from "./BoardEditor";
 import { ChartTile } from "./ChartTile";
 import { useBoard, useBoardCharts } from "./hooks";
 import { tileOrder, tilePlacement, type Chart } from "./layout";
+import { useMediaQuery } from "./useMediaQuery";
 import styles from "./BoardPage.module.css";
 
 function boardTitle(
@@ -49,6 +51,9 @@ export function BoardPage() {
   const charts = useBoardCharts(id, pollMinS, pollMaxS);
   const title = board.data ? boardTitle(board.data, charts.data, t) : undefined;
   useDocumentTitle(title);
+  // Editing needs a wide screen (SPEC 4.5); "?edit" opens it at once.
+  const wide = useMediaQuery("(min-width: 720px)");
+  const [editing, setEditing] = useState(() => new URLSearchParams(loc.search).has("edit"));
 
   if (board.isPending || session.isPending) {
     return <Loading />;
@@ -66,11 +71,30 @@ export function BoardPage() {
   const b = board.data;
   const poll = { minS: pollMinS, maxS: pollMaxS };
   const tiles = charts.data ? tileOrder(charts.data) : [];
+  const edit = editing && wide && b.editable;
   return (
     <section>
       <div className={styles.head}>
         <h1>{title}</h1>
         {!b.editable && <span className={styles.badge}>{t.board.readOnly}</span>}
+        {b.editable && (
+          <nav className={styles.ownerNav} aria-label={t.boardPage.ownerMenu}>
+            {wide && (
+              <button
+                type="button"
+                className={edit ? "primary" : undefined}
+                aria-pressed={edit}
+                onClick={() => {
+                  setEditing(!edit);
+                }}
+              >
+                {edit ? t.boardPage.doneEditing : t.boardPage.edit}
+              </button>
+            )}
+            <Link to={"/boards/" + String(b.id) + "/settings"}>{t.boardPage.settings}</Link>
+            <Link to={"/boards/" + String(b.id) + "/share"}>{t.boardPage.share}</Link>
+          </nav>
+        )}
       </div>
       {b.description && (
         <details className={styles.info}>
@@ -80,14 +104,23 @@ export function BoardPage() {
       )}
       {charts.isPending && <Loading />}
       {charts.isError && <Alert>{errorMessage(t, charts.error)}</Alert>}
-      {charts.data?.length === 0 && (
+      {edit && charts.data && <BoardEditor board={b} charts={charts.data} />}
+      {!edit && charts.data?.length === 0 && (
         <div className="card">
           <p>{t.board.empty}</p>
           {b.editable && <p className="muted">{t.board.emptyOwner}</p>}
         </div>
       )}
-      {tiles.length > 0 && (
+      {!edit && tiles.length > 0 && (
         <div className={styles.gridWrap}>
+          {b.background && (
+            <img
+              className={styles.background}
+              src={b.background}
+              alt=""
+              referrerPolicy="no-referrer"
+            />
+          )}
           <ul className={styles.grid} aria-label={t.board.gridLabel}>
             {tiles.map((c) => {
               const p = tilePlacement(c, b.chartHeight);
@@ -96,6 +129,10 @@ export function BoardPage() {
                   key={c.id}
                   className={styles.tile}
                   data-chart={c.id}
+                  data-left={c.left}
+                  data-top={c.top}
+                  data-width={c.width}
+                  data-height={b.chartHeight}
                   style={
                     {
                       "--col": p.column,

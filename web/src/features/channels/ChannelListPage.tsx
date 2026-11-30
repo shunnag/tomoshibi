@@ -40,6 +40,9 @@ export function ChannelListPage() {
         </button>
       </div>
       <p className="muted">{t.channels.lead}</p>
+      <p>
+        <Link to="/device-keys">{t.channelSettings.deviceKeys}</Link>
+      </p>
       {create.error && <Alert>{errorMessage(t, create.error)}</Alert>}
       {channels.isPending && <Loading />}
       {channels.isError && <Alert>{errorMessage(t, channels.error)}</Alert>}
@@ -105,7 +108,13 @@ export function ChannelListPage() {
                     }}
                   >
                     {t.channels.exportCsv}
-                  </button>
+                  </button>{" "}
+                  <Link
+                    to={"/channels/" + String(c.id) + "/settings"}
+                    aria-label={fmt(t.channelSettings.settingsLabel, { name: label(c) })}
+                  >
+                    {t.channelSettings.settings}
+                  </Link>
                 </td>
               </tr>
             ))}
