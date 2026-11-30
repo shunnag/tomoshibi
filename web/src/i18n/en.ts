@@ -383,6 +383,10 @@ export const en: Messages = {
     needsLocation: "This channel has no location. Enter one in the channel settings.",
     needsPhoto: "This channel has no photo. Enter a photo link in the channel settings.",
     nameHelp: "Up to 32 characters. When empty, the header shows the field name or a number.",
+    nHint:
+      "1 to {max} points. The limit is the administrator's “Rows per read” setting (read.max_rows); charts take at most 6000.",
+    nOverCap:
+      "{n} points is more than the limit of {max}: the chart shows only the newest {max}. Enter {max} or less to save.",
     fields: "Data shown",
     fieldNamed: "{name} (d{n})",
     fieldNone: "Not shown",
