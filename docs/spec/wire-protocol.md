@@ -45,7 +45,7 @@ All rules apply equally to the HTTP and the HTTPS listener.
 | T5 | `Connection: close` is sent and the connection is closed after each `/api/v2` response; keep-alive is never required. | ARCH |
 | T6 | JSON success bodies: `Content-Type: application/json; charset=utf-8`; compact JSON (no space after `:` or `,`) on a single line, UTF-8, no BOM. | ARCH; LIB |
 | T7 | Every JSON success body is followed by exactly one LF (0x0A), counted in Content-Length. Archived bodies end without one, but the official Arduino read and device-key lookup calls take the body with a read-until-LF call and otherwise return only when their stream timeout (default 30 s) expires. One LF is invisible to JSON parsers and to bracket-searching text parsers. Switch: `compat.trailing_newline` (default on; off gives the archived byte layout). The success body `OK` never gets a newline; error bodies follow T8. | ARCH; LIB (official Arduino library, response reader); Tomoshibi decision for the default |
-| T8 | Error bodies: `Content-Type: text/plain; charset=utf-8`, body is the bare English reason phrase: `Forbidden` (403), `Not Found` (404), `Payload Too Large` (413), `Too Many Requests` (429). The body for 400 is `Invalid JSON format`. No JSON error envelope. While `compat.trailing_newline` is on (default), an error body ends with one LF, counted in Content-Length; with the switch off it has none. Reason: the official Arduino read and device-key lookup calls otherwise wait for their whole stream timeout (30 s by default) on a reply other than 200 (measured in the client lab). | ARCH for the 403 and 404 shape; LIB (official Arduino library, measured in the client lab) for the LF; Tomoshibi decision for 400, 413 and 429 bodies |
+| T8 | Error bodies: `Content-Type: text/plain; charset=utf-8`, body is the bare English reason phrase: `Forbidden` (403), `Not Found` (404), `Payload Too Large` (413), `Too Many Requests` (429), `Insufficient Storage` (507). The body for 400 is `Invalid JSON format`. No JSON error envelope. While `compat.trailing_newline` is on (default), an error body ends with one LF, counted in Content-Length; with the switch off it has none. Reason: the official Arduino read and device-key lookup calls otherwise wait for their whole stream timeout (30 s by default) on a reply other than 200 (measured in the client lab). | ARCH for the 403 and 404 shape; LIB (official Arduino library, measured in the client lab) for the LF; Tomoshibi decision for 400, 413, 429 and 507 bodies |
 | T9 | CORS: every `/api/v2` response, success or error, carries `Access-Control-Allow-Origin: *`. | ARCH |
 | T10 | `OPTIONS` on any `/api/v2` path: 204 with `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS`, `Access-Control-Allow-Headers: Content-Type`, `Access-Control-Max-Age: 86400`, no `Content-Length` and no body (RFC 9110). `Access-Control-Allow-Credentials` is never sent. | Tomoshibi decision |
 | T11 | Every path is accepted with and without one trailing slash. Paths are case-sensitive. | LIB (both forms are sent); Tomoshibi decision that both are accepted |
@@ -57,6 +57,7 @@ All rules apply equally to the HTTP and the HTTPS listener.
 | T16 | `Expect: 100-continue` (sent by generic HTTP tools, not by the device libraries): one interim `HTTP/1.1 100 Continue` line, then normal processing; ignored for HTTP/1.0 requests. | Tomoshibi decision |
 | T17 | `X-Powered-By` is not sent; an `ETag` is optional. No client depends on either. | ARCH (both appeared in archived headers); Tomoshibi decision |
 | T18 | Ingest answers in well under one second, because deep-sleep devices stay awake while they wait. | Tomoshibi decision (design target) |
+| T19 | Parse budget: the bodies of `POST` and `PUT` requests on `/api/v2` are parsed and processed within a byte budget shared by the whole server, `ingest.parse_budget_bytes` (default 32 MiB, 33,554,432; 0 = no budget). A request reserves its body length once the body has arrived completely and gives it back once its answer is ready; a body that is still arriving holds nothing, so a slow sender keeps nobody waiting. While the budget is spent, further requests wait in arrival order. A request that still finds no room when the read timeout (`http.read_timeout_s`) has passed since its request head was read is closed without an answer, as a body that never arrived would be (T15): no status code is sent. A single body larger than the whole budget runs alone. Bodies over the size limit (I3) are answered 413 without taking part; `GET`, `DELETE` and `OPTIONS` requests do not take part. | Tomoshibi decision |
 
 Implementation warning: common HTTP stacks break T3 and T4 by default (an `HTTP/1.0` status line for HTTP/1.0 requests,
 chunked encoding when the length is unknown, a reverse proxy adding gzip), and reverse proxies have short default body
@@ -110,11 +111,12 @@ Parsing rules:
 |---|---|---|
 | I1 | Content-Type is not consulted: the body is parsed as JSON whatever the header says or if it is absent. If JSON parsing fails and the body looks like a URL-encoded form (contains `=` and does not start with `{` or `[`), it is parsed by the form rules of 4.3. | LIB (clients send several Content-Type variants); Tomoshibi decision for the leniency |
 | I2 | Leading and trailing ASCII whitespace around the JSON (notably a trailing CRLF counted in Content-Length, as the official Arduino library sends) and a UTF-8 BOM are ignored. | LIB |
-| I3 | Maximum body: `ingest.max_body_bytes`, default 2 MiB (2,097,152). Larger gives 413, nothing stored. This byte limit is the only hard size limit on ingest; there is no element-count limit. | Tomoshibi decision (the original limit was about 100 KiB according to a published third-party client's test suite) |
+| I3 | Maximum body: `ingest.max_body_bytes`, default 2 MiB (2,097,152). Larger gives 413, nothing stored. The number of points is limited separately (I3a). | Tomoshibi decision (the original limit was about 100 KiB according to a published third-party client's test suite) |
+| I3a | Maximum points per request: `ingest.max_points_per_request`, default 10,000, at least 3000. A body that carries more points gives 413 `Payload Too Large`, nothing stored. Every point counts: a single-point body is one, each object element of a bulk `data` array is one (elements that are not objects are skipped and not counted, 4.2), each element of a form body is one (4.3). The count is taken from the body alone, after the JSON syntax check and before the channel is looked up, so a request with too many points costs no database access and gets 413 whether or not the channel exists. The minimum of 3000 keeps a bulk send of 3000 points (4.2) always accepted. | Tomoshibi decision |
 | I4 | A body that is not valid JSON (and not a form per I1), or valid JSON but not an object, gives 400. | Tomoshibi decision |
 | I5 | Unknown channel id gives 404. | ARCH for reads; Tomoshibi decision for ingest |
 | I6 | Missing, non-string or wrong `writeKey` gives 403. | ARCH for the read-key case; Tomoshibi decision for ingest |
-| I7 | Evaluation order: body size (413), JSON syntax (400), channel existence (404), write key (403), minimum interval if enabled (403), daily cap if enabled (429 or 413), store (200). | Tomoshibi decision |
+| I7 | Evaluation order: body size (413), JSON syntax (400), number of points (413, I3a), an exact repeat of a recently refused write key while the failed-key throttle holds (403 without a lookup, section 5), channel existence (404), write key (403), free disk space when the disk guard is on (507, I16), minimum interval if enabled (403), daily cap if enabled (429 or 413), store (200). | Tomoshibi decision |
 | I8 | `d1`..`d8`, `lat`, `lng`: a JSON number is taken as an IEEE-754 double. A JSON string is trimmed of ASCII whitespace and parsed as a decimal number (optional sign, fraction, exponent) and stored as a number. The official Arduino library sends every value as a JSON string. | LIB; DOC; Tomoshibi decision for trimming |
 | I9 | A value that is `null`, an empty or blank string, a non-numeric string, a boolean, an array or an object, or that parses to NaN or Infinity, makes that one field absent; the rest of the point is stored and the status stays 200. | Tomoshibi decision (a published sample sends `null`) |
 | I10 | Sparse fields: only the fields present are stored and later returned. Senders may post different field sets to one channel in separate requests; points are never merged. | DOC |
@@ -123,6 +125,7 @@ Parsing rules:
 | I13 | `cmnt`: a string (a number is converted to its ECMAScript text, as R3 prints numbers), truncated to 64 Unicode code points; an empty string means no comment. Stored verbatim. | DOC (limit 64); Tomoshibi decision for the unit |
 | I14 | A point with no usable field (only `writeKey`, or only `created`) is stored as a row with only `created`. A comment-only point is legitimate. | Tomoshibi decision |
 | I15 | Duplicate `created` values are allowed; points are never de-duplicated, merged or reordered. | Tomoshibi decision |
+| I16 | Disk guard: while the free space of the data volume is below `storage.min_free_bytes` (default 256 MiB, 268,435,456 bytes; 0 = off; a startup setting, given in `tomoshibi.toml`, the environment or with `--min-free-bytes`), a request on the three ingest endpoints that passes the channel and write-key checks gets 507 `Insufficient Storage` and nothing is stored; neither the minimum-interval timer nor the daily counter moves. The body follows T8: the bare reason phrase, `text/plain; charset=utf-8`, followed by one LF while `compat.trailing_newline` is on. An unknown channel or a wrong key still gets 404 or 403. Annotate, reads, the channel calls and delete keep working. The free space is measured at most once a second; a volume whose free space cannot be measured never triggers the guard. | Tomoshibi decision |
 
 Timestamp rules for `created` (they apply to this endpoint, to every bulk element, and to the annotate call). A
 `created` string is trimmed of surrounding white space before it is parsed (Tomoshibi decision):
@@ -159,8 +162,8 @@ decision for the body.)
   that is neither an array nor an object is ignored; a `/dataarray` body with neither `data` nor point members stores
   nothing and returns 200.
 - Points are stored in array order; each counts individually toward the daily cap when one is set. (DOC)
-- Size: no element-count limit; only the body limit I3. With the default, a request of 3000 maximal points (about
-  1.19 MB) passes. (Tomoshibi decision)
+- Size: at most `ingest.max_points_per_request` points (I3a; default 10,000, never below 3000) within the body limit
+  I3. With the defaults, a request of 3000 maximal points (about 1.19 MB) passes. (Tomoshibi decision)
 - Success: 200 `OK` as in 4.1.
 
 ### 4.3 Send many points, form-encoded: `POST /channels/<ch>/urldataarray`
@@ -172,7 +175,7 @@ decision for the body.)
 - The Content-Type header may be form-urlencoded, `text/plain` or absent depending on the client's HTTP library: the
   body is parsed as a form regardless. A body starting with `{` is parsed as JSON bulk (4.2). (LIB; Tomoshibi decision)
 - Indices (Tomoshibi decision): sorted numerically; gaps allowed; an empty index (`data[][d1]=`) appends; a form with
-  top-level `d1`.. members and no nesting is one point. No separate limit on the number of indices.
+  top-level `d1`.. members and no nesting is one point. Each element counts as one point toward I3a.
 - All values are strings and go through I8/I9 and C4-C9, so `created=1700000000000` is epoch milliseconds.
   (Tomoshibi decision)
 - Limits, counting and responses are identical to `/dataarray`. It is a CORS "simple" request, so no preflight occurs.
@@ -344,12 +347,14 @@ channel id and write key. (LIB; DOC)
 |---|---|---|---|
 | 200 | `OK` (text) or JSON | every successful call; annotate with no matching point | LIB (clients require exactly 200) |
 | 400 | `Invalid JSON format` | unparseable body on POST or PUT | Tomoshibi decision |
-| 403 | `Forbidden` | wrong or missing write, read or user key; a send inside the minimum interval when that limit is enabled | ARCH for the read-key and user-key cases; Tomoshibi decision for the rest |
+| 403 | `Forbidden` | wrong or missing write, read or user key; an exact repeat of a recently refused key while the failed-key throttle holds (section 5); a send inside the minimum interval when that limit is enabled | ARCH for the read-key and user-key cases; Tomoshibi decision for the rest |
 | 404 | `Not Found` | unknown channel; unregistered device key; unknown path | ARCH for unknown channel on reads; Tomoshibi decision for the rest |
-| 413 | `Payload Too Large` | body over the size limit; daily cap when the compatibility switch selects it | DOC (413 named for the daily cap); Tomoshibi decision |
+| 413 | `Payload Too Large` | body over the size limit; more points than `ingest.max_points_per_request` (I3a); daily cap when the compatibility switch selects it | DOC (413 named for the daily cap); Tomoshibi decision |
 | 429 | `Too Many Requests` | daily cap exceeded, when a cap is set | Tomoshibi decision |
+| 507 | `Insufficient Storage` | ingest with a valid write key while the data volume has less free space than `storage.min_free_bytes` (I16) | Tomoshibi decision |
 
-Error bodies end with one LF while `compat.trailing_newline` is on (T8); `OK` never does.
+Error bodies end with one LF while `compat.trailing_newline` is on (T8); `OK` never does. A request that finds the parse
+budget spent for the whole read timeout gets no status at all: the connection is closed (T19).
 
 What clients expect (LIB): the official Arduino read and device-key lookup calls and several third-party clients
 require exactly 200. The official Arduino send call reports success whatever the status and stores the code for the
@@ -364,6 +369,10 @@ caller. Both official libraries (Arduino and Python) return a locally generated 
 | Minimum send interval per channel | 5 s, joint for single and bulk sends; the libraries self-limit at 4999 ms | DOC (limits page); LIB | off: everything is accepted | `ingest.min_interval_ms` (0 = off; suggested 4000 when used); per-channel override |
 | Daily points per channel | 3000, bulk elements counted individually, delete does not reset; over the cap: 413 | DOC (limits page) | unlimited; when set: store up to the cap, then 429 | `ingest.daily_cap` (0 = unlimited); `compat.daily_cap_status` (429 or 413); per-channel override |
 | Request body size | about 100 KiB | LIB (third-party client's test suite; inferred) | 2 MiB, then 413 | `ingest.max_body_bytes` |
+| Points per request | not established (only the body size bounded it) | - | 10,000 (at least 3000), then 413 | `ingest.max_points_per_request` |
+| Request bodies parsed at a time, server-wide | not established | - | 32 MiB; further requests wait up to the read timeout, then are closed without an answer | `ingest.parse_budget_bytes` (0 = no budget) |
+| Free disk space for ingest | not established | - | 256 MiB; below it ingest gets 507 | `storage.min_free_bytes` (0 = off) |
+| Wrong-key requests per client address and channel | not established | - | 60 per minute; beyond it, exact repeats of a recently refused key get 403 without a lookup | `ingest.failed_key_throttle` (0 = off) |
 | Rows per `n` read | 3000 | LIB (third-party client's tests); ARCH (length of responses) | 3000 | `read.max_rows` |
 | Rows per day/range read | not established | - | 100,000 safety limit, newest rows kept | `read.max_rows_range` |
 | Comment length | 64 characters | DOC (limits page) | 64 Unicode code points | none (fixed) |
@@ -388,6 +397,29 @@ How the limits behave when enabled (Tomoshibi decision unless marked):
   is documented); the response is 429 (or 413 with the switch). A request arriving at the cap stores nothing and gets
   the same status. The counter is exposed as `dataperday`.
 - **Body size.** 413 `Payload Too Large`, nothing stored.
+- **Points per request.** A request with more points than `ingest.max_points_per_request` gets 413 `Payload Too Large`
+  and stores nothing; unlike the daily cap there is no partial storage. The points are counted before the channel is
+  looked up (I3a, I7).
+- **Parse budget.** `ingest.parse_budget_bytes` bounds the bytes of `/api/v2` bodies parsed and processed at one time
+  across the whole server, not per client (T19). With the defaults (2 MiB bodies, 32 MiB budget) at least 16 bodies of
+  the largest size are processed at a time. A request waits for room in arrival order, at most until the read timeout
+  has passed since its request head was read; then its connection is closed without an answer.
+- **Disk guard.** Checked after the channel and the write key (I7, I16): while the data volume has less free space
+  than `storage.min_free_bytes`, ingest gets 507 `Insufficient Storage` (T8 body, one LF by default), nothing is
+  stored, and the minimum-interval timer and the daily counter stay as they are. Reads, annotate, delete and the
+  channel calls keep working. While the space is low the server logs a warning at most once a minute.
+- **Failed-key throttle.** Requests rejected for a missing or wrong key are counted per client address and channel in
+  a token bucket that holds `ingest.failed_key_throttle` tokens and refills at that many per minute (default 60). The
+  write key counts on ingest and annotate, the read credentials (`readKey`, `userKey`) on reads and channel
+  properties, the user key on delete; the channel list and the device-key lookup name no channel and count per client
+  address alone. Once a bucket is empty, a request that repeats exactly one of the last four distinct wrong
+  credentials of that address and channel (remembered until a minute passes without a new failure there) is answered
+  the ordinary 403 `Forbidden` without a database lookup. Every other request is checked as usual: a valid key is
+  never refused, and neither other devices with their own keys behind the same address (a company NAT) nor other
+  channels are affected. The client address is the peer address, or the address from `X-Forwarded-For` when the peer
+  is a trusted proxy (`http.trusted_proxies`). 0 turns the throttle off. Either way, a client address whose wrong
+  keys for one channel (or for the channel list and lookup) reach the per-minute rate (the throttle's, or 60 while it
+  is off) is logged as a warning, at most once a minute.
 - **Rejection counters.** Rejected requests are counted per channel by reason (wrong key, too fast, daily cap, too
   large, invalid JSON) for diagnostics. The counts are kept in memory and written to the database periodically and at
   shutdown, never once per rejected request.
@@ -411,7 +443,7 @@ appears.
 | B-06 | Success body of POST, PUT and DELETE (open) | undocumented; every client ignores it | 200 with body `OK`, text/plain | none (fixed) |
 | B-07 | Sends inside the 5-second window (open) | DOC says such sends are not accepted but names no status; both official libraries generate a local 403; no client depends on receiving a rejection | accept everything by default; when enabled: 403, nothing stored, timer runs from the last accepted request | `ingest.min_interval_ms` |
 | B-08 | Daily-cap status and default | DOC names 413 and partial storage up to the cap; no client depends on being rejected | no cap by default; when set: partial store and 429 | `ingest.daily_cap`, `compat.daily_cap_status` |
-| B-09 | Body-size limit | a third-party test suite brackets about 100 KiB; published samples stay far below | 2 MiB, 413 beyond; the byte limit is the only hard limit | `ingest.max_body_bytes` |
+| B-09 | Body-size limit | a third-party test suite brackets about 100 KiB; published samples stay far below | 2 MiB, 413 beyond; in addition at most 10,000 points per request, 413 beyond | `ingest.max_body_bytes`, `ingest.max_points_per_request` |
 | B-10 | Key-less reads (open) | DOC: the read key may be omitted for public channels; the official Arduino library sends an empty `readKey=` when none is configured | key-less or empty-key reads succeed only when the channel's `public` flag is true; default false | channel `public` flag; `compat.public_board_implies_public_channel` |
 | B-11 | Read limits and edge cases (open) | a cap of 3000 on `n`; behaviour for no selector, `n<=0`, one-sided ranges and end inclusivity not established | cap `n` at 3000; no selector or `n<=0` = the cap; ranges inclusive at both ends; one-sided ranges completed with now / beginning; day and range modes bounded by a large safety limit | `read.max_rows`, `read.max_rows_range` |
 | B-12 | Unusual `created` values | third-party clients send culture-formatted dates and stringified zone-aware datetimes; form bodies carry numbers as strings | lenient parser (C4, C7, C8); if still unparseable, store with arrival time and count it | none (fixed) |
@@ -473,7 +505,9 @@ No published library pins a certificate or checks the server identity beyond the
   deployed firmware cannot change. Access logs redact key values in query strings.
 - `Access-Control-Allow-Origin: *` is safe here because device-facing authentication uses keys in the URL or body, not
   cookies; credentials are never allowed cross-origin.
-- Key comparison is constant-time; optional per-address throttling of failed-key requests is available.
+- Key comparison is constant-time. Failed-key requests are throttled per client address and channel by default
+  (`ingest.failed_key_throttle`, section 5): exact repeats of a recently refused key are answered 403 without a
+  lookup, and a valid key is never refused.
 
 ## 8. Conformance checklist (summary)
 
@@ -498,9 +532,9 @@ synthetic ids and keys.
    limit gives 413; the form endpoint with encoded and raw brackets and each Content-Type variant.
 8. Read modes and precedence; newest-first; `date` on instance-zone day boundaries; `skip`; row cap for `n=6000`; `[]`
    when empty; unpadded date; unknown parameters ignored; no selector and no key on a public channel gives 200 and an array.
-9. Errors: 400, 403, 404, 413, 429 bodies and Content-Types. Default configuration: two posts 100 ms apart are both
-   stored. With `ingest.min_interval_ms` set: the second gets 403 and does not restart the timer. Partial store at the
-   daily cap when a cap is set.
+9. Errors: 400, 403, 404, 413, 429 and 507 bodies and Content-Types. Default configuration: two posts 100 ms apart are
+   both stored. With `ingest.min_interval_ms` set: the second gets 403 and does not restart the timer. Partial store at
+   the daily cap when a cap is set.
 10. Annotate: match, no match (200), duplicate timestamps (one updated), empty comment removes.
 11. Delete by user key; daily counter not reset.
 12. CORS header on success and error; OPTIONS.
@@ -515,3 +549,9 @@ synthetic ids and keys.
 17. Id allocation: the first native channel id is at or above `ids.native_start`; importing a legacy id below it
     succeeds unchanged while native objects exist; importing an id in use is rejected and nothing is renumbered.
 18. Optional, direct listener only: a request target with a raw space in `start=` is parsed per T12a.
+19. Hardening limits: a bulk body with more points than `ingest.max_points_per_request` gets 413 also for an unknown
+    channel; with less free space than `storage.min_free_bytes`, a valid ingest gets 507 `Insufficient Storage` with
+    the T8 LF and stores nothing, while an unknown channel, a wrong key and a read still get 404, 403 and 200; once a
+    client has used up `ingest.failed_key_throttle`, a repeated wrong key gets 403 without a lookup and its valid key
+    200; a body beyond `ingest.parse_budget_bytes` waits and is closed without an answer after the read timeout, and
+    bodies still arriving hold no part of the budget.
