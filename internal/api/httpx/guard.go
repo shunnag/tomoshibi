@@ -32,6 +32,10 @@ const RequestHeader = "X-Tomoshibi-Request"
 type Guard struct {
 	// PublicURL is server.public_url; nil while unset.
 	PublicURL *url.URL
+	// Multipart reports the requests that may carry a multipart/form-data
+	// body instead of JSON (file uploads of the data import); the header
+	// and origin rules apply to them unchanged. nil = none.
+	Multipart func(*http.Request) bool
 }
 
 // Wrap returns next behind the guard.
@@ -50,12 +54,18 @@ func (g Guard) Wrap(next http.Handler) http.Handler {
 			WriteProblem(w, NewProblem(http.StatusForbidden, CodeForbidden, detail))
 			return
 		}
-		if hasBody(r) && !isJSON(r) {
+		if hasBody(r) && !isJSON(r) && !g.multipartAllowed(r) {
 			Error(w, r, errUnsupportedMediaType)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// multipartAllowed reports whether r is a multipart upload on a route
+// that accepts one.
+func (g Guard) multipartAllowed(r *http.Request) bool {
+	return g.Multipart != nil && isMultipart(r) && g.Multipart(r)
 }
 
 // check returns why a state-changing request is refused, or "".

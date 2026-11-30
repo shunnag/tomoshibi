@@ -212,7 +212,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change my password */
+        /**
+         * Change my password
+         * @description The current password confirms the change (403 when wrong; repeated failures are throttled). The user's other sessions end.
+         */
         post: operations["changePassword"];
         delete?: never;
         options?: never;
@@ -485,7 +488,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Commit an import batch */
+        /**
+         * Commit an import batch
+         * @description Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped.
+         */
         post: operations["commitImport"];
         delete?: never;
         options?: never;
@@ -835,7 +841,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a user and everything the user owns */
+        /**
+         * Delete a user and everything the user owns
+         * @description Refused (409) for the caller's own account and for the last active administrator.
+         */
         delete: operations["adminDeleteUser"];
         options?: never;
         head?: never;
@@ -995,7 +1004,8 @@ export interface paths {
         get: operations["adminGetBackup"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a backup */
+        delete: operations["adminDeleteBackup"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1054,7 +1064,7 @@ export interface components {
         Accepted: {
             /** @enum {string} */
             status: "accepted";
-            /** @description Shown instead of mailing when SMTP is not configured */
+            /** @description Reserved; never sent: links are mailed, never shown to the caller (SPEC S-05) */
             link?: string;
         };
         Meta: {
@@ -1068,6 +1078,7 @@ export interface components {
             /** @enum {string} */
             signup?: "closed" | "invite" | "open";
             setupNeeded: boolean;
+            /** @description E-mail with links can be sent: SMTP is configured and server.public_url is set (open sign-up and password-reset e-mail need it) */
             smtp?: boolean;
             map?: {
                 /** @enum {string} */
@@ -1330,10 +1341,30 @@ export interface components {
             filename: string;
             /** @enum {string} */
             state: "preview" | "committed" | "rolled_back";
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Data rows in the file while a preview; rows stored once committed
+             */
             rows: number;
+            /** @description ambient-2016, ambient-2017, ambient-2024 or tomoshibi */
             dialect?: string;
+            /** @description IANA zone used for zone-less timestamps */
+            zone?: string;
+            /** @description Header names of d1..d8 (offered as field names) */
+            fields?: string[];
+            /** @description First rows of the file (seq 0) while a preview */
             preview?: components["schemas"]["Point"][];
+            /** @description Rows that cannot be read (at most 20 listed) */
+            errors?: {
+                line?: number;
+                message: string;
+            }[];
+            errorCount?: number;
+            /**
+             * Format: int64
+             * @description Rows not stored at commit because an identical row exists
+             */
+            skipped?: number;
             warnings?: string[];
             /** Format: date-time */
             created: string;
@@ -1566,6 +1597,8 @@ export interface components {
             state: "pending" | "active" | "disabled";
             channels: number;
             hasUserKey: boolean;
+            /** @description false: the account cannot log in until a reset link is used */
+            hasPassword?: boolean;
             paid?: boolean;
             quotas?: {
                 maxCh?: number | null;
@@ -1623,14 +1656,32 @@ export interface components {
         };
         SettingView: {
             key: string;
+            /**
+             * @description runtime: editable here; bootstrap: set at start-up (flags, environment, tomoshibi.toml), read-only
+             * @enum {string}
+             */
+            tier: "runtime" | "bootstrap";
+            /** @description Current value; "" for a secret setting */
             value: boolean | number | string;
             default: boolean | number | string;
             /** @enum {string} */
             kind: "bool" | "int" | "string" | "enum";
             enum?: string[];
+            /** Format: int64 */
+            min?: number;
+            /** Format: int64 */
+            max?: number;
+            /**
+             * @description A per-channel or per-user override exists
+             * @enum {string}
+             */
+            scope?: "channel" | "user";
             /** @description Set in tomoshibi.toml or the environment; read-only */
             pinned: boolean;
+            /** @description Never shown after being set; stored encrypted */
             secret?: boolean;
+            /** @description A value is stored (otherwise the default applies) */
+            stored: boolean;
             strict?: boolean | number | string | null;
             doc?: string;
             spec?: string;
@@ -1654,8 +1705,11 @@ export interface components {
                 points?: number;
             }[];
         };
+        /** @description Either channels or manifest. Each channel is imported on its own; an owner that does not exist is created as an active account without a password. */
         ChannelManifest: {
-            channels: {
+            /** @description Text of a manifest file in the command line's format: CSV with a header row (ch, owner, writeKey, readKey, name, d1..d8, devkeys) or a JSON array */
+            manifest?: string;
+            channels?: {
                 id: number;
                 /** @description Owner e-mail (created when missing) */
                 owner: string;
@@ -1664,6 +1718,7 @@ export interface components {
                 name?: string;
                 fields?: string[];
                 deviceKeys?: string[];
+                /** @description The owner's user key; set only when the owner has none */
                 userKey?: string;
             }[];
         };
@@ -1718,7 +1773,19 @@ export interface components {
             channels?: number;
             /** Format: int64 */
             users?: number;
+            /** Format: int64 */
+            boards?: number;
             dataDir?: string;
+            /**
+             * Format: int64
+             * @description Bytes of all files in the data directory (database, backups, uploads)
+             */
+            dataDirBytes?: number;
+            backupDir?: string;
+            /** Format: date-time */
+            started?: string;
+            /** Format: int64 */
+            uptimeSeconds?: number;
             /** Format: int64 */
             freeBytes?: number;
             listeners?: string[];
@@ -2208,6 +2275,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     changeEmail: {
@@ -2747,6 +2815,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     getImport: {
@@ -2809,7 +2878,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Name the channel's fields d1..d8 after the file's header */
+                    fieldNames?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -3749,6 +3825,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     adminPatchUser: {
@@ -4041,14 +4118,14 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Backup file name */
+                /** @description Backup file name as listed; other names are 404 */
                 name: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Backup archive */
+            /** @description Backup archive (.tar.gz: tomoshibi.db snapshot, tomoshibi.toml and secrets.key when present) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4056,6 +4133,30 @@ export interface operations {
                 content: {
                     "application/gzip": string;
                 };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminDeleteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Backup file name as listed; other names are 404 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

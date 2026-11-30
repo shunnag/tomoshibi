@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -48,6 +49,25 @@ func (h *Handlers) send(ctx context.Context, to, subject, text string) {
 	}
 }
 
+// requireAll reports every member that is missing (sorted by name).
+func requireAll(members map[string]*string) error {
+	names := make([]string, 0, len(members))
+	for name, v := range members {
+		if v == nil {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	var bad []domain.FieldError
+	for _, name := range names {
+		bad = append(bad, domain.FieldError{Field: name, Code: "required", Message: "required"})
+	}
+	if len(bad) > 0 {
+		return &domain.InvalidError{Fields: bad}
+	}
+	return nil
+}
+
 type acceptedJSON struct {
 	Status string `json:"status"`
 }
@@ -76,7 +96,7 @@ func (h *Handlers) signup(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if err := required(map[string]*string{"email": in.Email, "password": in.Password}); err != nil {
+	if err := requireAll(map[string]*string{"email": in.Email, "password": in.Password}); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -118,7 +138,7 @@ func (h *Handlers) activate(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if err := required(map[string]*string{"token": in.Token}); err != nil {
+	if err := requireAll(map[string]*string{"token": in.Token}); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -150,7 +170,7 @@ func (h *Handlers) forgot(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if err := required(map[string]*string{"email": in.Email}); err != nil {
+	if err := requireAll(map[string]*string{"email": in.Email}); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -193,7 +213,7 @@ func (h *Handlers) reset(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if err := required(map[string]*string{"token": in.Token, "password": in.Password}); err != nil {
+	if err := requireAll(map[string]*string{"token": in.Token, "password": in.Password}); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -223,7 +243,7 @@ func (h *Handlers) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if err := required(map[string]*string{"token": in.Token, "password": in.Password}); err != nil {
+	if err := requireAll(map[string]*string{"token": in.Token, "password": in.Password}); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -288,7 +308,7 @@ func (h *Handlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if err := required(map[string]*string{"current": in.Current, "password": in.Password}); err != nil {
+	if err := requireAll(map[string]*string{"current": in.Current, "password": in.Password}); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
