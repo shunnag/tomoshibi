@@ -205,7 +205,7 @@ func TestChannelCreateAndList(t *testing.T) {
 	failCLI(t, 1, "", []string{"channel", "create", "--data", dir, "--owner", taro, "--id", "70001", "--write-key", writeKey2}, "channel id 70001 is already in use")
 	failCLI(t, 1, "", []string{"channel", "create", "--data", dir, "--owner", "nobody@example.invalid"}, "there is no user nobody@example.invalid")
 	failCLI(t, 1, "", []string{"channel", "create", "--data", dir, "--owner", taro, "--id", "70004", "--write-key", "a b"}, "not allowed")
-	failCLI(t, 1, "", []string{"channel", "create", "--data", dir, "--owner", taro, "--id", "70004", "--write-key", "0123456789abcdef01"}, "1 to 17 characters")
+	failCLI(t, 1, "", []string{"channel", "create", "--data", dir, "--owner", taro, "--id", "70004", "--write-key", "a1b2c3d4e5f60718zz"}, "1 to 17 characters")
 	failCLI(t, 1, "", []string{"channel", "create", "--data", dir, "--owner", taro, "--id", "2147483648", "--write-key", writeKey2}, "out of range")
 	failCLI(t, 2, "", []string{"channel", "create", "--data", dir, "--owner", taro, "--id", "70004"}, "needs its write key")
 	failCLI(t, 2, "", []string{"channel", "create", "--data", dir, "--owner", taro, "--field", "d9=x"})

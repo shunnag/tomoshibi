@@ -405,7 +405,7 @@ func cmdChannelImport(ctx context.Context, args []string, stdin io.Reader, stdou
 	if *file == "" {
 		return usageProblem(stderr, newProblem("--file で取り込むファイルを指定してください。", "--file is required"))
 	}
-	var in io.Reader = stdin
+	in := stdin
 	if *file != "-" {
 		f, err := os.Open(*file)
 		if err != nil {
