@@ -7,6 +7,7 @@
 ## 手引き
 
 - [Docker で Tomoshibi を始める](quickstart-docker.md)
+- [VPS/クラウドで動かす（独自ドメイン＋HTTPS）](quickstart-vps.md): 小さなサーバーの借り方、DNS、ファイアウォール、Let's Encrypt による HTTPS、バックアップ
 - [Raspberry Pi で Tomoshibi を動かす](quickstart-raspberrypi.md)
 - [Ambient からの移行](migration.md): ユーザーの作成、チャネル番号とキーの取り込み、デバイスの送信先の切りかえ、CSV への書き出し
 

@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # Running Tomoshibi behind a reverse proxy
 
-Tomoshibi serves the device API (`/api/v2`) and the web UI itself; a reverse proxy is optional. Use one
-when the instance must answer HTTPS for clients that cannot be redirected any other way (group C and D
-senders of [the protocol description](../spec/wire-protocol.md), section 7.2), or when several sites share
-one host. This page lists what the proxy must do, how Tomoshibi treats proxied connections, and the
+Tomoshibi serves the device API (`/api/v2`) and the web UI itself; a reverse proxy is optional. Tomoshibi
+can also serve HTTPS itself (`--tls-mode`, [settings.md](settings.md#https-tls)). Use a proxy when the
+instance must answer HTTPS for clients that cannot be redirected any other way (group C and D senders of
+[the protocol description](../spec/wire-protocol.md), section 7.2) and the built-in TLS listener does not
+fit, or when several sites share one host. This page lists what the proxy must do, how Tomoshibi treats proxied connections, and the
 settings involved.
 
 ## Recommended topology

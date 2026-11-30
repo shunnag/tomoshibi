@@ -21,6 +21,7 @@ make vectors   # 互換性テストベクタの実行結果を表示 / run the c
 
 - 利用者向けの手引き（日本語） / user guides (Japanese): [docs/ja/README.md](docs/ja/README.md)
   - Docker で始める / Docker quick start: [docs/ja/quickstart-docker.md](docs/ja/quickstart-docker.md)
+  - VPS/クラウドで動かす（独自ドメイン＋HTTPS） / VPS or cloud with your own domain and HTTPS: [docs/ja/quickstart-vps.md](docs/ja/quickstart-vps.md)
   - Raspberry Pi で動かす / Raspberry Pi: [docs/ja/quickstart-raspberrypi.md](docs/ja/quickstart-raspberrypi.md)
   - Ambient からの移行 / migrating from Ambient: [docs/ja/migration.md](docs/ja/migration.md)
 - デバイス向け API の説明 / device protocol: [docs/spec/wire-protocol.md](docs/spec/wire-protocol.md)

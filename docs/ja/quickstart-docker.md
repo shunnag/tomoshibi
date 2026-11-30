@@ -81,6 +81,79 @@ IP アドレスは次のように調べます。
 
 デバイスがデータを送ってくるのは 80 番ポートです。パソコンのファイアウォールで、80 番ポートへの接続を許可しておいてください。
 
+## LAN の中で HTTPS を使う（自己署名証明書）
+
+家や会社の LAN の中だけで使う場合も、画面を HTTPS（`https://`）で開けるようにできます。
+インターネットに公開するサーバーで、自分のドメインと正式な証明書を使う方法は [VPS/クラウドで動かす（独自ドメイン＋HTTPS）](quickstart-vps.md) を見てください。
+
+ここでは、Tomoshibi が自分で証明書を作ります（自己署名証明書）。誰も保証していない証明書なので、ブラウザーは警告を表示します（あとで説明します）。
+デバイスからの送信は、今までどおり 80 番ポートの HTTP のままで変わりません。
+
+1. 4 節の方法で、このパソコンの IP アドレスを調べます。ここでは `192.168.1.10` とします。
+2. `compose.yaml` と同じフォルダー（`deploy/compose`）に、`compose.override.yaml` という名前で、次の内容のファイルを作ります。`192.168.1.10` は自分の IP アドレスに変えてください。
+
+   ```yaml
+   services:
+     tomoshibi:
+       ports:
+         - "443:8443"
+       command: ["serve", "--listen", ":8080", "--data", "/data",
+                 "--tls-listen", ":8443", "--tls-mode", "selfsigned",
+                 "--tls-domain", "192.168.1.10", "--tls-domain", "localhost"]
+   ```
+
+   Windows ではメモ帳に貼り付けて、「ファイルの種類」を「すべてのファイル」にしてから `compose.override.yaml` という名前で保存します。
+   Mac と Linux では、次のコマンドでも作れます（2 か所の `192.168.1.10` を先に書きかえてから貼り付けます）。
+
+   ```sh
+   cat > compose.override.yaml <<'EOF'
+   services:
+     tomoshibi:
+       ports:
+         - "443:8443"
+       command: ["serve", "--listen", ":8080", "--data", "/data",
+                 "--tls-listen", ":8443", "--tls-mode", "selfsigned",
+                 "--tls-domain", "192.168.1.10", "--tls-domain", "localhost"]
+   EOF
+   ```
+
+3. 起動し直します。`docker compose` は `compose.override.yaml` を自動で読み込みます。
+
+   ```sh
+   docker compose up -d
+   ```
+
+4. ブラウザーで `https://192.168.1.10/` を開きます。`http://192.168.1.10/` で開いた場合も、自動で `https://` に切りかわります。
+
+### ブラウザーの警告について
+
+初めて開くと、次のような警告が表示されます。
+
+| ブラウザー | 表示 | 進み方 |
+|---|---|---|
+| Chrome・Edge | 「この接続ではプライバシーが保護されません」 | 「詳細設定」→「192.168.1.10 にアクセスする（安全ではありません）」 |
+| Firefox | 「警告: 潜在的なセキュリティリスクあり」 | 「詳細情報」→「危険性を承知で続行」 |
+| Safari | 「この接続はプライベートではありません」 | 「詳細を表示」→「このWebサイトを閲覧」 |
+
+Tomoshibi が自分で作った証明書を、ブラウザーが知らないために出る警告です。
+アドレス欄が自分の LAN の中の Tomoshibi（`https://192.168.1.10/` など）になっていることを確かめてから進んでください。
+ほかのサイトでこの警告が出たときは、進まないでください。
+
+警告を出さないようにしたいときは、証明書のファイルを取り出して、パソコンやスマートフォンに「信頼する証明書」として登録します（やり方は OS ごとに違います）。
+
+```sh
+docker run --rm -v tomoshibi-data:/data:ro alpine:3 cat /data/tls/selfsigned-cert.pem > tomoshibi-cert.pem
+```
+
+### 知っておくこと
+
+- 証明書はデータのボリュームに保存され、約 2 年 3 か月（825 日）使えます。期限の 30 日前になると、Tomoshibi が自動で作り直します（作り直すと、ブラウザーでもう一度警告が出ます）。
+- IP アドレスが変わったときは、`compose.override.yaml` の `--tls-domain` を新しいアドレスに変えて `docker compose up -d` を実行します。証明書が作り直されます。
+- `http://` のまま画面を使いたいときは、`command` の最後に `"--tls-redirect-ui=false"` を足します。
+- HSTS（`--tls-hsts`）は、自己署名証明書ではオンにしないでください。オンにすると、ブラウザーが警告の画面から先に進めなくなります。
+- 443 番ポートをほかのソフトが使っていると起動できません。その場合は `"443:8443"` を `"8443:8443"` に変え、`command` の最後に `"--public-url", "https://192.168.1.10:8443"` を足して、`https://192.168.1.10:8443/` で開きます。
+- やめるときは、`compose.override.yaml` を消してから `docker compose up -d` を実行します。
+
 ## 止める・もう一度動かす
 
 止めます（データは残ります）。
@@ -178,5 +251,6 @@ docker compose down -v --rmi all
 
 ## 関連する手引き
 
+- [VPS/クラウドで動かす（独自ドメイン＋HTTPS）](quickstart-vps.md)
 - [Raspberry Pi で Tomoshibi を動かす](quickstart-raspberrypi.md)
 - [Ambient からの移行](migration.md)

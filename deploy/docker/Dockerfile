@@ -63,7 +63,8 @@ COPY --from=build --chown=65532:65532 /out/rootfs/ /
 COPY LICENSE-MIT LICENSE-APACHE NOTICE THIRD_PARTY_NOTICES /usr/share/doc/tomoshibi/
 USER 65532:65532
 VOLUME ["/data"]
-# 8080: plain HTTP (published as host port 80); 8443: HTTPS once TLS lands (M5).
+# 8080: plain HTTP (published as host port 80); 8443: HTTPS with --tls-listen :8443
+# (published as host port 443; deploy/compose/compose.https.yaml).
 EXPOSE 8080 8443
 # The probe stands in for "tomoshibi healthcheck" (DESIGN 4.3) until the
 # server has that subcommand; see deploy/docker/healthcheck.

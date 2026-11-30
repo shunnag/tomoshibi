@@ -3,8 +3,8 @@
 
 Tomoshibi has two tiers of settings (DESIGN 15, `internal/config`):
 
-- **Bootstrap settings** are needed before the database opens: listeners, timeouts, connection limits,
-  the data directory. Precedence: flag > environment `TOMOSHIBI_<SECTION>_<KEY>` > `<data>/tomoshibi.toml` >
+- **Bootstrap settings** are needed before the database opens: listeners, TLS, timeouts, connection
+  limits, the data directory. Precedence: flag > environment `TOMOSHIBI_<SECTION>_<KEY>` > `<data>/tomoshibi.toml` >
   default. Today only the flags are read; the file and the environment follow (docs/ROADMAP.md). They are
   defined in `internal/config/bootstrap.go` (`DefaultBootstrap`).
 - **Runtime settings** are stored in the database (table `settings`) and take effect on the next request
@@ -26,6 +26,58 @@ source of truth for runtime keys. This page explains the settings that protect t
 | `http.idle_timeout_s` | `--idle-timeout-s` | 30 | Keep-alive idle timeout. Only web UI connections stay open between requests; `/api/v2` replies always close. |
 | `http.trusted_proxies` | `--trusted-proxy` (repeatable) | none | Reverse proxies (addresses or CIDR prefixes) whose connections carry forwarded traffic: no raw-space repair, no per-source connection limit, and the client address of their requests is the right-most untrusted `X-Forwarded-For` hop. See [reverse-proxy.md](reverse-proxy.md). |
 | `storage.min_free_bytes` | `--min-free-bytes` | 268435456 (256 MiB) | Disk guard: while the data volume has less free space, an ingest request with a valid write key is answered `507 Insufficient Storage` (reason phrase and LF, as every error body) and stores nothing; reads, annotations and deletes keep working. A Warn line is logged at most once a minute. 0 = off. Measured on Linux, macOS and Windows; other systems have no guard. Replaces the unused `storage.min_free_mb`. |
+
+## HTTPS (TLS)
+
+The plain-HTTP listeners (`http.listen`) always serve everything, `/api/v2` included and never
+redirected (SPEC T1). With `tls.mode` other than `off`, one more listener (`http.tls_listen`) serves the
+same handlers over TLS (`internal/tlsx`). `/api/v2` over TLS behaves byte for byte as over plain HTTP:
+the TLS connection sits under the wire layer, so the head repair, the framing and the lingering close
+are the same (`make vectors-tls` replays every vector over TLS).
+
+| Key | Flag | Default | Meaning |
+|---|---|---|---|
+| `tls.mode` | `--tls-mode` | `off` | `off`, `acme` (Let's Encrypt or another ACME CA), `files` (certificate and key files) or `selfsigned` (LAN). |
+| `http.tls_listen` | `--tls-listen` | `:443` (container: `:8443`, published as 443) | HTTPS listen address while `tls.mode` is not `off`. When the default cannot be bound (port 443 needs privileges on many systems), `:8443` is used with a warning; an explicit address that cannot be bound is an error. |
+| `tls.domains` | `--tls-domain` (repeatable) | none | acme: the DNS names of the certificate (at least one; no IP addresses or wildcards); the first is served to clients that send no SNI and is the default public URL. selfsigned: names and IP addresses of the certificate (default: `localhost`, the host name, `127.0.0.1`, `::1`). Empty values are ignored. |
+| `tls.email` | `--tls-email` | none | Contact address of the ACME account (optional). |
+| `tls.cert`, `tls.key` | `--tls-cert`, `--tls-key` | none | files: PEM certificate chain and private key. Read at start-up and again on `SIGHUP` (`kill -HUP`, `systemctl reload`); a pair that does not load is logged and the previous one stays in use. |
+| `tls.acme_directory` | `--acme-directory` | Let's Encrypt production | ACME directory URL, e.g. `https://acme-staging-v02.api.letsencrypt.org/directory` for trials. |
+| `tls.redirect_ui` | `--tls-redirect-ui` | `true` | Plain-HTTP requests for the web UI are answered `308 Permanent Redirect` (method and body kept) to https. Never redirected: `/api` and below (also behind extra leading slashes), `/.well-known/acme-challenge/`, `/healthz`. The target host is the host of `server.public_url` when that is an https URL, otherwise the host the request named, without its port. |
+| `tls.hsts` | `--tls-hsts` | `false` | Send `Strict-Transport-Security: max-age=31536000` on HTTPS web UI responses (never on `/api`, `/healthz` or plain HTTP). Browsers then refuse plain HTTP to the host for a year, also for browser-based senders that post to `http://.../api/v2`; enable it only when no such sender exists (SPEC S-08). |
+| `server.public_url` | `--public-url` | acme: `https://<first domain>`; otherwise none | Canonical origin of the web UI (Origin check, redirect target). |
+
+Behaviour common to all modes:
+
+- TLS 1.2 and 1.3. TLS 1.2 offers ECDHE key exchange with AES-GCM or ChaCha20-Poly1305 only; TLS 1.3
+  suites are Go's. Devices whose TLS stack lacks these (old RSA-only or CBC-only stacks) keep using plain
+  HTTP, which always works.
+- ALPN offers `http/1.1` only (plus `acme-tls/1` in acme mode): the server speaks HTTP/1.1 on both
+  listeners (DESIGN 4).
+- Session cookies are `Secure` (with the `__Host-` name) on HTTPS requests; on plain HTTP they are not,
+  unless `server.public_url` is an https URL.
+- Connections on the TLS listener count against `http.max_connections` and the per-source limit like
+  plain ones; the TLS handshake runs within `http.read_timeout_s`.
+
+Modes:
+
+- **acme**: certificates are obtained and renewed by `golang.org/x/crypto/acme/autocert` (renewal 30
+  days before expiry). The CA validates through HTTP-01 on the plain listener (port 80 must be reachable
+  from the internet) or TLS-ALPN-01 on the TLS listener (port 443). At start-up the certificates are
+  requested in the background; "ACME certificate ready" or a warning with the reason is logged. The
+  account key and certificates are cached in `<data>/acme` (mode 0700); a directory other than Let's
+  Encrypt production gets its own sub-directory, so that staging certificates are never served in
+  production. Only the configured domains are ever requested (host policy).
+- **files**: the server never writes the files; renew them with your own tool and send `SIGHUP`.
+- **selfsigned**: an ECDSA P-256 certificate, valid 825 days, is generated into
+  `<data>/tls/selfsigned-cert.pem` and `selfsigned-key.pem` (directory 0700, key 0600) and reused at
+  every start. It is replaced when the configured names are no longer all covered or when it expires
+  within 30 days. Browsers show a warning for it (no CA vouches for it); import
+  `selfsigned-cert.pem` on a device to trust it there.
+
+Development: `make vectors-tls` runs the vectors over TLS in-process (the runner does not verify the
+certificate); `make test-acme` runs the ACME integration test against Pebble in Docker (both challenge
+types, then HTTPS).
 
 ## Runtime settings of the device path
 
