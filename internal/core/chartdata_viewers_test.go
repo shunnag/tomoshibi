@@ -141,6 +141,17 @@ func TestChartDataForViewers(t *testing.T) {
 				t.Errorf("%s: chart %d (%s) names %q %q", name, v.Chart.ID, v.Chart.Type, v.Fields[0].Name, v.Fields[1].Name)
 			}
 		}
+		// --- last-data: the single chart object (GET /charts/{id}) follows the list ---
+		for id, want := range mine {
+			v, err := n.bd.ChartView(ctx, a, id)
+			if err != nil {
+				t.Fatalf("%s: chart view %d: %v", name, id, err)
+			}
+			if v.Fields[0].Name != "temperature" || v.Fields[1].Name != want {
+				t.Errorf("%s: chart view %d (%s) names %q %q", name, id, v.Chart.Type, v.Fields[0].Name, v.Fields[1].Name)
+			}
+		}
+		// --- end last-data ---
 	}
 
 	// The owner and administrators read everything they ask for.
@@ -159,5 +170,10 @@ func TestChartDataForViewers(t *testing.T) {
 		if err != nil || len(views) == 0 || views[0].Fields[1].Name != "secret-occupancy" {
 			t.Errorf("%s: chart views %+v %v", name, views, err)
 		}
+		// --- last-data ---
+		if v, err := n.bd.ChartView(ctx, a, line); err != nil || v.Fields[1].Name != "secret-occupancy" {
+			t.Errorf("%s: chart view %+v %v", name, v, err)
+		}
+		// --- end last-data ---
 	}
 }

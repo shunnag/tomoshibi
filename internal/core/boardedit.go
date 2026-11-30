@@ -547,7 +547,8 @@ func (s *BoardService) Chart(ctx context.Context, a domain.Actor, id int64) (dom
 }
 
 // ChartView returns a chart of a board the actor may read with its
-// channel's name and field labels.
+// channel's name and field labels (for others than the board's owner and
+// administrators only the labels of the charted fields).
 func (s *BoardService) ChartView(ctx context.Context, a domain.Actor, id int64) (ChartView, error) {
 	c, err := s.store.Boards().Chart(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -556,7 +557,8 @@ func (s *BoardService) ChartView(ctx context.Context, a domain.Actor, id int64) 
 	if err != nil {
 		return ChartView{}, err
 	}
-	if _, err := s.board(ctx, a, c.BoardID); err != nil {
+	b, err := s.board(ctx, a, c.BoardID)
+	if err != nil {
 		return ChartView{}, err
 	}
 	v := ChartView{Chart: c}
@@ -568,6 +570,11 @@ func (s *BoardService) ChartView(ctx context.Context, a domain.Actor, id int64) 
 		return ChartView{}, err
 	default:
 		v.ChannelName, v.Fields = ch.Name, ch.Fields
+		// Others than the owner and administrators see only the charted
+		// field names, as in ChartViews.
+		if !ownsOrAdmin(a, b) {
+			v.Fields = viewerFieldNames(c, ch.Fields)
+		}
 	}
 	return v, nil
 }
