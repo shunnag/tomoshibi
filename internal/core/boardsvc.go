@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -142,10 +143,15 @@ func (s *BoardService) Charts(ctx context.Context, a domain.Actor, board int64) 
 // ChartViews returns the charts of a board with their channels' names and
 // field labels.
 func (s *BoardService) ChartViews(ctx context.Context, a domain.Actor, board int64) ([]ChartView, error) {
-	charts, err := s.Charts(ctx, a, board)
+	b, err := s.board(ctx, a, board)
 	if err != nil {
 		return nil, err
 	}
+	charts, err := s.store.Boards().Charts(ctx, b.ID)
+	if err != nil {
+		return nil, err
+	}
+	viewer := !ownsOrAdmin(a, b)
 	channels := map[int64]*domain.Channel{}
 	out := make([]ChartView, 0, len(charts))
 	for _, c := range charts {
@@ -163,6 +169,9 @@ func (s *BoardService) ChartViews(ctx context.Context, a domain.Actor, board int
 		v := ChartView{Chart: c, ChannelMissing: ch == nil}
 		if ch != nil {
 			v.ChannelName, v.Fields = ch.Name, ch.Fields
+			if viewer {
+				v.Fields = viewerFieldNames(c, ch.Fields)
+			}
 		}
 		out = append(out, v)
 	}
@@ -171,8 +180,9 @@ func (s *BoardService) ChartViews(ctx context.Context, a domain.Actor, board int
 
 // chartOptions are the members of a chart's option object that reads need.
 type chartOptions struct {
-	N      int
-	Fields []int // fields shown ("0" or "1"), ascending
+	N        int
+	Fields   []int // fields shown ("0" or "1"), ascending
+	Datepick bool  // the tile reads one day at a time (SPEC 4.5)
 }
 
 // parseChartOptions reads n and d1..d8 from a stored option object, which
@@ -196,6 +206,10 @@ func parseChartOptions(raw json.RawMessage) chartOptions {
 			o.Fields = append(o.Fields, i)
 		}
 	}
+	switch m["datepick"] {
+	case true, "true":
+		o.Datepick = true
+	}
 	return o
 }
 
@@ -204,6 +218,13 @@ func parseChartOptions(raw json.RawMessage) chartOptions {
 // chart's n applies, without fields the chart's fields; hidden rows are
 // left out except for list charts (SPEC 2.5). A chart whose channel was
 // deleted has no rows.
+//
+// The board's owner and administrators read what they ask for. Everyone
+// else (members and anonymous visitors of a shared board, kiosk links)
+// gets only what the chart shows (viewerQuery, viewerRows): its own
+// fields, at most its n rows, no hidden rows, no range reads, a date only
+// on a date-picker chart, locations only on a map and comments only on the
+// types that draw them.
 func (s *BoardService) ChartData(ctx context.Context, a domain.Actor, id int64, q SeriesQuery) (Series, error) {
 	c, err := s.store.Boards().Chart(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -212,9 +233,11 @@ func (s *BoardService) ChartData(ctx context.Context, a domain.Actor, id int64, 
 	if err != nil {
 		return Series{}, err
 	}
-	if _, err := s.board(ctx, a, c.BoardID); err != nil {
+	b, err := s.board(ctx, a, c.BoardID)
+	if err != nil {
 		return Series{}, err
 	}
+	viewer := !ownsOrAdmin(a, b)
 	ch, err := s.store.Channels().Get(ctx, c.Channel)
 	if errors.Is(err, store.ErrNotFound) {
 		return Series{Rows: []domain.Point{}, LastSeq: max(q.AfterSeq, 0)}, nil
@@ -227,18 +250,145 @@ func (s *BoardService) ChartData(ctx context.Context, a domain.Actor, id int64, 
 		return tileExtras(c, ch, q), nil
 	}
 	o := parseChartOptions(c.Opts)
-	if q.N <= 0 {
-		q.N = o.N
-	}
-	if len(q.Fields) == 0 {
-		q.Fields = o.Fields
+	if viewer {
+		var shows bool
+		if q, shows, err = viewerQuery(c.Type, o, q); err != nil {
+			return Series{}, err
+		}
+		if !shows {
+			return Series{Rows: []domain.Point{}, LastSeq: max(q.AfterSeq, 0)}, nil
+		}
+	} else {
+		if q.N <= 0 {
+			q.N = o.N
+		}
+		if len(q.Fields) == 0 {
+			q.Fields = o.Fields
+		}
 	}
 	q.Channel = ch.ID
-	out, err := readSeries(ctx, s.store, s.settings.Settings(), s.log, ch, q, c.Type != "list")
-	if err == nil && c.Type == "timeline" {
+	out, err := readSeries(ctx, s.store, s.settings.Settings(), s.log, ch, q, viewer || c.Type != "list")
+	if err != nil {
+		return Series{}, err
+	}
+	if viewer {
+		viewerRows(c.Type, out.Rows)
+	}
+	if c.Type == "timeline" {
 		out.Thresholds = thresholds(ch, o.Fields)
 	}
-	return out, err
+	return out, nil
+}
+
+// Chart types by what their tiles draw (web/src/features/charts): pagedTypes
+// page through older rows (n and skip, or a date with datepick);
+// commentTypes mark comments; only the map draws the location of rows.
+var (
+	pagedTypes = map[string]bool{"line": true, "smooth": true, "column": true, "stackedcolumn": true, "scatter": true,
+		"map": true, "timeline": true, "state": true, "list": true, "boxplot": true}
+	commentTypes = map[string]bool{"line": true, "smooth": true, "column": true, "stackedcolumn": true,
+		"boxplot": true, "list": true, "map": true}
+)
+
+// chartFields returns the fields a data chart draws: d1..d5 for a box
+// plot, every field for a list without a selection, otherwise the fields
+// set to "0" or "1".
+func chartFields(typ string, o chartOptions) []int {
+	switch {
+	case typ == "boxplot":
+		return []int{1, 2, 3, 4, 5}
+	case typ == "list" && len(o.Fields) == 0:
+		return []int{1, 2, 3, 4, 5, 6, 7, 8}
+	}
+	return o.Fields
+}
+
+// viewerQuery limits a chart read of someone who is not the board's owner
+// or an administrator to what the chart shows. Requested fields outside the
+// chart's fields are ignored (the web UI asks maps and scatter charts for
+// every field), n is at most the chart's n, a type without paging shows
+// the newest rows only, range reads are refused and a date is accepted
+// only by a date-picker chart. shows is false when the chart draws no
+// field.
+func viewerQuery(typ string, o chartOptions, q SeriesQuery) (_ SeriesQuery, shows bool, _ error) {
+	own := chartFields(typ, o)
+	if len(own) == 0 {
+		return q, false, nil
+	}
+	var keep []int
+	for _, f := range q.Fields {
+		if slices.Contains(own, f) && !slices.Contains(keep, f) {
+			keep = append(keep, f)
+		}
+	}
+	if len(keep) == 0 {
+		keep = own
+	}
+	q.Fields = keep
+	if len(keep) == 8 {
+		q.Fields = nil // every field: rows without values stay, as for the owner
+	}
+	if q.N <= 0 || q.N > o.N {
+		q.N = o.N
+	}
+	if !pagedTypes[typ] {
+		q.Skip = 0
+	}
+	mode := q.Mode
+	if mode == "" {
+		switch {
+		case q.Date != "":
+			mode = "day"
+		case q.From != nil || q.To != nil:
+			mode = "range"
+		}
+	}
+	switch mode {
+	case "range":
+		return q, false, domain.Invalid("mode", "invalid", "range reads of a chart need its board's owner")
+	case "day":
+		if !o.Datepick || !pagedTypes[typ] {
+			return q, false, domain.Invalid("date", "invalid", "this chart has no date picker")
+		}
+	}
+	return q, true, nil
+}
+
+// viewerRows strips from rows read for someone who is not the board's
+// owner or an administrator what the chart type does not draw: locations
+// except on a map, comments except on commentTypes, the hide flag (hidden
+// rows are not read) and the values of other fields.
+func viewerRows(typ string, rows []domain.Point) {
+	for i := range rows {
+		p := &rows[i]
+		p.Hide = domain.HideUnset
+		if typ != "map" {
+			p.HasLoc, p.Lat, p.Lng = false, 0, 0
+		}
+		if !commentTypes[typ] {
+			p.Cmnt = ""
+		}
+		for f := range p.D {
+			if p.Has&(1<<uint(f)) == 0 {
+				p.D[f] = 0
+			}
+		}
+	}
+}
+
+// viewerFieldNames keeps the names of the fields a chart draws and blanks
+// the others (location and photo tiles draw none); colours stay.
+func viewerFieldNames(c domain.Chart, fields [8]domain.Field) [8]domain.Field {
+	var own []int
+	if c.InfoType == domain.InfoData {
+		own = chartFields(c.Type, parseChartOptions(c.Opts))
+	}
+	for i := range fields {
+		if !slices.Contains(own, i+1) {
+			fields[i].Name = ""
+		}
+	}
+	return fields
 }
 
 // tileExtras is the data of a location or photo tile: no rows, only the

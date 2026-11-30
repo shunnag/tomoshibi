@@ -202,7 +202,7 @@ func TestChartEndpointsAuthorization(t *testing.T) {
 		rows int
 	}{
 		{"line", line, "", 0}, // its only row is hidden
-		{"list", list, "", 1}, // the list shows hidden rows
+		{"list", list, "", 0}, // hidden rows are listed for the owner only
 		{"timeline", timeline, "thresholds", 0},
 		{"location", loc, "location", 0},
 		{"photo", photo, "photo", 0},
@@ -223,6 +223,9 @@ func TestChartEndpointsAuthorization(t *testing.T) {
 				}
 			}
 		}
+	}
+	if _, m := data(owner, list); !strings.Contains(string(m["rows"]), `"hidden":true`) {
+		t.Errorf("the owner's list misses the hidden row: %s", m["rows"])
 	}
 	if _, m := data(anon, timeline); string(m["thresholds"]) != `{"d1":2}` {
 		t.Errorf("timeline thresholds %s", m["thresholds"])
