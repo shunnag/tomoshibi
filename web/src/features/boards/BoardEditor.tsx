@@ -85,7 +85,12 @@ export function BoardEditor({ board, charts }: { board: Board; charts: readonly 
   });
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const [drag, setDrag] = useState<Preview | null>(null);
-  const [placeholder, setPlaceholder] = useState<{ rect: Rect; height: number } | null>(null);
+  const [placeholder, setPlaceholderState] = useState<{ rect: Rect; height: number } | null>(null);
+  const placeholderNow = useRef<{ rect: Rect; height: number } | null>(null);
+  const setPlaceholder = (p: { rect: Rect; height: number } | null) => {
+    placeholderNow.current = p;
+    setPlaceholderState(p);
+  };
   const [dialog, setDialog] = useState<ChartDialogMode | null>(null);
   const [deleting, setDeleting] = useState<Chart | null>(null);
   const [status, setStatus] = useState("");
@@ -201,11 +206,14 @@ export function BoardEditor({ board, charts }: { board: Board; charts: readonly 
 
   /** current returns the stored position of a tile (or the placeholder) and its height. */
   const current = (id: TileID): { rect: Rect; height: number } | null => {
+    // Changes not saved yet win over the rendered state: key presses can
+    // arrive faster than the page renders.
     if (id === "new") {
-      return placeholder;
+      return placeholderNow.current ?? placeholder;
     }
     const c = charts.find((x) => x.id === id);
-    return c ? { rect: rectOf(c), height } : null;
+    const h = pending.current.height ?? height;
+    return c ? { rect: pending.current.tiles.get(id) ?? rectOf(c), height: h } : null;
   };
   /** target reads which tile a handle belongs to (data-tile) and whether it resizes (data-resize). */
   const target = (el: HTMLElement): { id: TileID; resize: boolean } | null => {
