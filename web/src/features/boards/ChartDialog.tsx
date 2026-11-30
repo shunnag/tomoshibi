@@ -18,13 +18,14 @@ import {
   chartBody,
   formOf,
   newForm,
-  optionFields,
+  optionGroups,
   retype,
   validateForm,
   type ChartForm,
   type FieldChoice,
   type FormProblem,
   pointCap,
+  type OptionGroupId,
 } from "./chartForm";
 import { useSaveChart } from "./hooks";
 import { chartLabel } from "../charts/labels";
@@ -41,6 +42,38 @@ function channelLabel(t: Messages, c: Channel): string {
     name: c.name || fmt(t.channels.untitled, { id: c.id }),
     id: c.id,
   });
+}
+
+/**
+ * groupLegend names an option group: the axes of a scatter plot are its X
+ * and Y axes, and a type with one axis only (gauge, bar, box plot) has a
+ * scale rather than a left axis.
+ */
+function groupLegend(t: Messages, spec: ChartTypeSpec, id: OptionGroupId): string {
+  const g = t.chartDialog.groups;
+  const twoAxes = spec.options.some((o) => o.key.startsWith("v1"));
+  switch (id) {
+    case "axis0":
+      return spec.fieldMode === "xy" ? g.axisX : twoAxes ? g.axis0 : g.scale;
+    case "axis1":
+      return spec.fieldMode === "xy" ? g.axisY : g.axis1;
+    default:
+      return g[id];
+  }
+}
+
+/** shortLabel is the label of an axis option inside its group (the legend names the axis). */
+function shortLabel(t: Messages, key: string): string | undefined {
+  const m = /^v[01](Min|Max|log)$/.exec(key);
+  switch (m?.[1]) {
+    case "Min":
+      return t.chartDialog.axisMin;
+    case "Max":
+      return t.chartDialog.axisMax;
+    case "log":
+      return t.chartDialog.axisLog;
+  }
+  return undefined;
 }
 
 /** problemText words one problem of the dialog. */
@@ -356,17 +389,15 @@ export function ChartDialog({
                 setForm((f) => ({ ...f, fields }));
               }}
             />
-            {optionFields(spec).length > 0 && (
-              <fieldset className={formStyles.fieldset}>
-                <legend className={formStyles.legend}>{t.chartDialog.options}</legend>
-                {spec.fieldMode === "xy" && (
-                  <p className={formStyles.help}>{t.chartDialog.scatterAxes}</p>
-                )}
+            {optionGroups(spec).map((g) => (
+              <fieldset key={g.id} className={formStyles.fieldset} data-group={g.id}>
+                <legend className={formStyles.legend}>{groupLegend(t, spec, g.id)}</legend>
                 <div className={styles.options}>
-                  {optionFields(spec).map((o) => (
+                  {g.fields.map((o) => (
                     <OptionInput
                       key={o.key}
                       field={o}
+                      label={shortLabel(t, o.key)}
                       value={form.values[o.key]}
                       disabled={
                         (o.key === "n" && form.values.datepick === true) ||
@@ -380,7 +411,7 @@ export function ChartDialog({
                   ))}
                 </div>
               </fieldset>
-            )}
+            ))}
           </>
         )}
         {problems.length > 0 && (
@@ -564,12 +595,15 @@ export function PointsHint({ id, value, max }: { id: string; value: string; max:
 
 function OptionInput({
   field,
+  label: shown,
   value,
   disabled,
   maxRows,
   onChange,
 }: {
   field: OptionField;
+  /** label shown instead of the option's own (inside a group that names the axis) */
+  label?: string;
   value: string | boolean | undefined;
   disabled: boolean;
   maxRows: number;
@@ -577,7 +611,7 @@ function OptionInput({
 }) {
   const t = useT();
   const id = useId();
-  const label = chartLabel(t, field.labelKey);
+  const label = shown ?? chartLabel(t, field.labelKey);
   switch (field.kind) {
     case "boolean":
       return (

@@ -1,8 +1,6 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # Docker で Tomoshibi を始める
 
-> **下書き（プレビュー版向け）です。** 「（準備中）」と書いた手順は、まだできあがっていない機能に関わるもので、今は使えません。
-
 Docker を使って、自分のパソコンやサーバーで Tomoshibi を動かす手順です。
 コマンドは、そのままコピーして貼り付けて使えます。
 
@@ -15,8 +13,8 @@ Docker は、アプリと、そのアプリが動くのに必要なものを「�
 - Docker が使えるパソコン
   - Windows・Mac: [Docker Desktop](https://www.docker.com/products/docker-desktop/) をインストールします。
   - Linux: Docker Engine と Docker Compose プラグインをインストールします。
-- Git（Tomoshibi のソースコードを取ってくるのに使います）
-- ディスクの空き 3 GB くらい（最初にイメージを作るときに使います）
+- Git（Tomoshibi の設定ファイル一式を取ってくるのに使います）
+- ディスクの空き 3 GB くらい（イメージを自分で作るときに使います）
 - パソコンの 80 番ポートが空いていること（デバイスは 80 番ポートにデータを送ってきます）
 
 コマンドは、Windows では「PowerShell」、Mac では「ターミナル」を開いて入力します。
@@ -30,8 +28,6 @@ docker compose version
 
 ## 1. Tomoshibi を手に入れる
 
-（準備中）リポジトリはまだ公開前です。公開後は、次のコマンドで手に入ります。
-
 ```sh
 git clone https://github.com/shunnag/tomoshibi.git
 cd tomoshibi/deploy/compose
@@ -39,13 +35,31 @@ cd tomoshibi/deploy/compose
 
 このあとのコマンドは、すべてこの `deploy/compose` フォルダーの中で実行します。
 
+### 公開イメージを使う（おすすめ）
+
+Tomoshibi のイメージ（コンテナのもと）は、リリースごとに公開されています。公開イメージを使うと、自分でイメージを作る時間（数分〜数十分）がかかりません。
+設定ファイル `.env` を作ります。
+
+```sh
+cp .env.example .env
+```
+
+`.env` をメモ帳などのエディターで開き、次の行の先頭の `#` を消して保存します。
+
+```text
+TOMOSHIBI_IMAGE=ghcr.io/shunnag/tomoshibi:latest
+```
+
+`.env` を作らないときは、このフォルダーのソースコードからイメージを作ります（1 回目は数分かかります）。
+
 ## 2. 起動する
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
-- 1 回目は Tomoshibi のイメージ（コンテナのもと）を作るので、数分かかります。
+- 公開イメージを使う場合は、1 回目にイメージをダウンロードします。
+- `.env` を作らなかった場合は、1 回目にイメージを作ります。
 - `-d` は「裏で動かし続ける」という意味です。ターミナルを閉じても Tomoshibi は止まりません。
 
 ## 3. 動いているか確かめる
@@ -59,9 +73,48 @@ docker compose ps
 
 ブラウザーで <http://localhost/healthz> を開いて `ok` と表示されれば、Tomoshibi は動いています。
 
-## 4. 画面を開く
+## 4. 最初のログイン（管理者を作る）
 
-ブラウザーで <http://localhost/> を開きます。
+最初に起動したとき、Tomoshibi は 1 回だけ使える「セットアップコード」をログに書き出します。次のコマンドで表示します。
+
+Mac・Linux:
+
+```sh
+docker compose logs | grep setup_code
+```
+
+Windows（PowerShell）:
+
+```powershell
+docker compose logs | Select-String setup_code
+```
+
+次のような行が表示されます。`setup_code=` のあとの文字（例の `ABCD-EFGH-JKMN-PQRS-TUVW` の部分。実際は毎回違います）がセットアップコードです。
+
+```text
+tomoshibi-1  | time=... level=WARN msg="first-run setup: ..." setup_code=ABCD-EFGH-JKMN-PQRS-TUVW url=http://localhost:8080/setup file=/data/setup-code.txt
+```
+
+ログの中の `url=` はコンテナの中の番号（8080）です。パソコンのブラウザーでは、次のアドレスを使います。
+
+1. ブラウザーで <http://localhost/> を開きます。「初期セットアップ」の画面が表示されます。
+2. 「セットアップコード」に、さきほどのコードを入力します。
+3. 管理者の「メールアドレス」「パスワード」「パスワード（確認）」を入力します。パスワードは 8 文字以上にします。
+4. 「タイムゾーン」は、日本で使うなら `Asia/Tokyo` のままにします。
+5. 「地図の背景」は、インターネットにつながる環境なら「OpenStreetMap を使う」を選びます。
+6. 「管理者アカウントを作成」を押します。
+
+作成すると、そのままログインした状態になり、「マイチャネル」の画面が表示されます。セットアップコードは、この 1 回で使えなくなります。
+
+![初期セットアップの画面](../images/01-setup.png)
+
+ログが流れてしまってコードが見つからないときは、データの中の `setup-code.txt` を表示します。
+
+```sh
+docker run --rm -v tomoshibi-data:/data:ro alpine:3 cat /data/setup-code.txt
+```
+
+## 5. ほかのパソコンやスマートフォンから開く
 
 同じネットワークにある別のパソコンやスマートフォンからは、`http://<このパソコンの IP アドレス>/` で開けます。
 IP アドレスは次のように調べます。
@@ -72,12 +125,12 @@ IP アドレスは次のように調べます。
 | Mac（Wi-Fi） | `ipconfig getifaddr en0` | 表示された数字 |
 | Linux | `hostname -I` | 最初の数字 |
 
-（準備中）今のプレビュー版の画面は仮のものです。グラフの表示などの画面の機能は、これからのバージョンで使えるようになります。
-管理者アカウントの作成と、チャネルの作成や取り込みは、今はコマンドで行います（[Ambient からの移行](migration.md#2-ユーザーを作りチャネルを取り込む) を参照）。
+デバイスの送信先もこの IP アドレスにするので、ルーターの設定で、このパソコンにいつも同じ IP アドレスを割り当てておきます（「DHCP 固定割り当て」「IP アドレス予約」などと呼ばれます）。
 
-## 5. デバイスからデータを送る
+## 6. 使い始める
 
-デバイスの送信先をこのパソコンに切り替える方法は、[Ambient からの移行](migration.md#3-デバイスの送信先を-tomoshibi-に向ける) で説明しています。
+- チャネルを作り、デバイスからデータを送る: [使い方](guide.md)
+- Ambient で使っていたチャネルを、同じ番号とキーで取り込む: [Ambient からの移行](migration.md)
 
 デバイスがデータを送ってくるのは 80 番ポートです。パソコンのファイアウォールで、80 番ポートへの接続を許可しておいてください。
 
@@ -89,7 +142,7 @@ IP アドレスは次のように調べます。
 ここでは、Tomoshibi が自分で証明書を作ります（自己署名証明書）。誰も保証していない証明書なので、ブラウザーは警告を表示します（あとで説明します）。
 デバイスからの送信は、今までどおり 80 番ポートの HTTP のままで変わりません。
 
-1. 4 節の方法で、このパソコンの IP アドレスを調べます。ここでは `192.168.1.10` とします。
+1. 5 節の方法で、このパソコンの IP アドレスを調べます。ここでは `192.168.1.10` とします。
 2. `compose.yaml` と同じフォルダー（`deploy/compose`）に、`compose.override.yaml` という名前で、次の内容のファイルを作ります。`192.168.1.10` は自分の IP アドレスに変えてください。
 
    ```yaml
@@ -182,57 +235,34 @@ docker compose logs --tail 50
 
 ## 新しいバージョンにする（アップデート）
 
-先に、次の節の手順でバックアップを取っておくと安心です。
+先に、管理画面でバックアップを取っておくと安心です（[運用ガイド](operations.md#1-バックアップ)）。
 
-ソースコードから作っている場合は、次のコマンドで更新します。データ（ボリューム）はそのまま引き継がれます。
-
-```sh
-git pull
-docker compose up -d --build
-```
-
-（準備中）公開イメージを使う場合: 最初のリリースのあと、`.env.example` を `.env` という名前でコピーし、`TOMOSHIBI_IMAGE` の行の先頭の `#` を消すと、次のコマンドで更新できるようになります。
+公開イメージを使っている場合:
 
 ```sh
 docker compose pull
 docker compose up -d
 ```
 
-## データのバックアップと復元
+ソースコードからイメージを作っている場合:
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+どちらも、データ（ボリューム）はそのまま引き継がれます。
+
+## バックアップと復元
 
 Tomoshibi のデータは、Docker の「ボリューム」`tomoshibi-data` に保存されています。
-次の手順で、今いるフォルダーに `tomoshibi-backup.tar.gz` というファイルを作ります。
-コピーには小さな Linux のイメージ `alpine` を使います（1 回目だけダウンロードされます）。
 
-### バックアップ
-
-```sh
-docker compose stop
-docker run --rm -v tomoshibi-data:/data:ro -v "${PWD}:/backup" alpine:3 tar czf /backup/tomoshibi-backup.tar.gz -C /data .
-docker compose start
-```
-
-- いったん止めてからコピーするのは、書き込みの途中のデータが混ざらないようにするためです。
-- できたファイルは日付の入った名前に変えて、USB メモリや NAS など、別の場所にも保存しておきましょう。
-- Windows では PowerShell で実行してください（コマンドプロンプトでは `${PWD}` が使えません）。
-
-（準備中）Tomoshibi 自身による自動バックアップは、これからのバージョンで追加します。
-
-### 復元（バックアップから戻す）
-
-今のデータは消えて、バックアップの中身に置きかわります。
-1 行目で今のデータを消すので、`tomoshibi-backup.tar.gz` が今いるフォルダーにあることを確かめてから実行してください。
-
-```sh
-docker compose down -v
-docker compose up --no-start
-docker run --rm -v tomoshibi-data:/data -v "${PWD}:/backup:ro" alpine:3 tar xzf /backup/tomoshibi-backup.tar.gz -C /data
-docker compose start
-```
+- バックアップは、管理画面の「管理」→「バックアップ」→「今すぐバックアップ」で作り、「ダウンロード」でパソコンに保存します。
+- 復元（バックアップから戻す）の手順は、[運用ガイドの「復元」](operations.md#docker-の場合) にあります。
 
 ## うまくいかないとき
 
-- **`port is already allocated` や `address already in use` と表示される**: ほかのソフト（Web サーバーなど）が 80 番ポートを使っています。そのソフトを止めてから、もう一度起動してください。
+- **`port is already allocated` や `address already in use` と表示される**: ほかのソフト（Web サーバーなど）が 80 番ポートを使っています。そのソフトを止めてから、もう一度起動してください（[困ったとき](faq.md#80-番ポートが使えない)）。
   画面を試しに見るだけなら、`compose.yaml` の `"80:8080"` を `"8080:8080"` に変えると、<http://localhost:8080/> で開けます。ただし、デバイスからの受信には 80 番ポートが必要です。
 - **`docker compose ps` で `unhealthy` と表示される**: `docker compose logs --tail 50` でエラーの内容を確かめてください。
 - **Linux で `permission denied`（`docker.sock`）と表示される**: 次のコマンドで自分のユーザーを docker グループに入れ、いったんログアウトしてからログインし直します。
@@ -240,6 +270,8 @@ docker compose start
   ```sh
   sudo usermod -aG docker $USER
   ```
+
+- そのほかは [困ったとき（FAQ）](faq.md) を見てください。
 
 ## すべて削除する
 
@@ -251,6 +283,8 @@ docker compose down -v --rmi all
 
 ## 関連する手引き
 
+- [使い方](guide.md)
+- [Ambient からの移行](migration.md)
+- [運用ガイド（バックアップ・復元・アップデート・設定）](operations.md)
 - [VPS/クラウドで動かす（独自ドメイン＋HTTPS）](quickstart-vps.md)
 - [Raspberry Pi で Tomoshibi を動かす](quickstart-raspberrypi.md)
-- [Ambient からの移行](migration.md)

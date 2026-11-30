@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # Roadmap
 
-Milestones follow DESIGN.md section 22; this file records the scope decisions made for M0 by the
-project owner and the orchestrator.
+Milestones follow DESIGN.md section 22; this file records the scope decisions made by the project
+owner and the orchestrator, and what each milestone delivered. State: M0 to M3 and the HTTPS work
+are done; the current round prepares the first release.
 
 ## M0 Foundations (done)
 
@@ -25,10 +26,10 @@ Delivered: the head-repair listener and the rest of `internal/wire` (ADR 0001, "
 SQLite engine with the full `storetest` suite, `internal/core` Device, the class-K handlers and the
 compat sub-packages, the vectors with the device simulators and the TCP runner mode, the client lab
 (docs/dev/lab.md), `tomoshibi serve` with its flags, the container image, the Compose quick start and
-the release tooling. Of W10, configuration loading from file and environment and `probe` are not
-built yet.
+the release tooling. Of W10, configuration loading from file and environment (built in the release
+round below) and `probe` were not built in M1.
 
-## M1b Amendments after the M1 gate (current)
+## M1b Amendments after the M1 gate (done)
 
 The SPEC owner added amendments A1-A6 at the top of SPEC.md after the M1 gate:
 
@@ -45,9 +46,49 @@ Also in M1b: the offline commands `user create`, `channel create|import|list`, `
 ([docs/spec/wire-protocol.md](spec/wire-protocol.md)); the Japanese migration guide
 ([docs/ja/migration.md](ja/migration.md)).
 
-## M2-M7
+## M2 Vertical slice (done)
 
-As DESIGN 22, minus the items below.
+The first web UI against the real binary: first-run setup with the one-time setup code, login,
+channels with their keys, the channel board, CSV download and logout (`make e2e`), and the monitor
+engine with the request builders of the notification services.
+
+## M3 Product (done)
+
+Integrated from four packages:
+
+- charts: every chart type of SPEC 4.7 (twelve data charts plus number, location and photo tiles),
+  the chart samples page, aggregation and point edits;
+- boards: board editor (placement, resizing, keyboard), chart settings dialog, board settings,
+  sharing (private, members, public), view tokens, kiosk links, the public gallery, single tiles;
+- admin: users, roles, invitations, reset links, sign-up modes, runtime settings, channel import with
+  the original ids and keys (web and CLI), CSV import into a channel, system page, backups;
+- monitors: alive and data monitors, notification targets (Slack-compatible webhooks, JSON webhooks
+  with Discord, Teams and ntfy presets, e-mail, LINE Messaging API), test sends and delivery log,
+  legacy URLs.
+
+The e2e tour (`web/e2e/tour.spec.ts`) shoots every page with synthetic data.
+
+## HTTPS (done)
+
+The built-in HTTPS listener (`internal/tlsx`) with the `acme` (Let's Encrypt), `files` and
+`selfsigned` modes; `/api/v2` behaves the same over TLS (`make vectors-tls`); the Compose HTTPS
+overlay and the VPS and LAN HTTPS guides.
+
+## Release preparation (current round)
+
+- Configuration from `tomoshibi.toml` and `TOMOSHIBI_*` environment variables (precedence: flags,
+  environment, file, defaults; runtime keys given there are pinned in the admin settings page).
+- Restore of a backup archive, and a proof that a backup made through the admin API restores into an
+  empty data directory (`make restore-proof`).
+- Notification targets: private destinations only when an administrator allows them; loopback,
+  link-local, metadata, unspecified and multicast addresses always refused.
+- CI and release checks.
+- Documentation: README (Japanese first, with screenshots in `docs/images`), the Japanese guides
+  (quick starts for Docker, Windows, Raspberry Pi and VPS, migration, usage, operations, FAQ), and a
+  Markdown link checker in `make lint`.
+- UI polish: a compact header menu on narrow screens; chart options grouped by axis.
+
+Later milestones follow DESIGN 22, minus the items below.
 
 ## Deferred
 

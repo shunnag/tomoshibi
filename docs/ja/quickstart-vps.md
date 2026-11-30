@@ -1,8 +1,6 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # VPS/クラウドで動かす（独自ドメイン＋HTTPS）
 
-> **下書き（プレビュー版向け）です。** 「（準備中）」と書いた手順は、まだできあがっていない機能に関わるもので、今は使えません。
-
 インターネット上のサーバー（VPS やクラウドの仮想マシン）で Tomoshibi を動かし、自分のドメイン名（例: `tomoshibi.example.com`）と HTTPS で使えるようにする手順です。
 コマンドは、そのままコピーして貼り付けて使えます。
 
@@ -33,7 +31,7 @@ Tomoshibi は小さなサーバーで動きます。目安は次のとおりで�
 | 項目 | 目安 |
 |---|---|
 | CPU | 1 vCPU |
-| メモリ | 1 GB（イメージを作るときはスワップを足します。4 節） |
+| メモリ | 1 GB（公開イメージを使う場合。イメージを自分で作るときはスワップを足します。4 節） |
 | ディスク | 20 GB 以上 |
 | OS | Ubuntu 24.04 LTS または Debian 12 / 13（64 ビット） |
 | ネットワーク | 固定のグローバル IPv4 アドレスが 1 つ |
@@ -136,9 +134,11 @@ docker --version
 docker compose version
 ```
 
-### メモリが 1 GB のときは、スワップを足す
+### イメージを自分で作るときは、スワップを足す
 
-Tomoshibi のイメージを作るときは、一時的に 1 GB より多くのメモリを使います。メモリが 2 GB 未満のサーバーでは、次のコマンドで 2 GB のスワップ（メモリが足りないときに使うディスク上の領域）を足しておきます。
+5 節の公開イメージを使う場合は、この手順は要りません。
+
+Tomoshibi のイメージを自分で作るときは、一時的に 1 GB より多くのメモリを使います。メモリが 2 GB 未満のサーバーでは、次のコマンドで 2 GB のスワップ（メモリが足りないときに使うディスク上の領域）を足しておきます。
 
 ```sh
 sudo fallocate -l 2G /swapfile
@@ -152,8 +152,6 @@ free -h
 `free -h` の `Swap:` の行が `2.0Gi` になっていれば OK です。
 
 ## 5. Tomoshibi を手に入れて、ドメイン名を設定する
-
-（準備中）リポジトリはまだ公開前です。公開後は、次のコマンドで手に入ります。
 
 ```sh
 git clone https://github.com/shunnag/tomoshibi.git
@@ -169,13 +167,16 @@ cp .env.example .env
 nano .env
 ```
 
-ファイルの最後に、次の 3 行を書き足します（`tomoshibi.example.com` と `you@example.com` は自分のものに変えます）。
+ファイルの最後に、次の 4 行を書き足します（`tomoshibi.example.com` と `you@example.com` は自分のものに変えます）。
 
 ```text
+TOMOSHIBI_IMAGE=ghcr.io/shunnag/tomoshibi:latest
 TOMOSHIBI_DOMAIN=tomoshibi.example.com
 TOMOSHIBI_EMAIL=you@example.com
 COMPOSE_FILE=compose.yaml:compose.https.yaml
 ```
+
+- `TOMOSHIBI_IMAGE`: 公開されている Tomoshibi のイメージを使う、という指定です。この行を書かないと、サーバーの中でイメージを作ります（10 分くらいかかり、メモリが 1 GB のサーバーでは 4 節のスワップが必要です）。
 
 - `TOMOSHIBI_DOMAIN`: HTTPS の証明書を取るドメイン名です。2 節で A レコードを作った名前を書きます。
 - `TOMOSHIBI_EMAIL`: Let's Encrypt に登録する連絡先のメールアドレスです。書かなくても動きます。
@@ -186,10 +187,10 @@ COMPOSE_FILE=compose.yaml:compose.https.yaml
 ## 6. HTTPS 付きで起動する
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
-- 1 回目は Tomoshibi のイメージを作るので、10 分くらいかかることがあります。
+- 1 回目は Tomoshibi のイメージをダウンロードします（`TOMOSHIBI_IMAGE` を書かなかったときは、イメージを作るので 10 分くらいかかります）。
 - 起動すると、Tomoshibi が Let's Encrypt に証明書を申し込みます。ふつうは 1 分以内に終わります。
 
 状態を確かめます。`STATUS` の欄が `Up ... (healthy)` になっていれば正常です。
@@ -217,45 +218,43 @@ docker compose logs | grep -i acme
 docker compose logs | grep setup_code
 ```
 
-`setup_code=` のあとの文字列がセットアップコードです。
+`setup_code=` のあとの文字列（`ABCD-EFGH-JKMN-PQRS-TUVW` のような形）がセットアップコードです。
 
-ブラウザーで `https://tomoshibi.example.com/setup` を開き、セットアップコードを入力して、管理者のメールアドレスとパスワードを決めます。
-管理者ができると、セットアップコードは使えなくなります。
+ブラウザーで `https://tomoshibi.example.com/` を開くと、「初期セットアップ」の画面が表示されます。セットアップコードを入力し、管理者のメールアドレスとパスワードを決めて、「管理者アカウントを作成」を押します（くわしくは [Docker の手引きの「最初のログイン」](quickstart-docker.md#4-最初のログイン管理者を作る)）。
+管理者ができると、そのままログインした状態になり、セットアップコードは使えなくなります。
+
+> **大事:** インターネットに公開したサーバーでは、起動したらすぐにこの手順で管理者を作ってください。セットアップコードを知らない人は管理者を作れませんが、早めに済ませておくと安心です。
 
 ## 8. デバイスの送信先を変える
 
 デバイスは、今までどおり **80 番ポートに HTTP で**送信します。送信先のホスト名を `tomoshibi.example.com` に変えるだけです。
-変え方は [Ambient からの移行](migration.md#3-デバイスの送信先を-tomoshibi-に向ける) で説明しています。
+変え方は [Ambient からの移行](migration.md#4-デバイスの送信先を-tomoshibi-に向ける) で説明しています。
 
 - HTTPS で送れるデバイスやプログラムは、`https://tomoshibi.example.com/api/v2/...` にも送れます。中身は HTTP のときとまったく同じです。
 - ブラウザーから `http://` でデータを送る仕組み（JavaScript のライブラリなど）を使っているときは、HSTS（`--tls-hsts`）をオンにしないでください。オンにすると、ブラウザーが `http://` での送信を止めてしまいます（既定はオフです）。
 
 ## 9. バックアップを取る
 
-Tomoshibi のデータは、Docker の「ボリューム」`tomoshibi-data` に保存されています。HTTPS の証明書と鍵（`acme` フォルダー）も、ここに入っています。
+Tomoshibi のデータは、Docker の「ボリューム」`tomoshibi-data` に保存されています。
 
-### バックアップ
+1. 管理者でログインし、「管理」→「バックアップ」を開きます。
+2. 「今すぐバックアップ」を押し、一覧の「ダウンロード」で自分のパソコンに保存します。
 
-サーバーの中で、今いるフォルダーに `tomoshibi-backup.tar.gz` を作ります。
+サーバーが壊れたときのために、**バックアップは自分のパソコンなど、サーバーとは別の場所に保存してください。**
+今の版では、バックアップは自動では作られません。週に 1 回など、決めて取るようにします。
 
-```sh
-docker compose stop
-docker run --rm -v tomoshibi-data:/data:ro -v "${PWD}:/backup" alpine:3 tar czf /backup/tomoshibi-backup.tar.gz -C /data .
-docker compose start
-```
-
-サーバーが壊れたときのために、**自分のパソコンにもコピーしておきます。** 次のコマンドは、自分のパソコンで実行します。
-
-```sh
-scp ubuntu@203.0.113.10:tomoshibi/deploy/compose/tomoshibi-backup.tar.gz .
-```
-
-- バックアップには、パスワードの情報や証明書の秘密鍵も入っています。人に渡したり、誰でも見られる場所に置いたりしないでください。
+- バックアップには、パスワードの元になる情報やキーが入っています。人に渡したり、誰でも見られる場所に置いたりしないでください。
+- HTTPS の証明書はバックアップに入っていません。復元したあとに、Tomoshibi が自動で取り直します。
 - クラウドの「スナップショット」機能で、サーバーのディスクごと保存しておくのもおすすめです。
 
 ### 復元
 
-復元のしかたは、[Docker で始める](quickstart-docker.md#復元バックアップから戻す) の手順と同じです（`.env` に `COMPOSE_FILE` を書いてあれば、コマンドはそのまま使えます）。
+復元のしかたは、[運用ガイドの「Docker の場合」](operations.md#docker-の場合) の手順と同じです（`.env` に `COMPOSE_FILE` を書いてあれば、コマンドはそのまま使えます）。
+バックアップのファイルは、自分のパソコンから `scp` でサーバーに送ります（自分のパソコンで実行します）。
+
+```sh
+scp tomoshibi-backup.tar.gz ubuntu@203.0.113.10:tomoshibi/deploy/compose/
+```
 
 ## 新しいバージョンにする（アップデート）
 
@@ -264,9 +263,11 @@ scp ubuntu@203.0.113.10:tomoshibi/deploy/compose/tomoshibi-backup.tar.gz .
 ```sh
 cd ~/tomoshibi/deploy/compose
 git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
+`TOMOSHIBI_IMAGE` を書いていない（イメージを自分で作っている）場合は、最後の 2 行の代わりに `docker compose up -d --build` を実行します。
 証明書はボリュームに保存されているので、アップデートしても取り直しにはなりません。
 
 ## うまくいかないとき
@@ -279,12 +280,14 @@ docker compose up -d --build
 
   失敗を何度もくり返すと、Let's Encrypt の回数制限にかかり、しばらく証明書を取れなくなります。原因を直してから再起動してください。
 - **`tls mode acme needs at least one domain` と表示されて止まる**: `.env` に `TOMOSHIBI_DOMAIN` が書かれていません。5 節を見直してください。
-- **イメージを作っている途中で止まる、`Killed` と表示される**: メモリが足りません。4 節のスワップを足してから、もう一度 `docker compose up -d --build` を実行します。
+- **イメージを作っている途中で止まる、`Killed` と表示される**: メモリが足りません。5 節の `TOMOSHIBI_IMAGE` で公開イメージを使うか、4 節のスワップを足してから、もう一度 `docker compose up -d --build` を実行します。
 - **`docker compose ps` で `unhealthy` と表示される**: `docker compose logs --tail 50` でエラーの内容を確かめてください。
-- **デバイスからデータが届かない**: デバイスの送信先が `tomoshibi.example.com` の 80 番になっているか、80 番が開いているかを確かめます。[Ambient からの移行](migration.md#4-データが届いているか確かめる) も見てください。
+- **デバイスからデータが届かない**: デバイスの送信先が `tomoshibi.example.com` の 80 番になっているか、80 番が開いているかを確かめます。[困ったとき](faq.md#デバイスからデータが届かない) も見てください。
 
 ## 関連する手引き
 
 - [Docker で Tomoshibi を始める](quickstart-docker.md)（自分のパソコンや LAN の中で動かす）
 - [Ambient からの移行](migration.md)
+- [運用ガイド（バックアップ・復元・アップデート・設定）](operations.md)
+- [困ったとき（FAQ）](faq.md)
 - 設定の一覧（英語）: [docs/dev/settings.md](../dev/settings.md#https-tls)

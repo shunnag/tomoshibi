@@ -187,7 +187,11 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     );
     await expect(tiles).toHaveCount(1);
     await addTile("メーター", async (d) => {
-      await d.getByLabel("最大値（左軸）").fill("50");
+      // Options are grouped: a gauge's scale, then its colour bands.
+      await d
+        .getByRole("group", { name: "目盛りの範囲" })
+        .getByLabel("最大値", { exact: true })
+        .fill("50");
       await d.getByLabel("緑の範囲の始まり（%）").fill("0");
       await d.getByLabel("緑の範囲の終わり（%）").fill("60");
     });
