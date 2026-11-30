@@ -52,14 +52,15 @@ func TestAppendChannelShapes(t *testing.T) {
 		dates      = `,"user":"82","created":"2025-11-30T03:00:05.120Z","modified":"2025-11-30T03:00:06.120Z"`
 		fields2to8 = `,"d2":{"name":"","color":"2"},"d3":{"name":"","color":"3"},"d4":{"name":"","color":"4"}` +
 			`,"d5":{"name":"","color":"5"},"d6":{"name":"","color":"6"},"d7":{"name":"","color":"7"},"d8":{"name":"","color":"8"}`
-		freshSettings = dates + `,"lastpost":"1970-01-01T00:00:00.000Z","charts":0,"dataperday":0,"d_ch":true` +
+		freshSettings = dates + `,"lastpost":"1970-01-01T00:00:00.000Z","charts":0,"dataperday":0` +
 			`,"chName":"","chDesc":"","d1":{"name":"","color":"1"}` + fields2to8 +
-			`,"public":false,"loc":[0,0],"photoid":"","bd":"901","thresh":{},"prop":[]`
-		settings = dates + `,"lastpost":"1970-01-01T00:00:01.000Z","charts":12,"dataperday":3,"d_ch":true` +
+			`,"public":false,"showlocation":false,"loc":[0,0],"photoid":"","phototitle":"","bd":"901","d_ch":true`
+		settings = dates + `,"lastpost":"1970-01-01T00:00:01.000Z","charts":12,"dataperday":3` +
 			`,"chName":"温度","chDesc":"door\n\"A\"","d1":{"name":"<℃>","color":"12"}` + fields2to8 +
 			`,"public":true,"showlocation":true,"loc":[139.7,-1e-7]` +
-			`,"photoid":"https://example.invalid/x?a=1&b=2","phototitle":"夜","thresh":{"d1":0.000001,"d2":0,"d8":1e+21},"prop":["co2map","<&>"]`
-		monitors = `,"devkeys":["AA:BB","a+%\n"],"alive":{"alive":60,"notify":"103","active":true,"notified":false}` +
+			`,"photoid":"https://example.invalid/x?a=1&b=2","phototitle":"夜","d_ch":true`
+		ownerSettings = `,"thresh":{"d1":0.000001,"d2":0,"d8":1e+21},"prop":["co2map","<&>"]`
+		monitors      = `,"devkeys":["AA:BB","a+%\n"],"alive":{"alive":60,"notify":"103","active":true,"notified":false}` +
 			`,"dmons":[{"field":"d1","num":5,"calc":"avg","eval":"gt","val1":1e-7,"val2":0,"notify":"","active":false,"notified":true},` +
 			`{"field":"d8","num":1,"calc":"min","eval":"in","val1":-3,"val2":1e+21,"notify":"104","active":true,"notified":false}],"createdZone":"local"`
 		lastData = `,"lastdata":{"d2":2.5,"d8":8,"loc":[9,5],"cmnt":"backfill","created":"1969-12-31T23:59:59.999Z","_id":"00011171000000000000002a"}`
@@ -71,9 +72,9 @@ func TestAppendChannelShapes(t *testing.T) {
 		want  string
 	}{
 		{"fresh public", fresh, false, id + freshSettings + "}"},
-		{"fresh owner", fresh, true, id + keys + freshSettings + `,"devkeys":[],"dmons":[],"createdZone":"auto"}`},
+		{"fresh owner", fresh, true, id + keys + freshSettings + `,"thresh":{},"prop":[],"devkeys":[],"createdZone":"auto"}`},
 		{"configured public", configured, false, id + settings + lastData + "}"},
-		{"configured owner", configured, true, id + keys + settings + monitors + lastData + "}"},
+		{"configured owner", configured, true, id + keys + settings + ownerSettings + monitors + lastData + "}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			checkAppend(t, AppendChannel([]byte(prefix), tc.view, tc.owner), tc.want)

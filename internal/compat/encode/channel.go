@@ -13,7 +13,17 @@ import (
 var fieldNames = [...]string{"d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"}
 
 // AppendChannel appends a channel object in the owner shape (owner true) or
-// the public shape, members in the order of SPEC 2.2.
+// the public shape (SPEC 1.8 and 2.2 as amended by A3).
+//
+// Public shape, the archived member set and order: ch, user, created,
+// modified, lastpost, charts, dataperday, chName, chDesc, d1..d8, public,
+// showlocation, loc, photoid, phototitle, bd, d_ch, then lastdata when the
+// channel has data. showlocation and phototitle are always emitted; bd is
+// absent only after the owner deleted the default board (SPEC 2.2).
+//
+// Owner shape: ch, readKey, writeKey, the public members in the same order
+// up to d_ch, then thresh, prop, devkeys, alive (when set), dmons (when
+// set), createdZone and lastdata. thresh and prop are owner-only.
 func AppendChannel(dst []byte, v domain.ChannelView, owner bool) []byte {
 	ch := &v.Channel
 	dst = append(dst, `{"ch":`...)
@@ -36,7 +46,7 @@ func AppendChannel(dst []byte, v domain.ChannelView, owner bool) []byte {
 	dst = strconv.AppendInt(dst, v.Charts, 10)
 	dst = append(dst, `,"dataperday":`...)
 	dst = strconv.AppendInt(dst, v.DataPerDay, 10)
-	dst = append(dst, `,"d_ch":true,"chName":`...)
+	dst = append(dst, `,"chName":`...)
 	dst = AppendString(dst, ch.Name)
 	dst = append(dst, `,"chDesc":`...)
 	dst = AppendString(dst, ch.Desc)
@@ -55,26 +65,24 @@ func AppendChannel(dst []byte, v domain.ChannelView, owner bool) []byte {
 	}
 	dst = append(dst, `,"public":`...)
 	dst = strconv.AppendBool(dst, ch.Public)
-	if ch.ShowLocation {
-		dst = append(dst, `,"showlocation":true`...)
-	}
+	dst = append(dst, `,"showlocation":`...)
+	dst = strconv.AppendBool(dst, ch.ShowLocation)
 	dst = append(dst, `,"loc":`...)
 	dst = appendLocation(dst, ch.Lng, ch.Lat)
 	dst = append(dst, `,"photoid":`...)
 	dst = AppendString(dst, ch.PhotoID)
-	if ch.PhotoTitle != "" {
-		dst = append(dst, `,"phototitle":`...)
-		dst = AppendString(dst, ch.PhotoTitle)
-	}
+	dst = append(dst, `,"phototitle":`...)
+	dst = AppendString(dst, ch.PhotoTitle)
 	if ch.DefaultBoard != 0 {
 		dst = append(dst, `,"bd":`...)
 		dst = appendID(dst, ch.DefaultBoard)
 	}
-	dst = append(dst, `,"thresh":`...)
-	dst = appendThresholds(dst, ch.Thresh)
-	dst = append(dst, `,"prop":`...)
-	dst = appendStrings(dst, ch.Prop)
+	dst = append(dst, `,"d_ch":true`...)
 	if owner {
+		dst = append(dst, `,"thresh":`...)
+		dst = appendThresholds(dst, ch.Thresh)
+		dst = append(dst, `,"prop":`...)
+		dst = appendStrings(dst, ch.Prop)
 		dst = append(dst, `,"devkeys":`...)
 		dst = appendStrings(dst, ch.DevKeys)
 		if v.Alive != nil {
@@ -82,8 +90,10 @@ func AppendChannel(dst []byte, v domain.ChannelView, owner bool) []byte {
 			dst = strconv.AppendInt(dst, int64(v.Alive.AliveMinutes), 10)
 			dst = appendMonitorTail(dst, v.Alive)
 		}
-		dst = append(dst, `,"dmons":`...)
-		dst = appendDataRules(dst, v.DataRules)
+		if len(v.DataRules) > 0 {
+			dst = append(dst, `,"dmons":`...)
+			dst = appendDataRules(dst, v.DataRules)
+		}
 		dst = append(dst, `,"createdZone":`...)
 		zone := ch.CreatedZone
 		if zone == "" {
