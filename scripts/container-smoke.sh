@@ -84,6 +84,15 @@ remove_runtime() {
 command -v docker >/dev/null 2>&1 || die "docker is required"
 command -v curl >/dev/null 2>&1 || die "curl is required"
 docker image inspect "$image" >/dev/null 2>&1 || die "no image $image (build it first: make docker)"
+# The image's own platform (os/arch[/variant]): containers run on it, and
+# the seeding runner is built for it.
+platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}/{{.Variant}}' "$image")
+platform=${platform%/}
+os=${platform%%/*}
+rest=${platform#*/}
+arch=${rest%%/*}
+variant=""
+[ "$rest" = "$arch" ] || variant=${rest#*/}
 remove_runtime
 trap remove_runtime EXIT
 mkdir -p "$work"
@@ -100,7 +109,8 @@ start() {
     shift
   done
   [ $# -eq 0 ] || shift
-  docker run -d --name "$cname" --label "$label" -p 127.0.0.1::8080 ${opts[@]+"${opts[@]}"} "$image" "$@" >/dev/null
+  docker run -d --name "$cname" --label "$label" --platform "$platform" -p 127.0.0.1::8080 \
+    ${opts[@]+"${opts[@]}"} "$image" "$@" >/dev/null
   port=$(docker port "$cname" 8080/tcp | head -n 1)
   port=${port##*:}
   for _ in $(seq 1 60); do
@@ -150,15 +160,12 @@ stop "$name-server"
 set -- $SEEDED
 seeded=$#
 regex="^($(tr ' ' '|' <<<"$*"))$"
-platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}/{{.Variant}}' "$image")
-os=${platform%%/*}
-rest=${platform#*/}
-arch=${rest%%/*}
-variant=${rest#*/}
-say "seeding $seeded vectors into volume $volume (runner for $os/$arch$variant, as the image user)"
-GOOS=$os GOARCH=$arch GOARM=${variant#v} CGO_ENABLED=0 "$GO" build -trimpath -o "$work/runner-image" ./compat-tests/runner
+say "seeding $seeded vectors into volume $volume (runner for $platform, as the image user)"
+goarm=""
+[ "$arch" != arm ] || goarm=${variant#v}
+GOOS=$os GOARCH=$arch GOARM=$goarm CGO_ENABLED=0 "$GO" build -trimpath -o "$work/runner-image" ./compat-tests/runner
 docker volume create --label "$label" "$volume" >/dev/null
-docker create --name "$name-seed" --label "$label" --network none -v "$volume:/data" \
+docker create --name "$name-seed" --label "$label" --platform "$platform" --network none -v "$volume:/data" \
   --entrypoint /tmp/runner "$image" -vectors /tmp/vectors -seed /data -run "$regex" >/dev/null
 docker cp "$work/runner-image" "$name-seed:/tmp/runner" >/dev/null
 docker cp compat-tests/vectors "$name-seed:/tmp/vectors" >/dev/null
