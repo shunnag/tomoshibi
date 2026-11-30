@@ -6,6 +6,7 @@ package wire
 import (
 	"context"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -18,20 +19,81 @@ type Server interface {
 	Serve(ctx context.Context, r *compat.Request) compat.Response
 }
 
+// Read timeouts of the device-facing listeners (SPEC T17,
+// http.read_timeout_s).
+const (
+	DefaultReadTimeout = 60 * time.Second
+	MinReadTimeout     = 30 * time.Second
+)
+
+// ServerConfig holds the transport settings of NewServer.
+type ServerConfig struct {
+	// ReadTimeout bounds reading a request head and its body together;
+	// 0 means DefaultReadTimeout. Callers enforce MinReadTimeout on
+	// configured values (tests use shorter ones).
+	ReadTimeout time.Duration
+	// IdleTimeout bounds the wait for the next request on a kept-alive
+	// (non-/api/v2) connection; 0 means two minutes.
+	IdleTimeout time.Duration
+	ErrorLog    *log.Logger
+}
+
+// NewServer returns the http.Server of every listener: plain HTTP/1.x,
+// head and body read deadlines from ReadTimeout (slow senders that stay
+// within it are served, SPEC T17), heads up to MaxHeadBytes on kept-alive
+// connections (the first head of a connection is limited by Conn), the
+// ConnContext hook that HeadFromContext needs, and keep-alive for
+// everything that is not /api/v2. Serve it on listeners from
+// Conns.Listener.
+func NewServer(h http.Handler, cfg ServerConfig) *http.Server {
+	rt := cfg.ReadTimeout
+	if rt <= 0 {
+		rt = DefaultReadTimeout
+	}
+	it := cfg.IdleTimeout
+	if it <= 0 {
+		it = 2 * time.Minute
+	}
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: rt,
+		ReadTimeout:       rt,
+		IdleTimeout:       it,
+		MaxHeaderBytes:    MaxHeadBytes,
+		ConnContext:       ConnContext,
+		ErrorLog:          cfg.ErrorLog,
+	}
+}
+
+// Dispatch sends every request whose path IsAPIPath to api and everything
+// else to rest, so that no http.ServeMux ever sees an /api/v2 target (it
+// would redirect while cleaning the path, SPEC T1).
+func Dispatch(api, rest http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if IsAPIPath(r.URL.Path) {
+			api.ServeHTTP(w, r)
+			return
+		}
+		rest.ServeHTTP(w, r)
+	})
+}
+
 // HTTPHandler adapts a compat Server to net/http: it reads the whole body
 // (at most maxBody bytes), calls the handler and writes the response with
 // explicit Content-Length, Access-Control-Allow-Origin: * and
 // Connection: close, never chunked or compressed (SPEC T4, T5, T9).
 //
-// Known limits of this path (ADR 0001): net/http answers an HTTP/1.0
-// request with an HTTP/1.0 status line and rejects a missing Host or a raw
-// space before the handler runs; it drops Content-Length on 204. The M1
-// request-head repair listener addresses the first group.
+// A body declared larger than maxBody is not read at all: the request is
+// marked BodyTooLarge (413, SPEC I7), no "100 Continue" is sent, and the
+// connection is closed after the reply; the lingering close of Conn drains
+// what the client still sends. A chunked body is read up to maxBody+1
+// bytes. Requests arrive here only after the head repair of Conn (HTTP/1.0
+// /api/v2 requests are seen as HTTP/1.1; Proto reports the version the
+// client sent).
 func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received := now()
 		limit := maxBody()
-		body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 		req := &compat.Request{
 			Method:      r.Method,
 			Path:        r.URL.EscapedPath(),
@@ -41,14 +103,22 @@ func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Hand
 			RemoteAddr:  r.RemoteAddr,
 			Received:    received,
 		}
-		switch {
-		case err != nil:
-			// A broken body read (timeout, reset) gets no answer worth
-			// sending; treat it like an empty body.
-		case int64(len(body)) > limit:
+		if h, ok := HeadFromContext(r.Context()); ok && h.Upgraded {
+			req.Proto = h.Proto
+		}
+		if r.ContentLength > limit {
 			req.BodyTooLarge = true
-		default:
-			req.Body = body
+		} else {
+			body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+			switch {
+			case err != nil:
+				// A broken body read (timeout, reset) gets no answer worth
+				// sending; treat it like an empty body.
+			case int64(len(body)) > limit:
+				req.BodyTooLarge = true
+			default:
+				req.Body = body
+			}
 		}
 		resp := s.Serve(r.Context(), req)
 		WriteHTTP(w, resp)
@@ -56,6 +126,8 @@ func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Hand
 }
 
 // WriteHTTP writes resp through net/http with the fixed /api/v2 headers.
+// net/http removes Content-Length from a 204 (RFC 9110 section 8.6; SPEC
+// T10 as amended).
 func WriteHTTP(w http.ResponseWriter, resp compat.Response) {
 	h := w.Header()
 	if resp.ContentType != "" {

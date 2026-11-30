@@ -19,7 +19,10 @@ var ForbiddenHeaders = []string{
 }
 
 // CheckTransport checks the invariants every /api/v2 response must satisfy
-// whatever the request was (SPEC 1.1 T3, T4, T5, T9 and T15).
+// whatever the request was (SPEC 1.1 T3, T4, T5, T9 and T15). A 204 is the
+// one exception to "Content-Length on every response": SPEC T10 as amended
+// in M1 follows RFC 9110 section 8.6, so a 204 must carry no Content-Length
+// and no body.
 func CheckTransport(r *Response) []string {
 	var errs []string
 	if !strings.HasPrefix(r.StatusLine, "HTTP/1.1 ") {
@@ -27,6 +30,13 @@ func CheckTransport(r *Response) []string {
 	}
 	cl, ok := r.Get("Content-Length")
 	switch {
+	case r.Status == 204:
+		if ok {
+			errs = append(errs, fmt.Sprintf("T10: Content-Length %q on a 204 response", cl))
+		}
+		if len(r.Body) > 0 {
+			errs = append(errs, fmt.Sprintf("T10: %d body bytes after a 204 response", len(r.Body)))
+		}
 	case !ok:
 		errs = append(errs, "T4: no Content-Length header")
 	case r.Count("Content-Length") > 1:
