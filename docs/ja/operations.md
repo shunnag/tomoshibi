@@ -22,7 +22,7 @@ Tomoshibi のデータは、すべて 1 つのフォルダー（データディ�
 |---|---|
 | Docker | ボリューム `tomoshibi-data`（コンテナの中では `/data`） |
 | プログラム単体（Linux・Raspberry Pi の systemd） | `/var/lib/tomoshibi` |
-| Windows・Mac でプログラムを直接起動 | `--data` で指定したフォルダー（指定しないときは、起動したフォルダーの中の `tomoshibi-data`） |
+| Windows・Mac・Linux でプログラムを直接起動（systemd を使わない） | `--data` で指定したフォルダー（指定しないときは、起動したフォルダーの中の `tomoshibi-data`） |
 
 データディレクトリの中身:
 
@@ -193,7 +193,7 @@ Tomoshibi のウィンドウで `Ctrl` + `C` を押して止めます。
 .\tomoshibi.exe serve --data .\tomoshibi-data
 ```
 
-今のデータは、同じフォルダーの `.tomoshibi-previous-` で始まる名前のフォルダーに残ります（名前は「復元前のデータ / Previous data:」の行に表示されます）。うまく動いたことを確かめたら、エクスプローラーで消せます。Mac でプログラムを直接起動している場合も、`.\tomoshibi.exe` を `./tomoshibi` にして、同じコマンドで戻せます（今のデータは `.tomoshibi-restore-` で始まる名前のフォルダーに残ります）。
+今のデータは、同じフォルダーの `.tomoshibi-previous-` で始まる名前のフォルダーに残ります（名前は「復元前のデータ / Previous data:」の行に表示されます）。うまく動いたことを確かめたら、エクスプローラーで消せます。Mac や Linux でプログラムを直接起動している（systemd を使わない）場合も、`.\tomoshibi.exe` を `./tomoshibi` にして、同じコマンドで戻せます（今のデータは `.tomoshibi-restore-` で始まる名前のフォルダーに残ります）。
 
 #### 手作業で戻す
 
@@ -302,7 +302,7 @@ Tomoshibi の設定は 2 種類あります。
 
 | 設定 | 環境変数 | 例 | 意味 |
 |---|---|---|---|
-| `server.public_url` | `TOMOSHIBI_SERVER_PUBLIC_URL` | `https://tomoshibi.example.com` | 画面の正式なアドレス。メールのリンクなどに使います |
+| `server.public_url` | `TOMOSHIBI_SERVER_PUBLIC_URL` | `https://tomoshibi.example.com` | 画面の正式なアドレス（利用者がブラウザーで開くアドレス）。メールのリンクなどにも使います |
 | `http.listen` | `TOMOSHIBI_HTTP_LISTEN` | `:8080` | 待ち受けるアドレスとポート（既定は `:80`） |
 | `tls.mode` | `TOMOSHIBI_TLS_MODE` | `acme` | HTTPS の方法（`off`、`acme`、`selfsigned`、`files`） |
 | `tls.domains` | `TOMOSHIBI_TLS_DOMAINS` | `tomoshibi.example.com` | HTTPS の証明書の名前 |
@@ -313,7 +313,7 @@ Tomoshibi の設定は 2 種類あります。
 
 オンとオフの設定は `true` と `false` で書きます。
 
-> **`server.public_url` を決めるときの注意:** 決めたアドレス以外（たとえば `http://localhost/`）で画面を開くと、安全のための確認で、ログインや保存ができなくなります。決めたら、画面はいつもそのアドレスで開いてください。LAN の中だけで使うときは、ふつうは決めなくてかまいません。
+> **`server.public_url` を決めるときの注意:** 決めたアドレス以外（たとえば `http://localhost/`）で画面を開くと、安全のための確認で、ログインや保存ができなくなります（「この操作は許可されていません。」と表示されます）。決めたら、画面はいつもそのアドレスで開いてください。80 番以外のポートで開くときは、`http://192.168.1.10:8080` のようにポート番号まで書きます。LAN の中だけで使うときは、ふつうは決めなくてかまいません。
 
 <!-- fix-auth: public_url -->
 > **`server.public_url` を決めていないとき:** 決めていない間は、ブラウザが送るホスト名をそのまま信用します。ほかの機器から接続できるアドレスで待ち受けているときは、「管理」→「システム」に注意が表示されます。LAN の中でも、決められるときは決めてください。また、最初のセットアップは、サーバーの IP アドレス（例: `http://192.168.1.10/setup`）、`localhost`、または `server.public_url` のホスト名で開いたときだけ完了できます。`http://raspberrypi.local/` のような名前で開いたときは、IP アドレスで開き直すか、`server.public_url` を決めてください。
@@ -379,7 +379,7 @@ services:
 sudo systemctl edit tomoshibi
 ```
 
-開いたエディターに、次の 2 行を書いて保存します。
+エディターが開きます。`### Anything between here and the comment below will become the contents of the drop-in file` の行と、`### Edits below this comment will be discarded` の行の間に、次の 2 行を書いて保存します（`nano` の場合は `Ctrl` + `O`、`Enter` で保存し、`Ctrl` + `X` で閉じます）。ほかの場所に書くと、保存されません。
 
 ```text
 [Service]
@@ -408,10 +408,10 @@ $env:TOMOSHIBI_INSTANCE_NAME = "理科室の Tomoshibi"
 | 動かし方 | コマンド |
 |---|---|
 | Docker | `docker compose logs --tail 100`（`deploy/compose` フォルダーで） |
-| systemd | `journalctl -u tomoshibi -n 100` |
-| Windows | Tomoshibi を起動したウィンドウに表示されます |
+| systemd | `sudo journalctl -u tomoshibi -n 100` |
+| Windows、またはプログラムを直接起動した場合 | Tomoshibi を起動したウィンドウ（ターミナル）に表示されます |
 
-新しいログを流し続けて見るときは、Docker は `docker compose logs -f`、systemd は `journalctl -u tomoshibi -f` を使います（`Ctrl` + `C` で終わります）。
+新しいログを流し続けて見るときは、Docker は `docker compose logs -f`、systemd は `sudo journalctl -u tomoshibi -f` を使います（`Ctrl` + `C` で終わります）。systemd のログは、`sudo` を付けないと `-- No entries --` と表示されて見えないことがあります。
 Docker のログは、10 MB のファイル 3 つまで残ります。
 原因を調べるために、もっと細かいログがほしいときは、`log.level` を `debug` にします（環境変数 `TOMOSHIBI_LOG_LEVEL=debug`。[4 節](#4-設定を変える環境変数設定ファイル)）。終わったら元に戻します。
 
@@ -421,7 +421,8 @@ Docker のログは、10 MB のファイル 3 つまで残ります。
 |---|---|
 | `tomoshibi started` | 起動しました。`listen=` が待ち受けているアドレス、`data=` がデータディレクトリです |
 | `first-run setup` と `setup_code=` | 最初のセットアップのコードです |
-| `*** ポート :80 を使えません` | 80 番ポートをほかのソフトが使っているので、8080 番で動いています（[困ったとき](faq.md#80-番ポートが使えない)） |
+| `*** ポート :80 を使えません` | 80 番ポートをほかのソフトが使っているか、80 番を使う権限がないので、8080 番で動いています（[困ったとき](faq.md#80-番ポートが使えない)） |
+| `server.public_url is not set although other hosts can reach this server` | 画面の正式なアドレス（`server.public_url`）が決まっていない、という注意です（[4 節](#4-設定を変える環境変数設定ファイル)） |
 | `repeated wrong keys from one client` | 間違ったキーの送信がくり返されています（[困ったとき](faq.md#デバイスに-403-forbidden-が返る)） |
 | `free space on the data volume is below storage.min_free_bytes` | ディスクの空きが足りません（[6 節](#6-ディスクの空き容量)） |
 | `ACME certificate ready` | HTTPS の証明書を取得しました |

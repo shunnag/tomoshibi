@@ -14,7 +14,7 @@ Ambient 用に書いたデバイスのプログラムを、そのまま（また
 |---|---|
 | [Docker で始める](quickstart-docker.md) | Windows・Mac・Linux のパソコンで、手軽に動かしたい人（おすすめ） |
 | [Windows で動かす](quickstart-windows.md) | Docker を入れずに、Windows のパソコン 1 台で試したい人 |
-| [Raspberry Pi で動かす](quickstart-raspberrypi.md) | 小さなコンピューターを、データ受信専用のサーバーにしたい人 |
+| [Raspberry Pi・Linux で動かす](quickstart-raspberrypi.md) | Raspberry Pi や Linux（Debian・Ubuntu）のパソコンを、データ受信専用のサーバーにしたい人。Docker なしでも動かせます |
 | [VPS/クラウドで動かす（独自ドメイン＋HTTPS）](quickstart-vps.md) | インターネットから使いたい人、携帯回線やクラウドからデータを送りたい人 |
 
 ## 使う

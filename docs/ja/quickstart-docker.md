@@ -52,6 +52,8 @@ TOMOSHIBI_IMAGE=ghcr.io/shunnag/tomoshibi:latest
 
 `.env` を作らないときは、このフォルダーのソースコードからイメージを作ります（1 回目は数分かかります）。
 
+> **お知らせ:** Tomoshibi は最初のリリースの準備中です。公開イメージがまだないときは、`TOMOSHIBI_IMAGE` の行の `#` を消さずに（または `.env` を作らずに）進み、ソースコードからイメージを作ります。
+
 ## 2. 起動する
 
 ```sh
@@ -95,13 +97,15 @@ docker compose logs | Select-String setup_code
 tomoshibi-1  | time=... level=WARN msg="first-run setup: ..." setup_code=ABCD-EFGH-JKMN-PQRS-TUVW url=http://localhost:8080/setup file=/data/setup-code.txt
 ```
 
+ログ全体（`docker compose logs`）には、`server.public_url is not set although other hosts can reach this server` という行も出ます。画面の正式なアドレスがまだ決まっていない、という注意です。`localhost` や IP アドレスで開くなら、気にしなくてかまいません（[5 節](#5-ほかのパソコンやスマートフォンから開く)）。
+
 ログの中の `url=` はコンテナの中の番号（8080）です。パソコンのブラウザーでは、次のアドレスを使います。
 
 1. ブラウザーで <http://localhost/> を開きます。「初期セットアップ」の画面が表示されます。
 2. 「セットアップコード」に、さきほどのコードを入力します。
-3. 管理者の「メールアドレス」「パスワード」「パスワード（確認）」を入力します。パスワードは 8 文字以上にします。
+3. 管理者の「メールアドレス」「パスワード」「パスワード（確認）」を入力します。パスワードは 8 文字以上で、メールアドレスと同じものは使えません。「表示名（任意）」は空欄でもかまいません。
 4. 「タイムゾーン」は、日本で使うなら `Asia/Tokyo` のままにします。
-5. 「地図の背景」は、インターネットにつながる環境なら「OpenStreetMap を使う」を選びます。
+5. 「地図の背景」は、はじめは「OpenStreetMap を使う」が選ばれています。インターネットにつながらない場所で使うときは、「使わない（インターネットにつながない環境向け）」を選びます。
 6. 「管理者アカウントを作成」を押します。
 
 作成すると、そのままログインした状態になり、「マイチャネル」の画面が表示されます。セットアップコードは、この 1 回で使えなくなります。
@@ -126,6 +130,23 @@ IP アドレスは次のように調べます。
 | Linux | `hostname -I` | 最初の数字 |
 
 デバイスの送信先もこの IP アドレスにするので、ルーターの設定で、このパソコンにいつも同じ IP アドレスを割り当てておきます（「DHCP 固定割り当て」「IP アドレス予約」などと呼ばれます）。
+
+### 名前で開きたいとき（server.public_url）
+
+画面の正式なアドレス（`server.public_url`）を決めていない間は、最初のセットアップ（管理者を作る）を、IP アドレスか `localhost` で開いたときだけ完了できます。`http://my-pc.local/` のような名前で開くと、「このアドレスではセットアップできません。」と表示されます。IP アドレスで開き直してください。
+
+いつも名前で開きたいときは、その名前を `server.public_url` に決めます。`deploy/compose` フォルダーに `compose.override.yaml` を作り、次のように書いてから `docker compose up -d` を実行します（`http://my-pc.local` は、ブラウザーで開くアドレスに変えます。80 番以外のポートで開くときは、`:8080` のようにポート番号まで書きます）。
+
+```yaml
+services:
+  tomoshibi:
+    environment:
+      TOMOSHIBI_SERVER_PUBLIC_URL: "http://my-pc.local"
+```
+
+すでに `compose.override.yaml` があるとき（下の「LAN の中で HTTPS を使う」の設定など）は、同じファイルの `tomoshibi:` の下に `environment:` の 2 行を書き足します。
+
+決めたあとは、画面をいつもそのアドレスで開きます。ほかのアドレス（IP アドレスや `localhost`）で開くと、ログインや保存のときに「この操作は許可されていません。」と表示されます。くわしくは [運用ガイド](operations.md#4-設定を変える環境変数設定ファイル) を見てください。
 
 ## 6. 使い始める
 
@@ -287,4 +308,4 @@ docker compose down -v --rmi all
 - [Ambient からの移行](migration.md)
 - [運用ガイド（バックアップ・復元・アップデート・設定）](operations.md)
 - [VPS/クラウドで動かす（独自ドメイン＋HTTPS）](quickstart-vps.md)
-- [Raspberry Pi で Tomoshibi を動かす](quickstart-raspberrypi.md)
+- [Raspberry Pi・Linux で Tomoshibi を動かす](quickstart-raspberrypi.md)

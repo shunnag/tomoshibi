@@ -41,7 +41,7 @@ Ambient 用に書いたデバイスのプログラムは、そのまま（また
 | 方法 | 向いている人 | 手引き |
 |---|---|---|
 | 1. Docker | Windows・Mac・Linux のパソコンで手軽に（おすすめ） | [Docker で始める](docs/ja/quickstart-docker.md) |
-| 2. プログラム単体 | Docker を入れずに、Windows のパソコンや Raspberry Pi で | [Windows で動かす](docs/ja/quickstart-windows.md)、[Raspberry Pi で動かす](docs/ja/quickstart-raspberrypi.md) |
+| 2. プログラム単体 | Docker を入れずに、Windows のパソコンや Raspberry Pi、Linux のパソコンで | [Windows で動かす](docs/ja/quickstart-windows.md)、[Raspberry Pi・Linux で動かす](docs/ja/quickstart-raspberrypi.md) |
 | 3. VPS・クラウド | インターネットから使う、独自ドメインと HTTPS で | [VPS/クラウドで動かす](docs/ja/quickstart-vps.md) |
 
 どの方法でも、最初に起動したときに表示される「セットアップコード」を画面に入力して、管理者のアカウントを作ります。
