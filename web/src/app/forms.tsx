@@ -69,6 +69,8 @@ export function fieldMessage(
       return t.errors.passwordTooCommon;
     case "equals_email":
       return t.errors.passwordEqualsEmail;
+    case "private_target":
+      return t.errors.privateTarget;
     case "invalid":
       if (field === "email") {
         return t.errors.invalidEmail;

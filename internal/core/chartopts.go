@@ -211,6 +211,20 @@ func normalizeOptions(in map[string]any) (map[string]any, []domain.FieldError) {
 	return out, bad
 }
 
+// MaxChartPoints is the largest point count n of a chart (the n
+// descriptor of web/src/features/charts/options.ts).
+const MaxChartPoints = 6000
+
+// chartPointCap is the largest n a chart may store: MaxChartPoints, and no
+// more than read.max_rows, the most rows one tile read returns. The chart
+// dialog applies the same cap and says so.
+func chartPointCap(maxRows int64) int64 {
+	if maxRows <= 0 || maxRows > MaxChartPoints {
+		return MaxChartPoints
+	}
+	return maxRows
+}
+
 // optionsCheck says which rules of SPEC 4.7 apply to a merged option
 // object: the rules whose members the request changed, so that stored
 // legacy objects never block an unrelated edit.
@@ -268,8 +282,8 @@ func validateOptions(o map[string]any, c optionsCheck) []domain.FieldError {
 		}
 	}
 	if c.touched("n") {
-		if n, ok := num("n"); ok && c.maxRows > 0 && n > float64(c.maxRows) {
-			add("n", "too_large", fmt.Sprintf("at most %d", c.maxRows))
+		if n, ok := num("n"); ok && n > float64(chartPointCap(c.maxRows)) {
+			add("n", "too_large", fmt.Sprintf("at most %d", chartPointCap(c.maxRows)))
 		}
 	}
 	for _, axis := range []string{"v0", "v1"} {

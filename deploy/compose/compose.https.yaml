@@ -22,17 +22,12 @@ services:
       # compose.yaml の "80:8080" に加えて、443 -> コンテナの 8443 (HTTPS)。
       # In addition to "80:8080" of compose.yaml: host 443 -> container 8443 (HTTPS).
       - "443:8443"
-    command:
-      - serve
-      - --listen
-      - ":8080"
-      - --data
-      - /data
-      - --tls-listen
-      - ":8443"
-      - --tls-mode
-      - acme
-      - --tls-domain
-      - ${TOMOSHIBI_DOMAIN}
-      - --tls-email
-      - ${TOMOSHIBI_EMAIL}
+    environment:
+      # Let's Encrypt (ACME) で証明書を取ります / certificates from Let's Encrypt (ACME).
+      TOMOSHIBI_TLS_MODE: acme
+      # .env の TOMOSHIBI_DOMAIN と TOMOSHIBI_EMAIL を使います (複数のドメインは "," で区切ります)。
+      # TOMOSHIBI_DOMAIN and TOMOSHIBI_EMAIL of .env (several domains: comma-separated).
+      TOMOSHIBI_TLS_DOMAINS: ${TOMOSHIBI_DOMAIN}
+      TOMOSHIBI_TLS_EMAIL: ${TOMOSHIBI_EMAIL}
+      # コンテナの中の HTTPS のポート / HTTPS port inside the container.
+      TOMOSHIBI_HTTP_TLS_LISTEN: ":8443"

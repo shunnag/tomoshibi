@@ -35,10 +35,23 @@ services:
       - tomoshibi-data:/data
     environment:
       TZ: Asia/Tokyo
-      # 次の設定例は、環境変数からの設定読み込みが実装されると有効になります (準備中)。
-      # Samples below take effect once settings are read from the environment (not yet).
-      # TOMOSHIBI_LOG_LEVEL: debug
+      # Tomoshibi の設定は環境変数 TOMOSHIBI_<キー> でも指定できます (キーを大文字にし、
+      # "." を "_" にした名前。一覧: docker compose run --rm tomoshibi config defaults)。
+      # 使うときは行頭の # を消します。画面の「管理 > 設定」で変えられる設定をここで
+      # 指定すると、その値に固定され、画面では変えられなくなります。
+      # 今の値とその設定元: docker compose exec tomoshibi /usr/local/bin/tomoshibi config show
+      # Settings can also be environment variables TOMOSHIBI_<KEY> (the key
+      # upper-cased, "." as "_"; list: docker compose run --rm tomoshibi config defaults).
+      # Uncomment to use. A setting of the admin settings page given here is
+      # pinned: it applies and the page shows it read-only.
+      # Effective values and their sources: docker compose exec tomoshibi /usr/local/bin/tomoshibi config show
+      #
+      # 画面の URL (メールのリンクなど) / canonical URL of the web UI (links in e-mail):
       # TOMOSHIBI_SERVER_PUBLIC_URL: http://192.0.2.10
+      # ログを詳しくする / more detailed logs:
+      # TOMOSHIBI_LOG_LEVEL: debug
+      # LAN の中の Webhook (Node-RED など) に通知する / allow notifications to LAN webhooks (Node-RED):
+      # TOMOSHIBI_NOTIFY_ALLOW_PRIVATE: "true"
     stop_grace_period: 20s
     logging:
       # ログが際限なく増えないようにします / keep the container log bounded.

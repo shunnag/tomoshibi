@@ -47,6 +47,8 @@ export const en: Messages = {
     passwordTooCommon: "This password is too common. Choose one that is harder to guess.",
     passwordEqualsEmail: "The password cannot be the e-mail address.",
     invalidTimezone: "Unknown time zone name (for example Asia/Tokyo).",
+    privateTarget:
+      "This is an address inside a local network (a private address). The server sends there only when an administrator allows notifications to private addresses in Admin > Settings.",
   },
   setup: {
     title: "First-run setup",
@@ -381,6 +383,10 @@ export const en: Messages = {
     needsLocation: "This channel has no location. Enter one in the channel settings.",
     needsPhoto: "This channel has no photo. Enter a photo link in the channel settings.",
     nameHelp: "Up to 32 characters. When empty, the header shows the field name or a number.",
+    nHint:
+      "1 to {max} points. The limit is the administrator's “Rows per read” setting (read.max_rows); charts take at most 6000.",
+    nOverCap:
+      "{n} points is more than the limit of {max}: the chart shows only the newest {max}. Enter {max} or less to save.",
     fields: "Data shown",
     fieldNamed: "{name} (d{n})",
     fieldNone: "Not shown",
@@ -762,6 +768,17 @@ export const en: Messages = {
     bootstrapTitle: "Start-up settings (read-only)",
     bootstrapLead:
       "Set by command-line options, environment variables or tomoshibi.toml. Restart the server to change them.",
+    pinnedNote:
+      "Set at start-up by {source} (read-only here). To change it, edit it there and restart the server.",
+    sourceLabel: "Source: {source}",
+    source: {
+      default: "default",
+      database: "saved on this page",
+      file: "configuration file {name}",
+      fileLine: "configuration file {name}, line {line}",
+      env: "environment variable {name}",
+      flag: "command-line option {name}",
+    },
     smtpTestTitle: "Test e-mail",
     smtpTestLead: "Send a test e-mail with the saved e-mail settings.",
     smtpTestTo: "Send to",
@@ -1196,7 +1213,7 @@ export const en: Messages = {
       "smtp.password": "SMTP password",
       "smtp.from": "Sender address",
       "smtp.tls": "Transport security",
-      "notify.allow_private_targets": "Private webhook targets",
+      "notify.allow_private": "Allow notifications to private (LAN) addresses",
       "backup.schedule": "Automatic backups",
       "backup.keep_daily": "Daily snapshots kept",
       "backup.keep_weekly": "Weekly snapshots kept",
@@ -1270,8 +1287,8 @@ export const en: Messages = {
       "smtp.password": "SMTP password (encrypted at rest).",
       "smtp.from": "Sender address.",
       "smtp.tls": "SMTP transport security.",
-      "notify.allow_private_targets":
-        "Allow webhook targets in private address ranges (loopback, link-local and metadata are always refused).",
+      "notify.allow_private":
+        "When on, notifications may go to webhooks inside your network, such as Node-RED, at private addresses (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 100.64.x.x, fd00::/8 and the like). Users add their own notification targets, so this lets them make the server send requests to devices and admin pages on your network: turn it on only when you trust the users. Loopback (127.0.0.1), link-local (169.254.x.x, fe80::) and cloud metadata addresses are always refused.",
       "backup.schedule": "Automatic snapshot schedule.",
       "backup.keep_daily": "Daily snapshots kept.",
       "backup.keep_weekly": "Weekly snapshots kept.",

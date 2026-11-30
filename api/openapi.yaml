@@ -4294,7 +4294,7 @@ components:
         tier:
           type: "string"
           enum: ["runtime", "bootstrap"]
-          description: "runtime: editable here; bootstrap: set at start-up (flags, environment, tomoshibi.toml), read-only"
+          description: "runtime: editable here unless pinned; bootstrap: set at start-up (flags, environment, tomoshibi.toml), read-only"
         value:
           type: ["boolean", "integer", "string"]
           description: "Current value; \"\" for a secret setting"
@@ -4319,7 +4319,7 @@ components:
           description: "A per-channel or per-user override exists"
         pinned:
           type: "boolean"
-          description: "Set in tomoshibi.toml or the environment; read-only"
+          description: "Set at start-up (tomoshibi.toml, the environment or a flag); read-only. Always true for bootstrap values"
         secret:
           type: "boolean"
           description: "Never shown after being set; stored encrypted"
@@ -4332,7 +4332,26 @@ components:
           type: "string"
         spec:
           type: "string"
+        source:
+          "$ref": "#/components/schemas/SettingSource"
       required: ["key", "tier", "value", "default", "kind", "pinned", "stored"]
+      additionalProperties: false
+    SettingSource:
+      type: "object"
+      description: "Where the value of a setting came from"
+      properties:
+        kind:
+          type: "string"
+          enum: ["default", "database", "file", "env", "flag"]
+          description: "default; database: stored from this page; file: tomoshibi.toml; env: environment variable; flag: command-line flag"
+        name:
+          type: "string"
+          description: "file: its path; env: the variable (TOMOSHIBI_...); flag: the flag (--...)"
+        line:
+          type: "integer"
+          minimum: 1
+          description: "file: the line of the key"
+      required: ["kind"]
       additionalProperties: false
     AdminChannelPage:
       type: "object"

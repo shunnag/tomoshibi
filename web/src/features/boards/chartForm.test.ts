@@ -4,7 +4,15 @@ import { describe, expect, it } from "vitest";
 import { chartTypeSpecs } from "../charts/options";
 import { en } from "../../i18n/en";
 import { ja } from "../../i18n/ja";
-import { chartBody, formOf, newForm, retype, validateForm, type ChartForm } from "./chartForm";
+import {
+  chartBody,
+  formOf,
+  newForm,
+  pointCap,
+  retype,
+  validateForm,
+  type ChartForm,
+} from "./chartForm";
 import { chartLabel } from "../charts/labels";
 import type { Schemas } from "../../api";
 
@@ -156,5 +164,23 @@ describe("chart form", () => {
     expect(map.values.n).toBe("50");
     const scatter = retype(f, "scatter");
     expect(scatter.fields.slice(0, 2)).toEqual(["0", "1"]);
+  });
+});
+
+describe("point count cap", () => {
+  it("is read.max_rows, at most 6000", () => {
+    expect(pointCap({ max: 6000 }, 3000)).toBe(3000);
+    expect(pointCap({ max: 6000 }, 10000)).toBe(6000);
+    expect(pointCap({}, 500)).toBe(500);
+    const line = newForm("line", 70001);
+    line.fields = line.fields.map((v, i) => (i === 0 ? "0" : v));
+    const withN = (n: string) => ({ ...line, values: { ...line.values, n } });
+    expect(validateForm(withN("6000"), 10000)).toEqual([]);
+    expect(validateForm(withN("6001"), 10000)).toEqual([
+      { key: "n", code: "range", min: 1, max: 6000 },
+    ]);
+    expect(validateForm(withN("3001"), 3000)).toEqual([
+      { key: "n", code: "range", min: 1, max: 3000 },
+    ]);
   });
 });

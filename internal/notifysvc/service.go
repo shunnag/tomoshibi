@@ -9,7 +9,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/mail"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -187,6 +186,10 @@ func (s *Service) validate(ctx context.Context, t domain.NotifyTarget, p target.
 		ev := notify.TestEvent(s.clock.Now(), "en")
 		policy := s.worker.policy()
 		if _, err := target.Build(ctx, t, p, ev, policy, ""); err != nil {
+			if errors.Is(err, notify.ErrPrivateTarget) {
+				return domain.Invalid("param", "private_target",
+					"a private (LAN) address: this server sends to those only when the administrator allows them (notify.allow_private)")
+			}
 			field, msg := "param", "not a URL this server may send to (http or https, no address of this server or its network)"
 			if t.Service == domain.ServiceLine {
 				msg = "a channel access token of the LINE Messaging API"
@@ -362,7 +365,7 @@ func (s *Service) Test(ctx context.Context, a domain.Actor, id int64) (Result, e
 	case derr != nil:
 		item.State, res.Detail = domain.OutboxFailed, derr.Error()
 	default:
-		item.State, res.Detail = domain.OutboxFailed, "HTTP "+strconv.Itoa(status)
+		item.State, res.Detail = domain.OutboxFailed, notify.StatusText(status)
 	}
 	item.LastError = res.Detail
 	if _, err := s.store.Notify().Enqueue(ctx, item); err != nil {

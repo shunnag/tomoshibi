@@ -506,3 +506,32 @@ func TestChannelDeleteKeysDeviceKeysData(t *testing.T) {
 		t.Fatalf("second delete: %v", err)
 	}
 }
+
+// TestChartPointCap: a chart stores at most read.max_rows points, and never
+// more than 6000 (the chart option contract), whatever read.max_rows is.
+func TestChartPointCap(t *testing.T) {
+	for _, tc := range []struct {
+		maxRows int
+		ok, bad float64
+		limit   string
+	}{
+		{3000, 3000, 3001, "at most 3000"},
+		{100, 100, 101, "at most 100"},
+		{10000, 6000, 6001, "at most 6000"},
+	} {
+		n := newNative(t, map[string]any{config.KeyReadMaxRows: tc.maxRows})
+		ctx := t.Context()
+		c := n.create(n.owner).Channel
+		if _, err := n.bd.CreateChart(ctx, n.owner, c.DefaultBoard, core.ChartInput{Channel: &c.ID,
+			Opts: map[string]any{"d1": "0", "n": tc.ok}}); err != nil {
+			t.Errorf("read.max_rows %d, n %v: %v", tc.maxRows, tc.ok, err)
+		}
+		_, err := n.bd.CreateChart(ctx, n.owner, c.DefaultBoard, core.ChartInput{Channel: &c.ID,
+			Opts: map[string]any{"d1": "0", "n": tc.bad}})
+		var inv *domain.InvalidError
+		if !errors.As(err, &inv) || len(inv.Fields) != 1 || inv.Fields[0].Field != "options/n" ||
+			inv.Fields[0].Code != "too_large" || inv.Fields[0].Message != tc.limit {
+			t.Errorf("read.max_rows %d, n %v: %v", tc.maxRows, tc.bad, err)
+		}
+	}
+}

@@ -186,6 +186,15 @@ function numberOf(s: string | boolean | undefined): number | null {
   return Number.isFinite(n) ? n : NaN;
 }
 
+/**
+ * pointCap is the largest point count n a chart may have: the n descriptor's
+ * maximum (6000), and no more than read.max_rows, the most rows one tile
+ * read returns (the server applies the same cap).
+ */
+export function pointCap(field: { max?: number }, maxRows: number): number {
+  return Math.min(field.max ?? maxRows, maxRows);
+}
+
 /** validateForm applies the rules of SPEC 4.7 (the server checks them again). */
 export function validateForm(f: ChartForm, maxRows: number): FormProblem[] {
   const spec = chartTypeSpec(f.type);
@@ -229,7 +238,7 @@ export function validateForm(f: ChartForm, maxRows: number): FormProblem[] {
     if (v === null) {
       continue;
     }
-    const max = o.key === "n" ? Math.min(o.max ?? maxRows, maxRows) : o.max;
+    const max = o.key === "n" ? pointCap(o, maxRows) : o.max;
     if (Number.isNaN(v)) {
       out.push({ key: o.key, code: "number" });
     } else if ((o.step === 1 || o.key === "n") && !Number.isInteger(v)) {

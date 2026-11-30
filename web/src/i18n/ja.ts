@@ -47,6 +47,8 @@ export const ja = {
     passwordTooCommon: "よく使われるパスワードは使えません。推測されにくいものにしてください。",
     passwordEqualsEmail: "メールアドレスと同じパスワードは使えません。",
     invalidTimezone: "タイムゾーンの名前が正しくありません（例: Asia/Tokyo）。",
+    privateTarget:
+      "LAN の中のアドレス（プライベートアドレス）です。このサーバーは、管理者が「管理 > 設定」で LAN の中への通知を許可したときだけ、ここへ送ります。",
   },
   setup: {
     title: "初期セットアップ",
@@ -382,6 +384,10 @@ export const ja = {
     needsPhoto:
       "このチャネルには写真が設定されていません。チャネルの設定で写真のリンクを入力してください。",
     nameHelp: "32 文字まで。空欄のときは、データの項目名などが見出しになります。",
+    nHint:
+      "1〜{max} 件。上限は、管理者が設定する「1 回に読み出す最大件数」（read.max_rows）です（グラフは 6000 件まで）。",
+    nOverCap:
+      "{n} 件は上限の {max} 件を超えています。グラフには新しい方から {max} 件だけ表示されます。保存するには {max} 以下にしてください。",
     fields: "表示するデータ",
     fieldNamed: "{name}（d{n}）",
     fieldNone: "表示しない",
@@ -761,6 +767,17 @@ export const ja = {
     bootstrapTitle: "起動時の設定（変更不可）",
     bootstrapLead:
       "起動オプション・環境変数・tomoshibi.toml で決まる値です。変えるときはサーバーを再起動します。",
+    pinnedNote:
+      "起動時に {source} で決まっています（この画面では変えられません）。変えるときは、そこを書きかえてサーバーを再起動します。",
+    sourceLabel: "設定元: {source}",
+    source: {
+      default: "既定値",
+      database: "この画面で保存した値",
+      file: "設定ファイル {name}",
+      fileLine: "設定ファイル {name} の {line} 行目",
+      env: "環境変数 {name}",
+      flag: "起動オプション {name}",
+    },
     smtpTestTitle: "テストメール",
     smtpTestLead: "保存済みのメール設定で、テストメールを送ります。",
     smtpTestTo: "送り先",
@@ -1195,7 +1212,7 @@ export const ja = {
       "smtp.password": "パスワード",
       "smtp.from": "送信元アドレス",
       "smtp.tls": "暗号化",
-      "notify.allow_private_targets": "社内ネットワークへの通知を許可する",
+      "notify.allow_private": "LAN の中（プライベートアドレス）への通知を許可する",
       "backup.schedule": "自動バックアップ",
       "backup.keep_daily": "残す日ごとのバックアップ",
       "backup.keep_weekly": "残す週ごとのバックアップ",
@@ -1274,8 +1291,8 @@ export const ja = {
       "smtp.password": "SMTP サーバーのパスワードです。暗号化して保存します。",
       "smtp.from": "送るメールの差出人のアドレスです。",
       "smtp.tls": "SMTP サーバーとの通信を暗号化する方法です。",
-      "notify.allow_private_targets":
-        "Webhook の送り先にプライベートアドレスを使えるようにします（ループバック、リンクローカル、メタデータのアドレスは常に拒否します）。",
+      "notify.allow_private":
+        "オンにすると、Node-RED など LAN の中の Webhook（10.x.x.x、172.16〜31.x.x、192.168.x.x、100.64.x.x、fd00::/8 などのプライベートアドレス）に通知を送れます。通知先は利用者が自分で登録できるので、オンにすると、LAN の中の機器や管理画面へこのサーバーからリクエストを送られるおそれがあります。利用者を信頼できるときだけオンにしてください。ループバック（127.0.0.1 など）、リンクローカル（169.254.x.x、fe80::）、クラウドのメタデータのアドレスは、この設定にかかわらず常に拒否します。",
       "backup.schedule": "自動でスナップショットを作る間隔です。",
       "backup.keep_daily": "自動で作った日ごとのスナップショットを残す数です。",
       "backup.keep_weekly": "自動で作った週ごとのスナップショットを残す数です。",

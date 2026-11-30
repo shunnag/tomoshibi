@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -25,7 +24,6 @@ import (
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/tlsx"
 	"github.com/shunnag/tomoshibi/internal/webui"
-	"github.com/shunnag/tomoshibi/internal/wire"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -56,15 +54,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stdout, "tomoshibi %s (%s %s/%s)\n", version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		return 0
 	case "config":
-		if len(args) == 1 && args[0] == "defaults" {
-			if err := config.WriteDefaults(stdout); err != nil {
-				fmt.Fprintln(stderr, err)
-				return 1
-			}
-			return 0
-		}
-		fmt.Fprintln(stderr, "usage: tomoshibi config defaults")
-		return 2
+		return cmdConfig(args, stdout, stderr)
 	case "user":
 		return cmdUser(ctx, args, stdin, stdout, stderr)
 	case "channel":
@@ -84,15 +74,22 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--write-timeout-s N]
+  tomoshibi [serve] [--config FILE] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--write-timeout-s N]
                    [--max-connections N] [--max-connections-per-ip N] [--idle-timeout-s N]
                    [--trusted-proxy CIDR]... [--min-free-bytes N] [--public-url URL]
                    [--tls-mode off|acme|files|selfsigned] [--tls-listen ADDR] [--tls-domain NAME]...
                    [--tls-email E] [--tls-cert F --tls-key F] [--acme-directory URL]
-                   [--tls-redirect-ui=true|false] [--tls-hsts]
+                   [--tls-redirect-ui=true|false] [--tls-hsts] [--log-level L] [--log-format text|json]
                                                     run the server (default command)
   tomoshibi version                                 print the version
   tomoshibi config defaults                         print every setting with its default
+  tomoshibi config show [--config FILE] [serve flags]
+                                                    print the effective settings and where each comes from
+
+Settings: flag > environment variable TOMOSHIBI_<KEY> (e.g. TOMOSHIBI_HTTP_LISTEN=:8080,
+TOMOSHIBI_TLS_DOMAINS=a.example,b.example) > tomoshibi.toml (--config FILE, or else
+<data>/tomoshibi.toml) > default. Runtime settings in the file or the environment are
+pinned: they apply and the admin settings page shows them read-only.
 
 Offline commands: they open the server's data directory (--data DIR, default
 ./tomoshibi-data) and work only while the server is stopped.
@@ -138,79 +135,35 @@ func (l *listenFlag) Set(s string) error {
 }
 
 func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	def := config.DefaultBootstrap()
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	var listen listenFlag
-	fs.Var(&listen, "listen", "address to listen on (host:port); repeat for several listeners (default "+
-		strings.Join(def.HTTP.Listen, ",")+", falling back to "+config.FallbackListen+")")
-	dataDir := fs.String("data", def.Storage.DataDir, "data directory")
-	readTimeout := fs.Int("read-timeout-s", def.HTTP.ReadTimeoutS,
-		fmt.Sprintf("read timeout for a request head and body in seconds (minimum %d)", int(wire.MinReadTimeout/time.Second)))
-	writeTimeout := fs.Int("write-timeout-s", def.HTTP.WriteTimeoutS,
-		fmt.Sprintf("write timeout for each response in seconds (minimum %d)", int(wire.MinWriteTimeout/time.Second)))
-	maxConns := fs.Int("max-connections", def.HTTP.MaxConnections, "maximum number of open connections")
-	maxPerIP := fs.Int("max-connections-per-ip", def.HTTP.MaxConnsPerIP,
-		"maximum number of open connections from one address (0 = no limit; trusted proxies are exempt)")
-	idleTimeout := fs.Int("idle-timeout-s", def.HTTP.IdleTimeoutS, "keep-alive idle timeout of web UI connections in seconds")
-	var trusted listFlag
-	fs.Var(&trusted, "trusted-proxy", "address or CIDR prefix of a trusted reverse proxy; repeat for several (see docs/dev/reverse-proxy.md)")
-	minFree := fs.Int64("min-free-bytes", def.Storage.MinFreeBytes,
-		"free space the data volume must keep; below it data sends are answered 507 (0 = off)")
-	publicURL := fs.String("public-url", def.Server.PublicURL, "canonical origin of the web UI, e.g. https://tomoshibi.example.org (server.public_url; empty = the address the browser used, or https://<first --tls-domain> in acme mode)")
-	tf := addTLSFlags(fs, def)
+	fs := newFlagSet("serve", stderr)
+	sf := addServeFlags(fs)
 	if err := fs.Parse(args); err != nil {
-		return 2
+		return parseStatus(err)
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(stderr, "tomoshibi serve: unexpected argument %q\n", fs.Arg(0))
 		return 2
 	}
-	if time.Duration(*readTimeout)*time.Second < wire.MinReadTimeout {
-		// SPEC T17: slow devices pause for seconds; shorter timeouts drop them.
-		fmt.Fprintf(stderr, "tomoshibi serve: --read-timeout-s must be at least %d\n", int(wire.MinReadTimeout/time.Second))
+	cfg := sf.load(stderr)
+	if cfg == nil {
 		return 2
 	}
-	if time.Duration(*writeTimeout)*time.Second < wire.MinWriteTimeout {
-		// SPEC A5: every response has a write deadline; too short a one
-		// cuts off large replies to slow links.
-		fmt.Fprintf(stderr, "tomoshibi serve: --write-timeout-s must be at least %d\n", int(wire.MinWriteTimeout/time.Second))
-		return 2
-	}
-	if *maxConns < 1 {
-		fmt.Fprintln(stderr, "tomoshibi serve: --max-connections must be at least 1")
-		return 2
-	}
-	if *minFree < 0 {
-		fmt.Fprintln(stderr, "tomoshibi serve: --min-free-bytes must not be negative")
-		return 2
-	}
-	if *maxPerIP < 0 {
-		fmt.Fprintln(stderr, "tomoshibi serve: --max-connections-per-ip must not be negative")
-		return 2
-	}
-	if *idleTimeout < 1 {
-		fmt.Fprintln(stderr, "tomoshibi serve: --idle-timeout-s must be at least 1")
-		return 2
-	}
-	proxies := append(append([]string{}, def.HTTP.TrustedProxies...), trusted...)
-	if _, err := wire.ParseProxies(proxies); err != nil {
-		fmt.Fprintf(stderr, "tomoshibi serve: --trusted-proxy: %v\n", err)
-		return 2
-	}
-	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	abs, err := filepath.Abs(*dataDir)
+	b := cfg.Bootstrap
+	logger := newLogger(stderr, b.Log)
+	logConfig(logger, cfg)
+	abs, err := filepath.Abs(b.Storage.DataDir)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	tcfg, err := tf.config(fs, abs, logger)
+	tcfg, err := tlsConfig(cfg, abs, logger)
 	if err != nil {
-		fmt.Fprintf(stderr, "tomoshibi serve: %v\n", err)
+		printConfigError(stderr, err)
 		return 2
 	}
-	if *publicURL == "" {
-		*publicURL = tlsx.DefaultPublicURL(tcfg)
+	publicURL := b.Server.PublicURL
+	if publicURL == "" {
+		publicURL = tlsx.DefaultPublicURL(tcfg)
 	}
 	tsrv, err := tlsx.New(tcfg)
 	if err != nil {
@@ -219,23 +172,31 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	a, err := app.New(ctx, app.Options{DataDir: abs, Version: version, Logger: logger,
-		ReadTimeout: time.Duration(*readTimeout) * time.Second, WriteTimeout: time.Duration(*writeTimeout) * time.Second,
-		MaxConnections: *maxConns, MaxConnectionsPerIP: *maxPerIP, IdleTimeout: time.Duration(*idleTimeout) * time.Second,
-		TrustedProxies: proxies, MinFreeBytes: *minFree, PublicURL: *publicURL, TLS: tsrv})
+		ReadTimeout: time.Duration(b.HTTP.ReadTimeoutS) * time.Second, WriteTimeout: time.Duration(b.HTTP.WriteTimeoutS) * time.Second,
+		MaxConnections: b.HTTP.MaxConnections, MaxConnectionsPerIP: b.HTTP.MaxConnsPerIP, IdleTimeout: time.Duration(b.HTTP.IdleTimeoutS) * time.Second,
+		TrustedProxies: b.HTTP.TrustedProxies, MinFreeBytes: b.Storage.MinFreeBytes, PublicURL: publicURL, TLS: tsrv,
+		SQLiteSynchronous: b.Storage.SQLiteSynchronous, SQLiteReaders: b.Storage.SQLiteReaders,
+		Pinned: cfg.Pinned, Sources: cfg.Sources})
 	if err != nil {
 		logger.Error("cannot open the data directory", "dir", abs, "err", err)
 		return 1
 	}
 	defer func() { _ = a.Close() }()
 
-	lns, err := openListeners(listen, def.HTTP.Listen, config.FallbackListen, stderr)
+	// Only the default addresses fall back to another port; an address
+	// given by flag, environment or file must be bound as it is.
+	var explicit []string
+	if cfg.Explicit(config.KeyHTTPListen) {
+		explicit = b.HTTP.Listen
+	}
+	lns, err := openListeners(explicit, config.DefaultBootstrap().HTTP.Listen, config.FallbackListen, stderr)
 	if err != nil {
 		logger.Error("cannot listen", "err", err)
 		return 1
 	}
 	var tlsLn net.Listener
 	if tsrv != nil {
-		if tlsLn, err = tf.openTLSListener(stderr); err != nil {
+		if tlsLn, err = openTLSListener(b.HTTP.TLSListen, cfg.Explicit(config.KeyHTTPTLSListen), stderr); err != nil {
 			for _, ln := range lns {
 				_ = ln.Close()
 			}

@@ -24,6 +24,7 @@ import {
   type ChartForm,
   type FieldChoice,
   type FormProblem,
+  pointCap,
 } from "./chartForm";
 import { useSaveChart } from "./hooks";
 import { chartLabel } from "../charts/labels";
@@ -538,6 +539,29 @@ function FieldsSection({
   );
 }
 
+/**
+ * PointsHint states the largest point count of a chart (read.max_rows, at
+ * most 6000) and warns when the value exceeds it: such a chart shows only
+ * the newest points.
+ */
+export function PointsHint({ id, value, max }: { id: string; value: string; max: number }) {
+  const t = useT();
+  const n = Number(value);
+  const over = value.trim() !== "" && Number.isFinite(n) && n > max;
+  return (
+    <>
+      <span id={id} className="muted">
+        {fmt(t.chartDialog.nHint, { max })}
+      </span>
+      {over && (
+        <span className="error-text" role="status">
+          {fmt(t.chartDialog.nOverCap, { n: value.trim(), max })}
+        </span>
+      )}
+    </>
+  );
+}
+
 function OptionInput({
   field,
   value,
@@ -570,7 +594,8 @@ function OptionInput({
         </label>
       );
     case "number": {
-      const max = field.key === "n" ? Math.min(field.max ?? maxRows, maxRows) : field.max;
+      const points = field.key === "n";
+      const max = points ? pointCap(field, maxRows) : field.max;
       return (
         <div className={formStyles.field}>
           <label htmlFor={id}>{label}</label>
@@ -581,13 +606,21 @@ function OptionInput({
             step={field.step ?? "any"}
             min={field.min}
             max={max}
-            placeholder={field.key === "n" ? "300" : t.chartDialog.blankAuto}
+            placeholder={points ? "300" : t.chartDialog.blankAuto}
             disabled={disabled}
             value={typeof value === "string" ? value : ""}
+            aria-describedby={points ? id + "-hint" : undefined}
             onChange={(e) => {
               onChange(e.target.value);
             }}
           />
+          {points && (
+            <PointsHint
+              id={id + "-hint"}
+              value={typeof value === "string" ? value : ""}
+              max={max ?? maxRows}
+            />
+          )}
         </div>
       );
     }

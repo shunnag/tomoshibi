@@ -25,6 +25,25 @@ function defaultText(t: Messages, s: SettingView): string {
   return text(t.settingsText.choice, s.key + "." + String(v)) ?? String(v);
 }
 
+/** sourceText words where a value came from (file, environment, flag, ...). */
+function sourceText(t: Messages, src: SettingView["source"]): string {
+  const name = src?.name ?? "";
+  switch (src?.kind) {
+    case "file":
+      return src.line
+        ? fmt(t.admin.source.fileLine, { name, line: src.line })
+        : fmt(t.admin.source.file, { name });
+    case "env":
+      return fmt(t.admin.source.env, { name });
+    case "flag":
+      return fmt(t.admin.source.flag, { name });
+    case "database":
+      return t.admin.source.database;
+    default:
+      return t.admin.source.default;
+  }
+}
+
 /** text looks up a setting text by its key; undefined when the dictionary has none. */
 function text(dict: Readonly<Record<string, string>>, key: string): string | undefined {
   return Object.hasOwn(dict, key) ? dict[key] : undefined;
@@ -34,6 +53,7 @@ const groupOrder = [
   "instance",
   "auth",
   "smtp",
+  "notify",
   "quota",
   "public",
   "ingest",
@@ -130,10 +150,15 @@ function SettingsForm({ list }: { list: SettingView[] }) {
                     set(s.key, v);
                   }}
                 />
-                {s.secret && s.stored && !(s.key in draft) && (
+                {s.pinned && (
+                  <span className="muted" data-testid={"pinned-" + s.key}>
+                    {fmt(t.admin.pinnedNote, { source: sourceText(t, s.source) })}
+                  </span>
+                )}
+                {s.secret && s.stored && !s.pinned && !(s.key in draft) && (
                   <span className="muted">{t.admin.secretStored}</span>
                 )}
-                {s.secret && s.stored && (
+                {s.secret && s.stored && !s.pinned && (
                   <button
                     type="button"
                     className="small"
@@ -194,6 +219,9 @@ function SettingsForm({ list }: { list: SettingView[] }) {
                   String(s.value)
                 )}
                 {help(s) && <div className="muted">{help(s)}</div>}
+                <div className="muted">
+                  {fmt(t.admin.sourceLabel, { source: sourceText(t, s.source) })}
+                </div>
               </dd>
             </div>
           ))}
@@ -217,7 +245,11 @@ function SettingInput({
   onChange: (v: Value | null) => void;
 }) {
   const t = useT();
-  const common = { id, "aria-invalid": invalid ? (true as const) : undefined };
+  const common = {
+    id,
+    "aria-invalid": invalid ? (true as const) : undefined,
+    disabled: s.pinned,
+  };
   if (s.kind === "bool") {
     return (
       <input

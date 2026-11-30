@@ -79,6 +79,18 @@ type Options struct {
 	// off. Serve its Listener (or ServeConn its Conn) for HTTPS; its rules
 	// for the web UI apply to every listener (see withTLS).
 	TLS *tlsx.Server
+	// SQLiteSynchronous and SQLiteReaders are storage.sqlite_synchronous
+	// ("normal" or "full"; "" = normal) and storage.sqlite_readers (0 = 4).
+	SQLiteSynchronous string
+	SQLiteReaders     int
+	// Pinned are the runtime settings given in tomoshibi.toml or the
+	// environment (config.Loaded.Pinned): they override the stored values
+	// and the admin settings page shows them read-only with their source.
+	Pinned map[string]config.Pin
+	// Sources names where the bootstrap settings came from
+	// (config.Loaded.Sources; a key that is absent has its default). The
+	// admin settings page shows them.
+	Sources map[string]config.Source
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection
@@ -93,6 +105,7 @@ type App struct {
 
 	mu       sync.RWMutex
 	settings config.Snapshot
+	pinned   map[string]config.Pin
 
 	handler http.Handler
 	srv     *http.Server
@@ -121,16 +134,18 @@ func New(ctx context.Context, o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := sqlite.Open(ctx, sqlite.Options{Dir: o.DataDir})
+	db, err := sqlite.Open(ctx, sqlite.Options{Dir: o.DataDir, Synchronous: o.SQLiteSynchronous, Readers: o.SQLiteReaders})
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Store: db, clock: o.Clock, log: o.Logger, settings: config.Defaults(),
+	a := &App{Store: db, clock: o.Clock, log: o.Logger, settings: config.Defaults(), pinned: o.Pinned,
 		stopFlush: make(chan struct{}), flushDone: make(chan struct{})}
 	if err := a.ReloadSettings(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
+	// ids.native_start, stored or pinned, applies from the start.
+	db.Maintenance().SetNativeStart(a.Settings().Int(config.KeyIDsNativeStart))
 	a.device = a.newDevice()
 	a.disk = newDiskGuard(o.DataDir, o.MinFreeBytes, o.Logger)
 	a.device.SetDiskGuard(a.disk.Low)
@@ -227,8 +242,9 @@ func (a *App) Settings() config.Snapshot {
 	return a.settings
 }
 
-// ReloadSettings rebuilds the snapshot from the settings table. Unknown or
-// invalid stored values are logged and ignored.
+// ReloadSettings rebuilds the snapshot from the settings table and applies
+// the pinned settings over it. Unknown or invalid stored values are logged
+// and ignored.
 func (a *App) ReloadSettings(ctx context.Context) error {
 	rows, err := a.Store.Settings().All(ctx)
 	if err != nil {
@@ -244,6 +260,14 @@ func (a *App) ReloadSettings(ctx context.Context) error {
 		next, err := s.With(row.Key, v)
 		if err != nil {
 			a.log.Warn("ignoring stored setting", "key", row.Key, "err", err)
+			continue
+		}
+		s = next
+	}
+	for key, p := range a.pinned {
+		next, err := s.With(key, p.Value)
+		if err != nil {
+			a.log.Warn("ignoring pinned setting", "key", key, "source", p.Source.String(), "err", err)
 			continue
 		}
 		s = next

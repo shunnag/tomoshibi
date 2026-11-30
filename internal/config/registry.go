@@ -101,7 +101,7 @@ var Registry = sortedRegistry([]Setting{
 	{Key: KeySMTPPassword, Kind: KindString, Default: "", Secret: true, Spec: "DESIGN 11.4", Doc: "SMTP password (encrypted at rest)."},
 	{Key: KeySMTPFrom, Kind: KindString, Default: "", Spec: "DESIGN 13.2", Doc: "Sender address."},
 	{Key: KeySMTPTLS, Kind: KindEnum, Default: "starttls", Enum: []string{"starttls", "tls", "none"}, Spec: "DESIGN 13.2", Doc: "SMTP transport security."},
-	{Key: KeyNotifyAllowPrivate, Kind: KindBool, Default: true, Spec: "SPEC S-12", Doc: "Allow webhook targets in private address ranges (loopback, link-local and metadata are always refused)."},
+	{Key: KeyNotifyAllowPrivate, Kind: KindBool, Default: false, Spec: "SPEC S-12, DESIGN 13.3", Doc: "Allow notification targets in private address ranges (RFC 1918, unique local IPv6, the shared range 100.64.0.0/10), e.g. a webhook of Node-RED on the LAN. Loopback, link-local, cloud metadata, unspecified and multicast addresses are always refused."},
 	{Key: KeyBackupSchedule, Kind: KindEnum, Default: "daily", Enum: []string{"off", "daily", "weekly"}, Spec: "SPEC S-15", Doc: "Automatic snapshot schedule."},
 	{Key: KeyBackupKeepDaily, Kind: KindInt, Default: int64(7), Min: i64(0), Spec: "DESIGN 17.1", Doc: "Daily snapshots kept."},
 	{Key: KeyBackupKeepWeekly, Kind: KindInt, Default: int64(4), Min: i64(0), Spec: "DESIGN 17.1", Doc: "Weekly snapshots kept."},
@@ -159,7 +159,7 @@ const (
 	KeySMTPPassword              = "smtp.password"
 	KeySMTPFrom                  = "smtp.from"
 	KeySMTPTLS                   = "smtp.tls"
-	KeyNotifyAllowPrivate        = "notify.allow_private_targets"
+	KeyNotifyAllowPrivate        = "notify.allow_private"
 	KeyBackupSchedule            = "backup.schedule"
 	KeyBackupKeepDaily           = "backup.keep_daily"
 	KeyBackupKeepWeekly          = "backup.keep_weekly"
