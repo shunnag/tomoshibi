@@ -4,6 +4,9 @@
 package storetest
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -45,5 +48,32 @@ func testLastArrival(t *testing.T, open Opener) {
 	}
 	if n := last(); n != nowMs+5000 {
 		t.Fatalf("after an import: %d, want %d", n, nowMs+5000)
+	}
+}
+
+// testSnapshotIntoEmptyFile: Snapshot takes an empty file created
+// beforehand and keeps its mode (backups create it 0600 so that the
+// uncompressed copy is never readable by others); a file that is not
+// empty is still refused.
+func testSnapshotIntoEmptyFile(t *testing.T, open Opener) {
+	s := open(t)
+	channelFor(t, s, 70001)
+	path := filepath.Join(t.TempDir(), "snap.db")
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Maintenance().Snapshot(ctx(t), path); err != nil {
+		t.Fatalf("Snapshot into an empty file: %v", err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil || fi.Size() == 0 || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+		t.Fatalf("snapshot file: %v %v", fi, err)
+	}
+	if err := s.Maintenance().Snapshot(ctx(t), path); err == nil {
+		t.Fatal("Snapshot overwrote an existing file")
 	}
 }

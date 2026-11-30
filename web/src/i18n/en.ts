@@ -843,6 +843,14 @@ export const en: Messages = {
     systemLead: "Version, amount of data and where it is stored.",
     publicUrlWarning:
       "server.public_url is not set although other devices can reach this server. Set it to the URL people open (for example http://tomoshibi.example.invalid); until then the server trusts the host name the browser sends.",
+    // --- last-data ---
+    backupWarnInsufficientSpace:
+      "The last backup was not made because there was not enough free disk space (it needs the size of the database plus storage.min_free_bytes). Delete old backups, free some space or set backup.dir to a larger disk.",
+    backupWarnFutureBackup:
+      "A scheduled backup's name is dated in the future: it was written while the clock was wrong, or copied in. The schedule ignores it; check the clock and delete the file.",
+    backupNoSpace:
+      "There is not enough free disk space for a backup: it needs the size of the database plus storage.min_free_bytes. Delete old backups or free some space.",
+    // --- end last-data ---
     sysVersion: "Version",
     sysUptime: "Running for",
     uptimeValue: "{d} d {h} h {m} min",

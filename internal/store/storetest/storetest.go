@@ -80,7 +80,8 @@ var cases = []struct {
 	{"KioskSessionsByBoard", testKioskSessionsByBoard}, // DESIGN 11.5
 	// --- end fix-auth ---
 	// --- last-data ---
-	{"LastArrival", testLastArrival}, // retention clock check
+	{"LastArrival", testLastArrival},                     // retention clock check
+	{"SnapshotIntoEmptyFile", testSnapshotIntoEmptyFile}, // private backup snapshots
 	// --- end last-data ---
 }
 

@@ -38,6 +38,9 @@ type systemJSON struct {
 	// --- fix-auth ---
 	PublicURLWarning bool `json:"publicUrlWarning"`
 	// --- end fix-auth ---
+	// --- last-data ---
+	BackupWarnings []string `json:"backupWarnings,omitempty"`
+	// --- end last-data ---
 }
 
 // dirBytes sums the sizes of the regular files below dir.
@@ -84,6 +87,7 @@ func (h *Handlers) system(w http.ResponseWriter, r *http.Request, _ httpx.Princi
 	}
 	if h.Backups != nil {
 		out.BackupDir = h.Backups.Dir()
+		out.BackupWarnings = h.Backups.Warnings() // last-data
 		if b, ok := h.Backups.Last(); ok {
 			t := httpx.Time(b.Created)
 			out.LastBackup = &t
@@ -103,6 +107,10 @@ type backupJSON struct {
 func backupOf(b backup.Info) backupJSON {
 	return backupJSON{Name: b.Name, Bytes: b.Bytes, Created: httpx.Time(b.Created), Kind: b.Kind}
 }
+
+// codeInsufficientStorage is the problem code of a backup refused for
+// lack of free space (507; last-data).
+const codeInsufficientStorage = "insufficient_storage"
 
 func backupError(err error) error {
 	if errors.Is(err, backup.ErrNotFound) {
@@ -130,6 +138,15 @@ func (h *Handlers) createBackup(w http.ResponseWriter, r *http.Request, p httpx.
 		conflict(w, "a backup is already being written; try again when it has finished")
 		return
 	}
+	// --- last-data ---
+	var se *backup.SpaceError
+	if errors.As(err, &se) {
+		h.Log.Warn("backup refused: not enough free space", "dir", se.Dir, "free_bytes", se.Free, "need_bytes", se.Need, "user", p.User.ID)
+		httpx.WriteProblem(w, httpx.NewProblem(http.StatusInsufficientStorage, codeInsufficientStorage,
+			fmt.Sprintf("not enough free space for a backup: %d bytes free, %d needed (the size of the database plus storage.min_free_bytes)", se.Free, se.Need)))
+		return
+	}
+	// --- end last-data ---
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

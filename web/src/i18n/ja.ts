@@ -844,6 +844,14 @@ export const ja = {
     systemLead: "バージョンや、データの量と保存場所を確認できます。",
     publicUrlWarning:
       "server.public_url が設定されていません。このサーバーはほかの機器からも接続できるため、利用者が開く URL（例: http://tomoshibi.example.invalid）を server.public_url に設定してください。設定するまでは、ブラウザが送るホスト名をそのまま信用します。",
+    // --- last-data ---
+    backupWarnInsufficientSpace:
+      "前回のバックアップは、空き容量が足りないため作られませんでした（必要な空き: データベースの大きさ + storage.min_free_bytes）。古いバックアップを削除するか、空き容量を増やすか、backup.dir を大きいディスクに設定してください。",
+    backupWarnFutureBackup:
+      "名前の日時が現在より先の自動バックアップがあります。時計が狂っていたときに作られたか、コピーされたものです。自動バックアップの判断では無視しています。時計を確認して、そのファイルを削除してください。",
+    backupNoSpace:
+      "空き容量が足りないため、バックアップを作れませんでした。データベースの大きさと storage.min_free_bytes の合計以上の空きが必要です。古いバックアップを削除するか、空き容量を増やしてください。",
+    // --- end last-data ---
     sysVersion: "バージョン",
     sysUptime: "起動からの時間",
     uptimeValue: "{d} 日 {h} 時間 {m} 分",

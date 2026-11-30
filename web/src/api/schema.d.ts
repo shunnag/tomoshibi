@@ -1059,7 +1059,10 @@ export interface paths {
         /** List backups */
         get: operations["adminListBackups"];
         put?: never;
-        /** Create a backup now */
+        /**
+         * Create a backup now
+         * @description Needs the size of the database plus storage.min_free_bytes free on the volume of the backup directory (507 otherwise).
+         */
         post: operations["adminCreateBackup"];
         delete?: never;
         options?: never;
@@ -1938,6 +1941,8 @@ export interface components {
             clockSkewWarning?: boolean;
             /** @description server.public_url is unset while the server listens on an address other hosts can reach */
             publicUrlWarning?: boolean;
+            /** @description insufficient_space: the last backup was refused because the backup directory's volume had less free space than the database plus storage.min_free_bytes (until a backup succeeds); future_backup: a scheduled backup's name is dated after now and the schedule ignores it */
+            backupWarnings?: ("insufficient_space" | "future_backup")[];
         };
         Backup: {
             name: string;
@@ -4370,6 +4375,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            /** @description Not enough free space for a backup (code insufficient_storage) */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     adminGetBackup: {

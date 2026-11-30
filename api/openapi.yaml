@@ -2684,6 +2684,7 @@ paths:
       tags: ["admin"]
       summary: "Create a backup now"
       operationId: "adminCreateBackup"
+      description: "Needs the size of the database plus storage.min_free_bytes free on the volume of the backup directory (507 otherwise)."
       responses:
         "201":
           description: "Created"
@@ -2697,6 +2698,12 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "409":
           "$ref": "#/components/responses/Conflict"
+        "507":
+          description: "Not enough free space for a backup (code insufficient_storage)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
       x-tomoshibi-milestone: "M2"
   "/admin/backups/{name}":
     get:
@@ -4611,6 +4618,12 @@ components:
         publicUrlWarning:
           type: "boolean"
           description: "server.public_url is unset while the server listens on an address other hosts can reach"
+        backupWarnings:
+          type: "array"
+          description: "insufficient_space: the last backup was refused because the backup directory's volume had less free space than the database plus storage.min_free_bytes (until a backup succeeds); future_backup: a scheduled backup's name is dated after now and the schedule ignores it"
+          items:
+            type: "string"
+            enum: ["insufficient_space", "future_backup"]
       required: ["version", "schema"]
       additionalProperties: false
     Backup:

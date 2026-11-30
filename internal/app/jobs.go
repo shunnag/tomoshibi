@@ -25,7 +25,12 @@ import (
 //     server is running at that time; one that was missed (the server was
 //     off) or failed is made once the server has been running for an hour
 //     and the newest scheduled backup is older than the period plus an
-//     hour, at most once an hour.
+//     hour, at most once an hour. A backup needs the size of the database
+//     plus storage.min_free_bytes free: short of it, the scheduled
+//     backups that the rotation after it would delete are deleted first
+//     when that frees enough, otherwise it is skipped with an error in the
+//     log (and a warning on the admin system page). Leftovers of
+//     interrupted backups are removed at the start and before each backup.
 //   - Retention (retention.days and the per-channel override, SPEC 2.5):
 //     nightly at 04:00 in the instance zone, and once an hour after the
 //     start (a night the server was off), every channel with an effective
@@ -113,6 +118,15 @@ func (a *App) startJobs(ctx context.Context) {
 	if err := j.imports.Sweep(ctx, true); err != nil {
 		j.log.Warn("import directory not purged at start", "err", err)
 	}
+	// --- last-data: what interrupted backups left (also before each backup) ---
+	removed, err := j.backups.CleanLeftovers()
+	for _, name := range removed {
+		j.log.Info("backup directory: leftover of an interrupted backup removed", "file", name, "dir", j.backups.Dir())
+	}
+	if err != nil {
+		j.log.Warn("backup directory: leftovers of interrupted backups not removed", "dir", j.backups.Dir(), "err", err)
+	}
+	// --- end last-data ---
 	go j.loop()
 }
 
@@ -254,7 +268,28 @@ func (j *jobs) backupIfDue(ctx context.Context, s config.Snapshot, loc *time.Loc
 	}
 	j.lastBackupTry, j.retryBackup = now, false
 	began := time.Now()
+	keepDaily, keepWeekly := int(s.Int(config.KeyBackupKeepDaily)), int(s.Int(config.KeyBackupKeepWeekly))
 	info, err := j.backups.Create(ctx, backup.KindScheduled)
+	// --- last-data: short of space, rotate first when that frees enough ---
+	var se *backup.SpaceError
+	if errors.As(err, &se) {
+		deleted, freed, rerr := j.backups.RotateToFree(se.Need-se.Free, keepDaily, keepWeekly, loc)
+		for _, name := range deleted {
+			j.log.Info("old scheduled backup deleted to make room", "name", name)
+		}
+		if rerr != nil {
+			j.log.Warn("old scheduled backups not deleted", "err", rerr)
+		}
+		if freed {
+			info, err = j.backups.Create(ctx, backup.KindScheduled)
+		}
+	}
+	if errors.As(err, &se) {
+		j.log.Error("scheduled backup skipped: not enough free space (the size of the database plus storage.min_free_bytes); free some space, delete old backups or set backup.dir to a larger volume",
+			"dir", se.Dir, "free_bytes", se.Free, "need_bytes", se.Need)
+		return true
+	}
+	// --- end last-data ---
 	if errors.Is(err, backup.ErrBusy) {
 		j.retryBackup = true // another backup is being written: next tick
 		return true
@@ -265,7 +300,7 @@ func (j *jobs) backupIfDue(ctx context.Context, s config.Snapshot, loc *time.Loc
 	}
 	j.log.Info("scheduled backup written", "name", info.Name, "bytes", info.Bytes, "dir", j.backups.Dir(),
 		"took", time.Since(began).Round(time.Millisecond).String())
-	deleted, err := j.backups.Rotate(int(s.Int(config.KeyBackupKeepDaily)), int(s.Int(config.KeyBackupKeepWeekly)), loc)
+	deleted, err := j.backups.Rotate(keepDaily, keepWeekly, loc)
 	for _, name := range deleted {
 		j.log.Info("old scheduled backup deleted", "name", name)
 	}

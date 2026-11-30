@@ -71,6 +71,14 @@ type Options struct {
 	Snapshot func(ctx context.Context, path string) error
 	// Now defaults to time.Now.
 	Now func() time.Time
+	// --- last-data: free space ---
+	// FreeBytes measures the free space of the volume of a directory; nil
+	// or an error = not measured (backups are not refused).
+	FreeBytes func(dir string) (uint64, error)
+	// MinFreeBytes is storage.min_free_bytes: a backup needs the size of
+	// the database plus this much free in the backup directory's volume.
+	MinFreeBytes int64
+	// --- end last-data ---
 }
 
 // Manager writes, lists, opens and deletes backup archives (.tar.gz with
@@ -80,6 +88,9 @@ type Manager struct {
 	o    Options
 	mu   sync.Mutex
 	busy bool
+	// short is the refusal of the last backup for lack of space, nil once
+	// a backup was written (last-data).
+	short *SpaceError
 }
 
 // New returns a manager.
@@ -163,36 +174,48 @@ func Reserved(dataDir, dir string) bool {
 func ValidName(name string) bool { return nameRE.MatchString(name) }
 
 // Create writes a new backup of kind and returns it. ErrBusy while
-// another one is written.
+// another one is written. It first removes the leftovers of interrupted
+// backups and needs the size of the database plus MinFreeBytes free in
+// the backup directory's volume (*SpaceError otherwise). The snapshot is
+// created 0600 before the database is copied into it.
 func (m *Manager) Create(ctx context.Context, kind string) (Info, error) {
 	switch kind {
 	case KindManual, KindScheduled, KindPreMigration:
 	default:
 		return Info{}, fmt.Errorf("backup: unknown kind %q", kind)
 	}
-	m.mu.Lock()
-	if m.busy {
-		m.mu.Unlock()
+	if !m.acquire() {
 		return Info{}, ErrBusy
 	}
-	m.busy = true
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		m.busy = false
-		m.mu.Unlock()
-	}()
+	defer m.release()
 
 	dir := m.Dir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Info{}, fmt.Errorf("backup: %w", err)
 	}
+	// --- last-data: leftovers of interrupted backups, then free space ---
+	_, _ = removeLeftovers(dir) // best effort; CleanLeftovers reports at start
+	if err := m.checkSpace(dir); err != nil {
+		return Info{}, err
+	}
+	// --- end last-data ---
 	now := m.o.Now().UTC()
 	tmp := filepath.Join(dir, ".tmp-"+randomHex())
 	snap := tmp + ".db"
 	defer func() { _ = os.Remove(snap) }()
+	// --- last-data: the snapshot file exists, private, before the copy
+	// (VACUUM INTO accepts an empty file and keeps its mode) ---
+	if f, err := os.OpenFile(snap, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
+		return Info{}, fmt.Errorf("backup: %w", err)
+	} else if err := f.Close(); err != nil {
+		return Info{}, fmt.Errorf("backup: %w", err)
+	}
+	// --- end last-data ---
 	if err := m.o.Snapshot(ctx, snap); err != nil {
 		return Info{}, fmt.Errorf("backup: snapshot: %w", err)
+	}
+	if err := os.Chmod(snap, 0o600); err != nil { // last-data
+		return Info{}, fmt.Errorf("backup: %w", err)
 	}
 	arch := tmp + ".tar.gz"
 	if err := m.writeArchive(arch, snap, now); err != nil {
@@ -208,6 +231,9 @@ func (m *Manager) Create(ctx context.Context, kind string) (Info, error) {
 	if err != nil {
 		return Info{}, fmt.Errorf("backup: %w", err)
 	}
+	m.mu.Lock()
+	m.short = nil // last-data
+	m.mu.Unlock()
 	return Info{Name: name, Bytes: fi.Size(), Created: now.Truncate(time.Second), Kind: kind}, nil
 }
 

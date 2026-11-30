@@ -33,6 +33,25 @@ func (m *Manager) Rotate(keepDaily, keepWeekly int, loc *time.Location) ([]strin
 	if len(sched) == 0 {
 		return nil, nil
 	}
+	keep := keptScheduled(sched, keepDaily, keepWeekly, loc)
+	var deleted []string
+	for _, b := range sched {
+		if keep[b.Name] {
+			continue
+		}
+		if err := m.Delete(b.Name); err != nil {
+			return deleted, err
+		}
+		deleted = append(deleted, b.Name)
+	}
+	return deleted, nil
+}
+
+// keptScheduled returns the names of the scheduled backups sched (newest
+// first, at least one) that the rotation keeps: the newest, and the newest
+// of each of the keepDaily most recent days and keepWeekly most recent ISO
+// weeks that have one (in loc).
+func keptScheduled(sched []Info, keepDaily, keepWeekly int, loc *time.Location) map[string]bool {
 	keep := map[string]bool{sched[0].Name: true}
 	days, weeks := map[string]bool{}, map[string]bool{}
 	for _, b := range sched {
@@ -47,15 +66,5 @@ func (m *Manager) Rotate(keepDaily, keepWeekly int, loc *time.Location) ([]strin
 			keep[b.Name] = true
 		}
 	}
-	var deleted []string
-	for _, b := range sched {
-		if keep[b.Name] {
-			continue
-		}
-		if err := m.Delete(b.Name); err != nil {
-			return deleted, err
-		}
-		deleted = append(deleted, b.Name)
-	}
-	return deleted, nil
+	return keep
 }

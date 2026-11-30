@@ -99,6 +99,11 @@ type Options struct {
 	// has the hook only with the e2e build tag, loopback_e2e.go).
 	loopbackTargets bool
 	// --- end fix-auth ---
+	// --- last-data ---
+	// diskFree replaces the free-space measurement of backups and data
+	// imports (package tests); nil = the volume's.
+	diskFree func(dir string) (uint64, error)
+	// --- end last-data ---
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection

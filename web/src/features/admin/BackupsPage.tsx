@@ -41,7 +41,11 @@ export function BackupsPage() {
       )}
       {create.error && (
         <Alert>
-          {isStatus(create.error, 409) ? t.admin.backupBusy : errorMessage(t, create.error)}
+          {isStatus(create.error, 409)
+            ? t.admin.backupBusy
+            : isStatus(create.error, 507) // last-data
+              ? t.admin.backupNoSpace
+              : errorMessage(t, create.error)}
         </Alert>
       )}
       {del.error && <Alert>{errorMessage(t, del.error)}</Alert>}

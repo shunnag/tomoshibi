@@ -30,6 +30,14 @@ export function SystemPage() {
       {sys.isPending && <Loading />}
       {sys.isError && <Alert>{errorMessage(t, sys.error)}</Alert>}
       {s?.publicUrlWarning && <Alert>{t.admin.publicUrlWarning}</Alert>}
+      {/* --- last-data --- */}
+      {s?.backupWarnings?.includes("insufficient_space") && (
+        <Alert>{t.admin.backupWarnInsufficientSpace}</Alert>
+      )}
+      {s?.backupWarnings?.includes("future_backup") && (
+        <Alert>{t.admin.backupWarnFutureBackup}</Alert>
+      )}
+      {/* --- end last-data --- */}
       {s && (
         <dl className={styles.facts}>
           <dt>{t.admin.sysVersion}</dt>

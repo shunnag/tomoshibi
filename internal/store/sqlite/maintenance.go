@@ -46,12 +46,15 @@ func (m maintenance) QuickCheck(ctx context.Context) error {
 }
 
 // Snapshot writes a consistent copy of the database to path (which must not
-// exist) with VACUUM INTO on a connection of its own: in WAL mode the copy
-// is one read transaction and does not hold up writers.
+// exist, or be an empty regular file, whose mode is kept) with VACUUM INTO
+// on a connection of its own: in WAL mode the copy is one read transaction
+// and does not hold up writers.
 func (m maintenance) Snapshot(ctx context.Context, path string) error {
-	if _, err := os.Stat(path); err == nil {
+	// last-data: an empty file created beforehand (private mode) is taken;
+	// VACUUM INTO itself refuses a file that is not empty.
+	if fi, err := os.Stat(path); err == nil && (!fi.Mode().IsRegular() || fi.Size() != 0) {
 		return fmt.Errorf("sqlite: snapshot target %s exists", path)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	db, err := sql.Open("sqlite", fileURI(m.d.path)+"?_pragma=busy_timeout(5000)")

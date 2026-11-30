@@ -531,7 +531,9 @@ type Maintenance interface {
 	SetNativeStart(n int64)
 	// QuickCheck runs the engine's integrity check.
 	QuickCheck(ctx context.Context) error
-	// Snapshot writes a consistent copy of the database to path.
+	// Snapshot writes a consistent copy of the database to path, which
+	// must not exist or be an empty regular file (its mode is kept);
+	// another existing file is an error.
 	Snapshot(ctx context.Context, path string) error
 	// Vacuum returns up to pages free pages to the file system (0 = all).
 	Vacuum(ctx context.Context, pages int) error

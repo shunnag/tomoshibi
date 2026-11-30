@@ -76,15 +76,22 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 	if s.mailer == nil {
 		s.mailer = mailer.NewSMTP(a.Settings, mailer.SMTPOptions{Open: a.openSetting})
 	}
+	// --- last-data: free space of backups and imports ---
+	free := o.diskFree
+	if free == nil {
+		free = freeBytes
+	}
+	// --- end last-data ---
 	// --- fix-auth: backup.dir ---
 	var warned, reserved sync.Once // reserved: last-data
 	s.backups = backup.New(backup.Options{DataDir: o.DataDir, Snapshot: a.Store.Maintenance().Snapshot,
-		Dir: func() string { return a.backupDir(o.DataDir, &warned, &reserved) }, Now: a.clock.Now})
+		Dir: func() string { return a.backupDir(o.DataDir, &warned, &reserved) }, Now: a.clock.Now,
+		FreeBytes: free, MinFreeBytes: o.MinFreeBytes}) // last-data: FreeBytes, MinFreeBytes
 	// --- end fix-auth ---
 	s.imports = &importer.DataImports{Store: a.Store, Settings: a.Settings, Dir: filepath.Join(o.DataDir, ImportsDir),
 		Now: a.clock.Now, Log: a.log}
 	// --- fix-data: import limits and the background jobs (jobs.go) ---
-	s.imports.FreeBytes, s.imports.MinFreeBytes = freeBytes, o.MinFreeBytes
+	s.imports.FreeBytes, s.imports.MinFreeBytes = free, o.MinFreeBytes
 	a.jobs = newJobs(a, s.backups, s.imports)
 	// --- end fix-data ---
 	proxies := append([]string{}, o.TrustedProxies...)
