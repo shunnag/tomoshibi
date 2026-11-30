@@ -5,8 +5,11 @@ package compat
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
+	"github.com/shunnag/tomoshibi/internal/compat/encode"
+	"github.com/shunnag/tomoshibi/internal/compat/qsform"
 	"github.com/shunnag/tomoshibi/internal/core"
 )
 
@@ -15,6 +18,8 @@ type Handlers struct {
 	Device core.Device
 	// Config returns the current handler settings; called once per request.
 	Config func() Config
+	// Log receives internal failures (nil = slog.Default()).
+	Log *slog.Logger
 }
 
 // Serve dispatches one /api/v2 request (the entry point of the wire layer).
@@ -23,9 +28,16 @@ func (h *Handlers) Serve(ctx context.Context, r *Request) Response {
 	if route == RouteOptions {
 		return h.Options(ctx, r)
 	}
+	if route == RouteNone {
+		return Text(http.StatusNotFound)
+	}
+	if h.Device == nil {
+		return NotImplemented()
+	}
 	if r.BodyTooLarge && (route == RoutePostData || route == RoutePostDataArray ||
 		route == RoutePostURLDataArray || route == RoutePutData) {
 		// I7: the body size is checked first.
+		h.Device.NoteRejected(ctx, ch, "too_large", r.RemoteAddr)
 		return Text(http.StatusRequestEntityTooLarge)
 	}
 	switch route {
@@ -55,41 +67,181 @@ func (h *Handlers) Options(ctx context.Context, r *Request) Response { return Pr
 // PostData handles POST /channels/<ch>/data (SPEC 1.3; a body with a "data"
 // array is processed as bulk, a form body by the 1.5 rules: I1, C-18).
 func (h *Handlers) PostData(ctx context.Context, r *Request, ch int64) Response {
-	return NotImplemented() // M1 W7
+	return h.ingest(ctx, r, ch, RoutePostData)
 }
 
 // PostDataArray handles POST /channels/<ch>/dataarray (SPEC 1.4).
 func (h *Handlers) PostDataArray(ctx context.Context, r *Request, ch int64) Response {
-	return NotImplemented() // M1 W7
+	return h.ingest(ctx, r, ch, RoutePostDataArray)
 }
 
 // PostURLDataArray handles POST /channels/<ch>/urldataarray (SPEC 1.5).
 func (h *Handlers) PostURLDataArray(ctx context.Context, r *Request, ch int64) Response {
-	return NotImplemented() // M1 W7
+	return h.ingest(ctx, r, ch, RoutePostURLDataArray)
+}
+
+func (h *Handlers) ingest(ctx context.Context, r *Request, ch int64, route RouteID) Response {
+	body, ok := parseIngest(r.Body, route)
+	if !ok {
+		h.Device.NoteRejected(ctx, ch, "bad_json", r.RemoteAddr)
+		return Text(http.StatusBadRequest)
+	}
+	res, err := h.Device.Ingest(ctx, core.IngestRequest{Channel: ch, WriteKey: body.writeKey, Points: body.points,
+		Received: r.Received, Source: r.RemoteAddr})
+	if err != nil {
+		return h.internal("ingest", ch, err)
+	}
+	if res.Outcome != core.OK {
+		return h.status(res.Outcome)
+	}
+	return OK()
 }
 
 // PutData handles PUT /channels/<ch>/data (SPEC 1.9).
 func (h *Handlers) PutData(ctx context.Context, r *Request, ch int64) Response {
-	return NotImplemented() // M1 W7
+	body, ok := parsePut(r.Body)
+	if !ok {
+		h.Device.NoteRejected(ctx, ch, "bad_json", r.RemoteAddr)
+		return Text(http.StatusBadRequest)
+	}
+	res, err := h.Device.Annotate(ctx, core.AnnotateRequest{Channel: ch, WriteKey: body.writeKey, Created: body.created,
+		Cmnt: body.cmnt, Hide: body.hide, Received: r.Received, Source: r.RemoteAddr})
+	if err != nil {
+		return h.internal("annotate", ch, err)
+	}
+	if res.Outcome != core.OK {
+		return h.status(res.Outcome)
+	}
+	return OK()
 }
 
 // GetData handles GET /channels/<ch>/data (SPEC 1.7).
 func (h *Handlers) GetData(ctx context.Context, r *Request, ch int64) Response {
-	return NotImplemented() // M1 W7
+	q := qsform.ParseQuery(r.RawQuery)
+	res, err := h.Device.Read(ctx, core.ReadRequest{
+		Channel:  ch,
+		Creds:    credentials(q),
+		Date:     timeParam(q, "date"),
+		Start:    timeParam(q, "start"),
+		End:      timeParam(q, "end"),
+		N:        param(q, "n"),
+		Skip:     param(q, "skip"),
+		Received: r.Received,
+	})
+	if err != nil {
+		return h.internal("read", ch, err)
+	}
+	if res.Outcome != core.OK {
+		return h.status(res.Outcome)
+	}
+	return JSON(encode.AppendPoints(make([]byte, 0, 64+len(res.Points)*48), res.Points), h.config().TrailingNewline)
 }
 
 // DeleteData handles DELETE /channels/<ch>/data (SPEC 1.10).
 func (h *Handlers) DeleteData(ctx context.Context, r *Request, ch int64) Response {
-	return NotImplemented() // M1 W7
+	q := qsform.ParseQuery(r.RawQuery)
+	res, err := h.Device.DeleteData(ctx, core.DeleteRequest{Channel: ch, UserKey: param(q, "userKey"), Received: r.Received})
+	if err != nil {
+		return h.internal("delete", ch, err)
+	}
+	if res.Outcome != core.OK {
+		return h.status(res.Outcome)
+	}
+	return OK()
 }
 
 // GetChannel handles GET /channels/<ch> (SPEC 1.8 getprop).
 func (h *Handlers) GetChannel(ctx context.Context, r *Request, ch int64) Response {
-	return NotImplemented() // M1 W7
+	q := qsform.ParseQuery(r.RawQuery)
+	res, err := h.Device.ChannelProps(ctx, core.PropsRequest{Channel: ch, Creds: credentials(q), Received: r.Received})
+	if err != nil {
+		return h.internal("getprop", ch, err)
+	}
+	if res.Outcome != core.OK {
+		return h.status(res.Outcome)
+	}
+	return JSON(encode.AppendChannel(nil, res.View, res.Owner), h.config().TrailingNewline)
 }
 
 // ListChannels handles GET /channels/ with userKey (list) or with userKey
 // and devKey (getchannel, optional level=1) (SPEC 1.8).
 func (h *Handlers) ListChannels(ctx context.Context, r *Request) Response {
-	return NotImplemented() // M1 W7
+	q := qsform.ParseQuery(r.RawQuery)
+	userKey := param(q, "userKey")
+	if devKey := param(q, "devKey"); devKey.Present {
+		res, err := h.Device.LookupDevice(ctx, core.LookupRequest{UserKey: userKey, DevKey: devKey, Received: r.Received})
+		if err != nil {
+			return h.internal("getchannel", 0, err)
+		}
+		if res.Outcome != core.OK {
+			return h.status(res.Outcome)
+		}
+		if level, ok := q.Get("level"); ok && level.Value == "1" {
+			return JSON(encode.AppendLevel1(nil, res.View.Channel.WriteKey, res.View.Channel.ID), h.config().TrailingNewline)
+		}
+		return JSON(encode.AppendChannel(nil, res.View, true), h.config().TrailingNewline)
+	}
+	res, err := h.Device.ListChannels(ctx, core.ListRequest{UserKey: userKey, Received: r.Received})
+	if err != nil {
+		return h.internal("list", 0, err)
+	}
+	if res.Outcome != core.OK {
+		return h.status(res.Outcome)
+	}
+	return JSON(encode.AppendChannels(nil, res.Channels), h.config().TrailingNewline)
+}
+
+func (h *Handlers) config() Config {
+	if h.Config == nil {
+		return Config{TrailingNewline: true, DailyCapStatus: http.StatusTooManyRequests}
+	}
+	return h.Config()
+}
+
+// status maps a non-OK outcome to its fixed response (SPEC 1.11).
+func (h *Handlers) status(o core.Outcome) Response {
+	switch o {
+	case core.NotFound:
+		return Text(http.StatusNotFound)
+	case core.Forbidden, core.TooFast:
+		return Text(http.StatusForbidden)
+	case core.DailyCap:
+		if h.config().DailyCapStatus == http.StatusRequestEntityTooLarge {
+			return Text(http.StatusRequestEntityTooLarge)
+		}
+		return Text(http.StatusTooManyRequests)
+	}
+	return Text(http.StatusInternalServerError)
+}
+
+func (h *Handlers) internal(op string, ch int64, err error) Response {
+	log := h.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	log.Error("/api/v2 request failed", "op", op, "ch", ch, "err", err)
+	return Text(http.StatusInternalServerError)
+}
+
+// param returns a query parameter as it arrived: raw, and percent-decoded
+// without reading "+" as a space (SPEC T12).
+func param(q qsform.Query, name string) core.Param {
+	p, ok := q.Get(name)
+	if !ok {
+		return core.Param{}
+	}
+	return core.Param{Present: true, Raw: p.Raw, Value: p.Value}
+}
+
+// timeParam returns start, end or date: "+" is read as a space (SPEC T12).
+func timeParam(q qsform.Query, name string) core.Param {
+	p, ok := q.Get(name)
+	if !ok {
+		return core.Param{}
+	}
+	return core.Param{Present: true, Raw: p.Raw, Value: qsform.DecodeTime(p.Raw)}
+}
+
+func credentials(q qsform.Query) core.Credentials {
+	return core.Credentials{ReadKey: param(q, "readKey"), UserKey: param(q, "userKey")}
 }

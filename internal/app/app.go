@@ -70,7 +70,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 		return nil, err
 	}
 	handlers := &compat.Handlers{
-		Device: nil, // M1 W6: core.Device implementation
+		Device: a.newDevice(),
 		Config: func() compat.Config {
 			s := a.Settings()
 			status := 429
