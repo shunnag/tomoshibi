@@ -6,7 +6,6 @@
 // round-trip digits, integers without a fraction, -0 as "0", exponent form
 // only below 1e-6 and from 1e21 ("1e-7", "1e+21") (SPEC R3).
 //
-// M0 state: signatures and a test skeleton; implemented in M1 (W3a) with a
-// golden table of values generated once with a real ECMAScript engine
-// (DESIGN 19.2). Pure, no I/O, standard library only.
+// Regenerate the golden table from this directory with
+// `node testdata/gen-golden.cjs`.
 package jsnum
