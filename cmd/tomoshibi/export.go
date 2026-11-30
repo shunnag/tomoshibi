@@ -4,21 +4,16 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"os"
-	"strconv"
-	"strings"
 	"time"
 
-	"github.com/shunnag/tomoshibi/internal/compat/jsnum"
-	"github.com/shunnag/tomoshibi/internal/compat/tsparse"
 	"github.com/shunnag/tomoshibi/internal/config"
-	"github.com/shunnag/tomoshibi/internal/domain"
+	"github.com/shunnag/tomoshibi/internal/core"
 	"github.com/shunnag/tomoshibi/internal/store"
 )
 
@@ -74,12 +69,12 @@ func cmdExportCSV(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	lo, hi := int64(math.MinInt64), int64(math.MaxInt64)
 	if *from != "" {
-		if lo, err = parseBound(*from, loc, false); err != nil {
+		if lo, err = core.ParseExportBound(*from, loc, false); err != nil {
 			return report(stderr, newProblem("--from %q を日時として読めません。", "cannot read --from %q as a time", *from))
 		}
 	}
 	if *to != "" {
-		if hi, err = parseBound(*to, loc, true); err != nil {
+		if hi, err = core.ParseExportBound(*to, loc, true); err != nil {
 			return report(stderr, newProblem("--to %q を日時として読めません。", "cannot read --to %q as a time", *to))
 		}
 	}
@@ -96,7 +91,7 @@ func cmdExportCSV(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		w = file
 	}
 	q := store.ScanQuery{Channel: c.ID, From: lo, To: hi}
-	if err := writeCSV(ctx, o.db.Points(), c, q, *zone == "utc", loc, w); err != nil {
+	if err := core.WriteCSV(ctx, o.db.Points(), c, q, core.CSVOptions{UTC: *zone == "utc", Location: loc}, w); err != nil {
 		return report(stderr, newProblem("CSV を書き出せませんでした: %v", "the CSV export failed: %v", err))
 	}
 	if file != nil {
@@ -105,104 +100,4 @@ func cmdExportCSV(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		}
 	}
 	return 0
-}
-
-// parseBound reads a --from or --to value. Zone-less values are wall-clock
-// times in loc; a date alone means the start of that day, or for --to its
-// last millisecond.
-func parseBound(s string, loc *time.Location, end bool) (int64, error) {
-	s = strings.TrimSpace(s)
-	if !tsparse.HasTime(s) {
-		if from, to, err := tsparse.Day(s, loc); err == nil {
-			if end {
-				return to - 1, nil
-			}
-			return from, nil
-		}
-	}
-	return tsparse.FromString(s, false, tsparse.Rules{Instance: loc, Space: tsparse.ZoneInstance, T: tsparse.ZoneInstance})
-}
-
-// errFound stops the location pre-scan.
-var errFound = errors.New("found")
-
-// localLayout is the created column with --time local (SPEC 4.8).
-const localLayout = "2006-01-02 15:04:05.000"
-
-// bom is the UTF-8 byte order mark that starts the file (SPEC 4.8).
-const bom = "\xef\xbb\xbf"
-
-// writeCSV streams the rows of q to w. The lat,lng columns are present when
-// any exported row has a location, which a first pass over the same rows
-// finds out without holding them in memory.
-func writeCSV(ctx context.Context, pts store.Points, c domain.Channel, q store.ScanQuery, utc bool, loc *time.Location, w io.Writer) error {
-	hasLoc := false
-	err := pts.Scan(ctx, q, func(p domain.Point) error {
-		if p.HasLoc {
-			hasLoc = true
-			return errFound
-		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, errFound) {
-		return err
-	}
-	bw := bufio.NewWriterSize(w, 64<<10)
-	line := []byte(bom + "created")
-	for i, f := range c.Fields {
-		name := f.Name
-		if name == "" {
-			name = "d" + strconv.Itoa(i+1)
-		}
-		line = appendCell(append(line, ','), name)
-	}
-	if hasLoc {
-		line = append(line, ",lat,lng"...)
-	}
-	line = append(line, ",cmnt\r\n"...)
-	if _, err := bw.Write(line); err != nil {
-		return err
-	}
-	err = pts.Scan(ctx, q, func(p domain.Point) error {
-		line = line[:0]
-		if utc {
-			line = append(line, tsparse.FormatMillis(p.Created)...)
-		} else {
-			line = time.UnixMilli(p.Created).In(loc).AppendFormat(line, localLayout)
-		}
-		for i := 0; i < 8; i++ {
-			line = append(line, ',')
-			if v, ok := p.Value(i); ok {
-				line = jsnum.AppendFloat(line, v)
-			}
-		}
-		if hasLoc {
-			line = append(line, ',')
-			if p.HasLoc {
-				line = append(jsnum.AppendFloat(line, p.Lat), ',')
-				line = jsnum.AppendFloat(line, p.Lng)
-			} else {
-				line = append(line, ',')
-			}
-		}
-		line = appendCell(append(line, ','), p.Cmnt)
-		line = append(line, '\r', '\n')
-		_, err := bw.Write(line)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return bw.Flush()
-}
-
-// appendCell appends s as one CSV cell, quoted per RFC 4180 when it holds a
-// comma, a quote or a line break.
-func appendCell(dst []byte, s string) []byte {
-	if !strings.ContainsAny(s, ",\"\r\n") {
-		return append(dst, s...)
-	}
-	dst = append(dst, '"')
-	dst = append(dst, strings.ReplaceAll(s, "\"", "\"\"")...)
-	return append(dst, '"')
 }

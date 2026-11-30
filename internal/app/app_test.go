@@ -23,7 +23,8 @@ func TestHandler(t *testing.T) {
 	}{
 		{"GET", "/healthz", 200, "ok"},
 		{"GET", "/", 200, "<html"},
-		{"GET", "/api/t1/meta", 501, "not_implemented"},
+		{"GET", "/api/t1/meta", 200, "\"setupNeeded\":true"},
+		{"GET", "/api/t1/gallery", 501, "not_implemented"},
 		{"POST", "/api/v2/channels/70001/data", 404, "Not Found"},
 		{"GET", "/api/v2/unknown", 404, "Not Found"},
 		{"GET", "/api/v2", 404, "Not Found"},

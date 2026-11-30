@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+ * Copyright (c) 2026 shunnag */
+.key {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.value {
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  user-select: all;
+  word-break: break-all;
+}
+
+.ok {
+  color: var(--success);
+  font-size: 0.85rem;
+}

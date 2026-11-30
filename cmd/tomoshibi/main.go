@@ -85,7 +85,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
   tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--write-timeout-s N]
                    [--max-connections N] [--max-connections-per-ip N] [--idle-timeout-s N]
-                   [--trusted-proxy CIDR]... [--min-free-bytes N]
+                   [--trusted-proxy CIDR]... [--min-free-bytes N] [--public-url URL]
                                                     run the server (default command)
   tomoshibi version                                 print the version
   tomoshibi config defaults                         print every setting with its default
@@ -153,6 +153,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.Var(&trusted, "trusted-proxy", "address or CIDR prefix of a trusted reverse proxy; repeat for several (see docs/dev/reverse-proxy.md)")
 	minFree := fs.Int64("min-free-bytes", def.Storage.MinFreeBytes,
 		"free space the data volume must keep; below it data sends are answered 507 (0 = off)")
+	publicURL := fs.String("public-url", def.Server.PublicURL, "canonical origin of the web UI, e.g. https://tomoshibi.example.org (server.public_url; empty = the address the browser used)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -202,7 +203,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	a, err := app.New(ctx, app.Options{DataDir: abs, Version: version, Logger: logger,
 		ReadTimeout: time.Duration(*readTimeout) * time.Second, WriteTimeout: time.Duration(*writeTimeout) * time.Second,
 		MaxConnections: *maxConns, MaxConnectionsPerIP: *maxPerIP, IdleTimeout: time.Duration(*idleTimeout) * time.Second,
-		TrustedProxies: proxies, MinFreeBytes: *minFree})
+		TrustedProxies: proxies, MinFreeBytes: *minFree, PublicURL: *publicURL})
 	if err != nil {
 		logger.Error("cannot open the data directory", "dir", abs, "err", err)
 		return 1
@@ -219,6 +220,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		addrs[i] = ln.Addr().String()
 	}
 	logger.Info("tomoshibi started", "version", version, "listen", strings.Join(addrs, ","), "data", abs, "web_ui", webui.HasBundle())
+	announceSetup(ctx, a, logger, addrs, abs)
 
 	errc := make(chan error, len(lns))
 	for _, ln := range lns {
@@ -242,6 +244,33 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		logger.Info("tomoshibi stopped")
 	}
 	return 0
+}
+
+// announceSetup prints the one-time setup code while the instance has no
+// administrator (DESIGN 11.2): open /setup in a browser and enter it.
+func announceSetup(ctx context.Context, a *app.App, logger *slog.Logger, addrs []string, dataDir string) {
+	code, needed, err := a.SetupCode(ctx)
+	if err != nil {
+		logger.Error("cannot check whether the first-run setup is needed", "err", err)
+		return
+	}
+	if !needed {
+		return
+	}
+	urls := make([]string, len(addrs))
+	for i, addr := range addrs {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			urls[i] = addr
+			continue
+		}
+		if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
+			host = "localhost"
+		}
+		urls[i] = "http://" + net.JoinHostPort(host, port) + "/setup"
+	}
+	logger.Warn("first-run setup: open the setup page and enter the setup code (初回セットアップ: セットアップ画面を開き、このコードを入力してください)",
+		"setup_code", code, "url", strings.Join(urls, " "), "file", filepath.Join(dataDir, app.SetupCodeFile))
 }
 
 // openListeners binds every explicit address, or else the default ones.

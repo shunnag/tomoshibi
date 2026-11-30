@@ -24,6 +24,7 @@ make test      # go vet, go test ./..., web lint, type check and unit tests
 make build     # bin/tomoshibi with the embedded web UI
 make vectors   # compatibility vectors, in-process
 make lint      # gofmt, golangci-lint (make tools), SPDX, clean-room scan, OpenAPI lint, licences
+make e2e       # end-to-end test of the web UI against the real binary (Playwright; screenshots in web/e2e/screenshots/)
 make cross     # build checks for linux/amd64, linux/arm64, linux/arm/v7, windows/amd64, darwin/arm64
 ```
 

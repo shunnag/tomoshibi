@@ -4,56 +4,44 @@
 package main
 
 import (
-	"crypto/rand"
-	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
-	"unicode/utf8"
 
-	"golang.org/x/crypto/argon2"
 	"golang.org/x/term"
+
+	"github.com/shunnag/tomoshibi/internal/auth"
 )
 
-// Password hashing with the start parameters of DESIGN 11.2: argon2id,
-// 19 MiB, 2 passes, 1 lane. The result is the standard PHC string, which
-// records its parameters, so the verifier that internal/auth adds in M2 reads
-// it whatever parameters it calibrates by then. This file moves to
-// internal/auth when M2 implements accounts.
-const (
-	argonMemoryKiB = 19 * 1024
-	argonTime      = 2
-	argonThreads   = 1
-	argonSaltLen   = 16
-	argonKeyLen    = 32
-
-	minPassword      = 8 // SPEC 2.1
-	maxPasswordBytes = 1024
-)
+// The password hash (argon2id with the start parameters of DESIGN 11.2) and
+// the password policy live in internal/auth, which the server uses as well;
+// this file only reads the password and words the policy errors.
 
 // hashPassword returns the argon2id PHC string of password.
-func hashPassword(password string) string {
-	salt := make([]byte, argonSaltLen)
-	_, _ = rand.Read(salt) // crypto/rand.Read never fails (Go 1.24+)
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemoryKiB, argonThreads, argonKeyLen)
-	b64 := base64.RawStdEncoding
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemoryKiB, argonTime, argonThreads,
-		b64.EncodeToString(salt), b64.EncodeToString(key))
-}
+func hashPassword(password string) string { return auth.HashPassword(password, auth.DefaultParams) }
 
-// checkPassword applies the password policy of DESIGN 11.2 that needs no
-// deny list: at least 8 characters and not the e-mail address.
-func checkPassword(password, email string) *problem {
-	switch {
-	case utf8.RuneCountInString(password) < minPassword:
-		return newProblem("パスワードは %d 文字以上にしてください。", "the password must have at least %d characters", minPassword)
-	case len(password) > maxPasswordBytes:
-		return newProblem("パスワードが長すぎます（%d バイトまで）。", "the password is too long (at most %d bytes)", maxPasswordBytes)
-	case strings.EqualFold(password, email):
-		return newProblem("メールアドレスはパスワードに使えません。", "the e-mail address cannot be the password")
+// checkPassword applies the password policy of DESIGN 11.2 (min is
+// auth.password_min).
+func checkPassword(password, email string, min int) *problem {
+	err := auth.CheckPassword(password, email, min)
+	if min < auth.MinPassword {
+		min = auth.MinPassword
 	}
-	return nil
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, auth.ErrPasswordTooShort):
+		return newProblem("パスワードは %d 文字以上にしてください。", "the password must have at least %d characters", min)
+	case errors.Is(err, auth.ErrPasswordTooLong):
+		return newProblem("パスワードが長すぎます（%d バイトまで）。", "the password is too long (at most %d bytes)", auth.MaxPasswordBytes)
+	case errors.Is(err, auth.ErrPasswordIsEmail):
+		return newProblem("メールアドレスはパスワードに使えません。", "the e-mail address cannot be the password")
+	case errors.Is(err, auth.ErrPasswordCommon):
+		return newProblem("よく使われるパスワードは使えません。推測されにくいものにしてください。", "this password is too common; choose one that is harder to guess")
+	}
+	return newProblem("パスワードが使えません: %v", "the password cannot be used: %v", err)
 }
 
 // readPassword reads the password from stdin: on a terminal it prompts
@@ -78,7 +66,7 @@ func readPassword(stdin io.Reader, stderr io.Writer) (string, error) {
 		}
 		return string(a), nil
 	}
-	b, err := io.ReadAll(io.LimitReader(stdin, maxPasswordBytes+3))
+	b, err := io.ReadAll(io.LimitReader(stdin, auth.MaxPasswordBytes+3))
 	if err != nil {
 		return "", err
 	}

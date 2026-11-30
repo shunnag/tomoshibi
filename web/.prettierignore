@@ -2,3 +2,6 @@
 dist/
 node_modules/
 src/api/schema.d.ts
+e2e/screenshots/
+e2e-results/
+playwright-report/

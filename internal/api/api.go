@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Copyright (c) 2026 shunnag
+
+package api
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"github.com/shunnag/tomoshibi/internal/api/account"
+	"github.com/shunnag/tomoshibi/internal/api/boards"
+	"github.com/shunnag/tomoshibi/internal/api/channels"
+	"github.com/shunnag/tomoshibi/internal/api/httpx"
+	"github.com/shunnag/tomoshibi/internal/auth"
+	"github.com/shunnag/tomoshibi/internal/core"
+)
+
+// Prefix is the path of the native API.
+const Prefix = "/api/t1"
+
+// Deps are the services behind the native API.
+type Deps struct {
+	Auth     *auth.Service
+	Settings core.SettingsSource
+	Reload   func(context.Context) error
+	Channels core.Channels
+	Export   channels.Exporter
+	Boards   boards.Service
+	Guard    httpx.Guard
+	Version  string
+	Log      *slog.Logger
+}
+
+// New returns the handler of everything below /api/t1: the guard (CSRF
+// and origin rules, no-store), session resolution and the routes of each
+// resource group. Paths that no group serves yet answer 501
+// not_implemented as a problem document.
+func New(d Deps) http.Handler {
+	rt := httpx.NewRouter(Prefix, http.HandlerFunc(notImplemented))
+	(&account.Handlers{Auth: d.Auth, Settings: d.Settings, Reload: d.Reload, Version: d.Version, Guard: d.Guard}).Register(rt)
+	(&channels.Handlers{Channels: d.Channels, Export: d.Export, Log: d.Log}).Register(rt)
+	(&boards.Handlers{Boards: d.Boards}).Register(rt)
+	return d.Guard.Wrap(httpx.WithSession(d.Auth, d.Guard, rt))
+}
+
+func notImplemented(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteProblem(w, httpx.NewProblem(http.StatusNotImplemented, httpx.CodeNotImplemented, ""))
+}

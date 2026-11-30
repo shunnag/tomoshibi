@@ -614,7 +614,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Data of a chart, authorised by board visibility */
+        /**
+         * Data of a chart, authorised by board visibility
+         * @description Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows.
+         */
         get: operations["getChartData"];
         put?: never;
         post?: never;
@@ -1030,7 +1033,7 @@ export interface components {
             status: number;
             detail?: string;
             instance?: string;
-            /** @description Stable error code, e.g. invalid_input, unauthenticated, forbidden, not_found, conflict, quota_exceeded, rate_limited, not_implemented */
+            /** @description Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, not_implemented, internal */
             code: string;
             errors?: {
                 field?: string;
@@ -1060,6 +1063,8 @@ export interface components {
             locales?: ("ja" | "en")[];
             /** @enum {string} */
             defaultLocale?: "ja" | "en";
+            /** @description Instance time zone (IANA name): date reads, the day counter and local CSV times */
+            timezone?: string;
             /** @enum {string} */
             signup?: "closed" | "invite" | "open";
             setupNeeded: boolean;
@@ -1402,6 +1407,10 @@ export interface components {
             channel: number;
             /** @description The channel was deleted ("no channel" state) */
             channelMissing?: boolean;
+            /** @description Name of the chart's channel (absent when channelMissing); viewers need it for labels */
+            channelName?: string;
+            /** @description Names and colours of the channel's fields d1..d8 (absent when channelMissing); never keys or other channel settings (DESIGN 11.6) */
+            fields?: components["schemas"]["Field"][];
             /** @enum {string} */
             infotype: "data" | "loc" | "photo";
             /** @enum {string} */
@@ -1737,7 +1746,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description No valid session (code unauthenticated) */
+        /** @description No valid session (code unauthenticated); a failed login answers code invalid_credentials */
         Unauthorized: {
             headers: {
                 [name: string]: unknown;
@@ -1746,7 +1755,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Not allowed for this user, or a failed CSRF/origin check (code forbidden) */
+        /** @description Not allowed for this user, or a failed CSRF/origin check (code forbidden); a wrong setup code answers code invalid_setup_code */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1764,7 +1773,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Uniqueness conflict (code conflict) or object quota reached (code quota_exceeded with limit and max) */
+        /** @description Uniqueness conflict (code conflict), object quota reached (code quota_exceeded with limit and max), or the first-run setup is already done (code setup_done) */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -1775,6 +1784,15 @@ export interface components {
         };
         /** @description Request body too large (code too_large) */
         PayloadTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The request body is not application/json (code unsupported_media_type) */
+        UnsupportedMediaType: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1845,6 +1863,8 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -1893,6 +1913,9 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -1913,6 +1936,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listMySessions: {
@@ -2304,6 +2328,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     getChannel: {
@@ -2385,6 +2411,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     getChannelKeys: {
@@ -2649,11 +2677,11 @@ export interface operations {
     exportCsv: {
         parameters: {
             query?: {
-                /** @description From (inclusive); default all */
+                /** @description From (inclusive); default all. A date alone (YYYY-MM-DD) is the start of that day in the zone selected by time (local = the instance time zone); a date-time without offset is read in that zone too */
                 start?: string;
-                /** @description To (inclusive) */
+                /** @description To (inclusive); default all. A date alone includes that whole day */
                 end?: string;
-                /** @description Timestamp column format */
+                /** @description Timestamp column format: utc (YYYY-MM-DDTHH:mm:ss.sssZ) or local (YYYY-MM-DD HH:mm:ss.SSS in the instance time zone) */
                 time?: "utc" | "local";
                 /** @description Add a hide column */
                 hide_column?: boolean;
@@ -3139,7 +3167,7 @@ export interface operations {
             query?: {
                 /** @description Selection mode */
                 mode?: "latest" | "day" | "range";
-                /** @description Rows in latest mode (capped at read.max_rows) */
+                /** @description Rows in latest mode (capped at read.max_rows); default the chart's n */
                 n?: number;
                 /** @description Paging in latest mode */
                 skip?: number;
@@ -3151,11 +3179,11 @@ export interface operations {
                 end?: string;
                 /** @description Only rows newer than this seq (incremental polling) */
                 after_seq?: number;
-                /** @description Comma-separated field numbers */
+                /** @description Comma-separated field numbers; default the chart's fields (d1..d8 set to "0" or "1") */
                 fields?: string;
-                /** @description Aggregation bucket in minutes */
+                /** @description Aggregation bucket in minutes. Not implemented yet: answers 400 invalid_input with an error of code not_supported */
                 bucket_min?: 10 | 15 | 20 | 30 | 60;
-                /** @description Aggregation function */
+                /** @description Aggregation function. Not implemented yet: answers 400 invalid_input with an error of code not_supported */
                 agg?: "average" | "sum";
                 /** @description Viewer IANA time zone; default the instance zone */
                 tz?: string;

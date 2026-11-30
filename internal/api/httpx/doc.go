@@ -7,5 +7,7 @@
 // resolution to a domain.Actor, and response helpers. Milestone M2 (A2).
 // Server-sent events are deferred (the UI polls with after_seq).
 //
-// Dependency direction: imports auth, domain and core interfaces only.
+// Dependency direction: imports auth, domain, core (errors and interfaces)
+// and store (its contract errors, e.g. *store.QuotaError, which core
+// passes through).
 package httpx

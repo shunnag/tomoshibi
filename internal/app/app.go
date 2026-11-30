@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shunnag/tomoshibi/internal/auth"
 	"github.com/shunnag/tomoshibi/internal/compat"
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/core"
@@ -61,6 +62,12 @@ type Options struct {
 	// MinFreeBytes is the disk guard (storage.min_free_bytes): while the
 	// data volume has less free space, ingest answers 507. 0 = off.
 	MinFreeBytes int64
+	// PublicURL is server.public_url, the canonical origin for the Origin
+	// check and the Secure cookie decision (DESIGN 11.2); "" while unset.
+	PublicURL string
+	// PasswordParams are the argon2id parameters of new password hashes
+	// (zero value: auth.DefaultParams); tests use cheap ones.
+	PasswordParams auth.Params
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection
@@ -84,6 +91,7 @@ type App struct {
 
 	device    *core.DeviceService
 	disk      *diskGuard
+	native    nativeServices
 	stopFlush chan struct{}
 	flushDone chan struct{}
 	stopOnce  sync.Once
@@ -114,8 +122,13 @@ func New(ctx context.Context, o Options) (*App, error) {
 	a.device = a.newDevice()
 	a.disk = newDiskGuard(o.DataDir, o.MinFreeBytes, o.Logger)
 	a.device.SetDiskGuard(a.disk.Low)
+	native, err := a.newNative(o)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	handlers := &compat.Handlers{
-		Device: a.device,
+		Device: a.withDefaultCharts(a.device),
 		Log:    o.Logger,
 		Config: func() compat.Config {
 			s := a.Settings()
@@ -140,7 +153,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.healthz)
-	mux.HandleFunc("/api/t1/", notImplementedProblem)
+	mux.Handle(nativePrefix+"/", native)
 	mux.Handle("/", webui.Handler())
 	a.handler = recoverPanics(o.Logger, wire.Dispatch(api, mux))
 	a.srv = wire.NewServer(a.handler, wire.ServerConfig{
@@ -282,12 +295,4 @@ func (a *App) healthz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write([]byte("ok\n"))
-}
-
-// notImplementedProblem answers the native API until M2 implements it, as an
-// RFC 9457 problem document (the error model of api/openapi.yaml).
-func notImplementedProblem(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(http.StatusNotImplemented)
-	_, _ = w.Write([]byte(`{"type":"about:blank","title":"Not Implemented","status":501,"code":"not_implemented"}`))
 }

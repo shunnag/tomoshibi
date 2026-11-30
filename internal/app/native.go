@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Copyright (c) 2026 shunnag
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/shunnag/tomoshibi/internal/api"
+	"github.com/shunnag/tomoshibi/internal/api/httpx"
+	"github.com/shunnag/tomoshibi/internal/auth"
+	"github.com/shunnag/tomoshibi/internal/core"
+)
+
+// nativePrefix is the path of the native API.
+const nativePrefix = api.Prefix
+
+// SetupCodeFile is the file in the data directory that holds the one-time
+// setup code while the instance has no administrator (DESIGN 11.2).
+const SetupCodeFile = "setup-code.txt"
+
+// nativeServices are the services behind /api/t1.
+type nativeServices struct {
+	dataDir  string
+	auth     *auth.Service
+	channels *core.ChannelService
+	points   *core.PointService
+	boards   *core.BoardService
+
+	setupMu   sync.Mutex
+	setupCode string
+
+	defaultsDone sync.Map // channel id -> struct{}: default charts settled
+}
+
+// newNative builds the native-API services and their handler.
+func (a *App) newNative(o Options) (http.Handler, error) {
+	var guard httpx.Guard
+	if o.PublicURL != "" {
+		u, err := url.Parse(o.PublicURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, fmt.Errorf("public URL %q: want http(s)://host[:port]", o.PublicURL)
+		}
+		guard.PublicURL = u
+	}
+	n := &a.native
+	n.dataDir = o.DataDir
+	n.auth = auth.New(a.Store, a, a.clock, auth.Options{Params: o.PasswordParams, Log: a.log, SetupDone: a.setupDone})
+	n.channels = core.NewChannels(a.Store, a, a.clock, a.log)
+	n.points = core.NewPoints(a.Store, a, a.clock, a.log)
+	n.boards = core.NewBoards(a.Store, a, a.clock, a.log)
+	return api.New(api.Deps{Auth: n.auth, Settings: a, Reload: a.ReloadSettings, Channels: n.channels,
+		Export: n.points, Boards: n.boards, Guard: guard, Version: o.Version, Log: a.log}), nil
+}
+
+// SetupCode returns the one-time setup code while the instance has no
+// active administrator (needed = true), and arms it for POST /setup. The
+// code is kept in <data>/setup-code.txt (mode 0600) so that it stays the
+// same across restarts until it is used; when that file cannot be written
+// the code still works for this process and a warning is logged. Once an
+// administrator exists (also one made with "tomoshibi user create
+// --admin"), the file is removed and needed is false.
+func (a *App) SetupCode(ctx context.Context) (code string, needed bool, err error) {
+	n := &a.native
+	needed, err = n.auth.SetupNeeded(ctx)
+	if err != nil || !needed {
+		if err == nil {
+			a.removeSetupFile()
+		}
+		return "", false, err
+	}
+	n.setupMu.Lock()
+	defer n.setupMu.Unlock()
+	if n.setupCode != "" {
+		return n.setupCode, true, nil
+	}
+	path := filepath.Join(n.dataDir, SetupCodeFile)
+	if b, err := os.ReadFile(path); err == nil {
+		if c := strings.TrimSpace(string(b)); auth.NormalizeSetupCode(c) != "" {
+			code = c
+		}
+	}
+	if code == "" {
+		code = auth.NewSetupCode()
+		if err := os.WriteFile(path, []byte(code+"\n"), 0o600); err != nil {
+			a.log.Warn("cannot write the setup code file; the code below still works until the server stops", "file", path, "err", err)
+		}
+	}
+	n.auth.ArmSetup(code)
+	n.setupCode = code
+	return code, true, nil
+}
+
+// setupDone runs after the instance owner was created.
+func (a *App) setupDone() {
+	a.native.setupMu.Lock()
+	a.native.setupCode = ""
+	a.native.setupMu.Unlock()
+	a.removeSetupFile()
+}
+
+func (a *App) removeSetupFile() {
+	path := filepath.Join(a.native.dataDir, SetupCodeFile)
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		a.log.Warn("cannot remove the setup code file", "file", path, "err", err)
+	}
+}
+
+// defaultChartsDevice wraps the device service so that the first accepted
+// data of a channel creates the default charts of its default board
+// (SPEC 4.5: "first data arrival or first view, whichever comes first").
+// It never changes a device response: failures are logged, and channels
+// whose charts are settled are remembered so that later requests cost
+// nothing.
+type defaultChartsDevice struct {
+	core.Device
+	a *App
+}
+
+func (a *App) withDefaultCharts(d core.Device) core.Device {
+	return &defaultChartsDevice{Device: d, a: a}
+}
+
+// Ingest implements core.Device.
+func (d *defaultChartsDevice) Ingest(ctx context.Context, r core.IngestRequest) (core.IngestResult, error) {
+	res, err := d.Device.Ingest(ctx, r)
+	if err == nil && res.Stored > 0 {
+		d.a.ensureDefaultCharts(ctx, r.Channel)
+	}
+	return res, err
+}
+
+func (a *App) ensureDefaultCharts(ctx context.Context, ch int64) {
+	n := &a.native
+	if _, done := n.defaultsDone.Load(ch); done {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	settled, err := n.boards.GenerateDefaultCharts(ctx, ch)
+	if err != nil {
+		a.log.Warn("default charts not generated at data arrival", "channel", ch, "err", err)
+		return
+	}
+	if settled {
+		n.defaultsDone.Store(ch, struct{}{})
+	}
+}
