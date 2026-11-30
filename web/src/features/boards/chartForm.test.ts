@@ -4,7 +4,16 @@ import { describe, expect, it } from "vitest";
 import { chartTypeSpecs } from "../charts/options";
 import { en } from "../../i18n/en";
 import { ja } from "../../i18n/ja";
-import { chartBody, formOf, newForm, retype, validateForm, type ChartForm } from "./chartForm";
+import {
+  chartBody,
+  formOf,
+  groupOf,
+  newForm,
+  optionGroups,
+  retype,
+  validateForm,
+  type ChartForm,
+} from "./chartForm";
 import { chartLabel } from "../charts/labels";
 import type { Schemas } from "../../api";
 
@@ -156,5 +165,53 @@ describe("chart form", () => {
     expect(map.values.n).toBe("50");
     const scatter = retype(f, "scatter");
     expect(scatter.fields.slice(0, 2)).toEqual(["0", "1"]);
+  });
+});
+
+describe("option groups of the settings dialog", () => {
+  const groups = (type: string) => {
+    const spec = chartTypeSpecs.find((s) => s.type === type);
+    if (!spec) {
+      throw new Error(type);
+    }
+    return optionGroups(spec).map((g) => g.id + ":" + g.fields.map((f) => f.key).join(","));
+  };
+
+  it("orders count and date, aggregation, the axes and the appearance", () => {
+    expect(groups("line")).toEqual([
+      "count:n,datepick",
+      "calc:calc,calcrange",
+      "axis0:v0Min,v0Max,v0log",
+      "axis1:v1Min,v1Max,v1log",
+      "layer:opacity,zindex",
+    ]);
+    expect(groups("scatter")).toEqual([
+      "count:n,datepick",
+      "axis0:v0Min,v0Max,v0log",
+      "axis1:v1Min,v1Max,v1log",
+      "layer:opacity,zindex",
+    ]);
+    expect(groups("gauge")).toEqual([
+      "axis0:v0Min,v0Max",
+      "zones:GMin,GMax,YMin,YMax,RMin,RMax",
+      "layer:opacity,zindex",
+    ]);
+    expect(groups("photo")).toEqual(["layer:opacity,zindex"]);
+  });
+
+  it("places every option of the contract in exactly one group", () => {
+    for (const spec of chartTypeSpecs) {
+      const keys = optionGroups(spec).flatMap((g) => g.fields.map((f) => f.key));
+      expect(keys.sort(), spec.type).toEqual(
+        spec.options
+          .map((o) => o.key)
+          .filter((k) => k !== "name")
+          .sort(),
+      );
+      expect(
+        keys.every((k) => groupOf(k) !== "other"),
+        spec.type,
+      ).toBe(true);
+    }
   });
 });

@@ -7,7 +7,8 @@
 // tiles, monitors, a notification target, sharing, a kiosk link, the
 // gallery, the account and administration pages and the help. Each page
 // is shot into e2e/screenshots/tour/ in the light theme at 1280 x 900,
-// and the board also in the dark theme and 390 px wide. Visible texts are
+// and the board also in the dark theme and 390 px wide, with the header's
+// menu open. A curated set is copied into docs/images ("make docs-images"). Visible texts are
 // checked for message keys and placeholders that were not filled in;
 // ASCII words are listed in tour/texts.json for review.
 import {
@@ -633,6 +634,25 @@ test("tour: every page with synthetic data", async ({ page, browser }) => {
   await expect(wizard.getByLabel("グラフの名前")).toBeVisible();
   await shot(page, "24-chart-wizard-step2", false);
   await wizard.getByRole("button", { name: "キャンセル" }).click();
+  // The settings of a tile group the options: count and date, aggregation,
+  // the axes, the appearance.
+  await page.getByRole("button", { name: "「気温と湿度」の設定" }).click();
+  const settings = page.getByRole("dialog", { name: "グラフの設定" });
+  await expect(settings.getByRole("group", { name: "左軸", exact: true })).toBeVisible();
+  expect(await settings.locator("fieldset[data-group] > legend").allInnerTexts()).toEqual([
+    "表示する件数と日付",
+    "データの集計",
+    "左軸",
+    "右軸",
+    "見た目",
+  ]);
+  await expect(
+    settings.getByRole("group", { name: "右軸", exact: true }).getByLabel("対数目盛にする"),
+  ).not.toBeChecked();
+  await settings.locator('fieldset[data-group="layer"]').scrollIntoViewIfNeeded();
+  await shot(page, "24-chart-settings", false);
+  await settings.getByRole("button", { name: "キャンセル" }).click();
+  await expect(settings).toHaveCount(0);
   // The settings page opened while the board was private does not undo a
   // publication made on the share page meanwhile when it saves.
   const sharePath = base + "/api/t1/boards/" + String(board.id) + "/share";
@@ -686,7 +706,28 @@ test("tour: every page with synthetic data", async ({ page, browser }) => {
   await page.goto(boardUrl);
   await tilesDrawn(page, tiles.length);
   await shot(page, "30-board-390");
+  // On a narrow screen the header is one row; the navigation and the
+  // preferences open below it from the menu button.
+  const menu = page.getByRole("button", { name: "メニュー", exact: true });
+  const mainNav = page.getByRole("navigation", { name: "メインメニュー" });
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(mainNav).toBeHidden();
+  expect((await page.getByRole("banner").boundingBox())?.height).toBeLessThan(64);
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(mainNav.getByRole("link", { name: "チャネル" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "表示テーマ" })).toBeVisible();
+  await shot(page, "31-menu-390", false);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await mainNav.getByRole("link", { name: "ボード", exact: true }).click();
+  await expect(page).toHaveURL(/\/boards$/);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(menu).toBeHidden();
+  await expect(mainNav.getByRole("link", { name: "チャネル" })).toBeVisible();
 
   // --- monitors and notifications ---
   await page.goto(base + "/monitors/alive");

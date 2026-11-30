@@ -62,6 +62,61 @@ export function optionFields(spec: ChartTypeSpec): OptionField[] {
   return spec.options.filter((o) => o.key !== "name");
 }
 
+/**
+ * The option groups of the settings dialog, in the order they are shown:
+ * what is shown (count and date), the aggregation, the left axis (the X
+ * axis of a scatter plot, the scale of a gauge), the right axis, the
+ * colour bands of a gauge, keys the dialog does not know, and the
+ * appearance (opacity and stacking order).
+ */
+export type OptionGroupId = "count" | "calc" | "axis0" | "axis1" | "zones" | "other" | "layer";
+
+export interface OptionGroup {
+  id: OptionGroupId;
+  fields: OptionField[];
+}
+
+const groupOrder: readonly OptionGroupId[] = [
+  "count",
+  "calc",
+  "axis0",
+  "axis1",
+  "zones",
+  "other",
+  "layer",
+];
+
+/** groupOf files an option key into its group of the dialog. */
+export function groupOf(key: string): OptionGroupId {
+  if (key === "n" || key === "datepick") {
+    return "count";
+  }
+  if (key === "calc" || key === "calcrange") {
+    return "calc";
+  }
+  if (/^v0(?:Min|Max|log)$/.test(key)) {
+    return "axis0";
+  }
+  if (/^v1(?:Min|Max|log)$/.test(key)) {
+    return "axis1";
+  }
+  if (/^[GYR](?:Min|Max)$/.test(key)) {
+    return "zones";
+  }
+  if (key === "opacity" || key === "zindex") {
+    return "layer";
+  }
+  return "other";
+}
+
+/** optionGroups are the non-empty option groups of a chart type, in dialog order. */
+export function optionGroups(spec: ChartTypeSpec): OptionGroup[] {
+  const fields = optionFields(spec);
+  return groupOrder
+    .map((id) => ({ id, fields: fields.filter((f) => groupOf(f.key) === id) }))
+    .filter((g) => g.fields.length > 0);
+}
+
 function readNumber(v: unknown): string {
   if (typeof v === "number" && Number.isFinite(v)) {
     return String(v);

@@ -14,6 +14,7 @@ export const en: Messages = {
   },
   nav: {
     label: "Main menu",
+    menu: "Menu",
     channels: "Channels",
     monitors: "Data monitors",
     notify: "Notifications",
@@ -393,9 +394,21 @@ export const en: Messages = {
     boxplotFields:
       "A box plot reads d1 as the minimum, d2 as the first quartile, d3 as the median, d4 as the third quartile and d5 as the maximum.",
     listFields: "The list shows a column for each chosen field. Choosing none is fine.",
-    options: "Display",
-    scatterAxes:
-      "In a scatter chart the left-axis settings apply to the x axis and the right-axis settings to the y axis.",
+    groups: {
+      count: "Points and date",
+      calc: "Data aggregation",
+      axis0: "Left axis",
+      axis1: "Right axis",
+      axisX: "Left axis (x axis)",
+      axisY: "Right axis (y axis)",
+      scale: "Scale",
+      zones: "Colour bands",
+      other: "Other settings",
+      layer: "Appearance",
+    },
+    axisMin: "Minimum",
+    axisMax: "Maximum",
+    axisLog: "Logarithmic scale",
     blankAuto: "Automatic",
     calcrangeNone: "None",
     problems: "Please check your input.",

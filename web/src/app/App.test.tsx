@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Copyright (c) 2026 shunnag
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { newQueryClient } from "../api/queryClient";
@@ -115,5 +115,25 @@ describe("routing", () => {
     expect(await screen.findByRole("navigation", { name: ja.nav.label })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: ja.prefs.theme })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: ja.prefs.language })).toBeTruthy();
+  });
+
+  it("folds the navigation into a menu button with a disclosure panel", async () => {
+    renderAt("/login");
+    const nav = await screen.findByRole("navigation", { name: ja.nav.label });
+    const button = screen.getByRole("button", { name: ja.nav.menu });
+    const panelId = button.getAttribute("aria-controls") ?? "";
+    const panel = document.getElementById(panelId);
+    expect(panel?.contains(nav)).toBe(true);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(panel?.hasAttribute("data-open")).toBe(false);
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(panel?.hasAttribute("data-open")).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    fireEvent.pointerDown(document.body);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 });
