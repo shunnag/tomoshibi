@@ -44,7 +44,8 @@ import (
 // still hold the import batch, render the board and still open the
 // notification target. Over a populated directory the command refuses
 // without --force, refuses while a server uses the directory, and with
-// --force keeps the previous data aside, as it promises.
+// --force keeps the previous data aside and carries the backups over into
+// the restored directory, as it promises.
 // internal/app/restore_test.go proves the manual steps (tar xzf).
 
 // Synthetic values of the proof. The keys are not hex on purpose (imported
@@ -273,9 +274,10 @@ func lineValue(t *testing.T, out, prefix string) string {
 }
 
 // checkRestored checks a data directory as the restore command leaves it:
-// the database and secrets.key only (no lock file, no backups), the
-// directory 0700 and the files 0600.
-func checkRestored(t *testing.T, dir string) {
+// the database and secrets.key (no lock file), the directory 0700 and the
+// files 0600, and besides them only the folders carried over from the
+// previous data by --force (carried; last-data).
+func checkRestored(t *testing.T, dir string, carried ...string) {
 	t.Helper()
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -294,6 +296,12 @@ func checkRestored(t *testing.T, dir string) {
 	}
 	var names []string
 	for _, e := range entries {
+		if slices.Contains(carried, e.Name()) { // last-data
+			if !e.IsDir() {
+				t.Errorf("carried %s is not a directory", e.Name())
+			}
+			continue
+		}
 		names = append(names, e.Name())
 		fi, err := e.Info()
 		if err != nil {
@@ -309,6 +317,10 @@ func checkRestored(t *testing.T, dir string) {
 		t.Errorf("restored directory holds %v, want %v", names, want)
 	}
 }
+
+// inTreeAfter is where a backup of the original directory is after
+// --force carried the backups over (last-data).
+func inTreeAfter(dir, name string) string { return filepath.Join(dir, "backups", name) }
 
 // stages lists the staging and previous-data directories of the restore
 // command beside dir.
@@ -647,12 +659,21 @@ func TestRestoreProof(t *testing.T) {
 		if filepath.Dir(prev) != filepath.Dir(origDir) || !strings.HasPrefix(filepath.Base(prev), prefix) {
 			t.Fatalf("previous data at %s, want %s* beside %s", prev, prefix, origDir)
 		}
-		for _, name := range []string{backup.DatabaseName, backup.SecretsName, filepath.Join("backups", made.Name)} {
+		for _, name := range []string{backup.DatabaseName, backup.SecretsName} {
 			if fi, err := os.Stat(filepath.Join(prev, name)); err != nil || !fi.Mode().IsRegular() {
 				t.Errorf("previous data lacks %s: %v", name, err)
 			}
 		}
-		checkRestored(t, origDir)
+		// --- last-data: the backups stay with the restored data, and the
+		// command says so ---
+		if got, err := os.ReadFile(inTreeAfter(origDir, made.Name)); err != nil || !bytes.Equal(got, archive) {
+			t.Errorf("backups not carried into the restored directory: %v", err)
+		}
+		if !strings.Contains(out, "Moved from the previous data: "+filepath.Join(origDir, "backups")) {
+			t.Errorf("the output does not name the carried backups:\n%s", out)
+		}
+		checkRestored(t, origDir, "backups")
+		// --- end last-data ---
 
 		s := startProofServer(t, origDir)
 		s.login(t, proofMemberEmail, proofMemberPass)

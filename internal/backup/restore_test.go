@@ -45,6 +45,14 @@ func restoreFixture(t *testing.T) (dir, archive string) {
 	return dir, filepath.Join(manager.Dir(), info.Name)
 }
 
+// restoreTo runs Restore without a free-space bound and returns the
+// retained previous directory.
+func restoreTo(t *testing.T, from, data string, force bool) (string, error) {
+	t.Helper()
+	res, err := Restore(t.Context(), RestoreOptions{From: from, Data: data, Force: force})
+	return res.Previous, err
+}
+
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -71,7 +79,7 @@ func TestRestore(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			previous, err := Restore(t.Context(), tc.from, data, false)
+			previous, err := restoreTo(t, tc.from, data, false)
 			if err != nil || previous != "" {
 				t.Fatalf("restore: previous=%q err=%v", previous, err)
 			}
@@ -153,11 +161,12 @@ func TestRestoreRejectsInvalidBackup(t *testing.T) {
 			if err := os.Mkdir(data, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			marker := filepath.Join(data, "keep")
+			// A Tomoshibi data directory (--force replaces no other).
+			marker := filepath.Join(data, DatabaseName)
 			if err := os.WriteFile(marker, []byte("untouched"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Restore(t.Context(), src, data, true); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := restoreTo(t, src, data, true); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("restore: %v, want %q", err, tc.want)
 			}
 			if string(readFile(t, marker)) != "untouched" {
@@ -179,7 +188,7 @@ func TestRestoreWithoutEncryptedData(t *testing.T) {
 		}
 	}
 	data := filepath.Join(t.TempDir(), "data")
-	if _, err := Restore(t.Context(), src, data, false); err != nil {
+	if _, err := restoreTo(t, src, data, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(readFile(t, filepath.Join(data, SecretsName))) != 32 {
@@ -199,7 +208,7 @@ func TestRestoreMigratesOnlyTheCopy(t *testing.T) {
 		INSERT INTO schema_migrations VALUES (1, 0)`)
 	before := readFile(t, filepath.Join(src, DatabaseName))
 	data := t.TempDir()
-	if _, err := Restore(t.Context(), src, data, false); err != nil {
+	if _, err := restoreTo(t, src, data, false); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(before, readFile(t, filepath.Join(src, DatabaseName))) {
@@ -219,7 +228,7 @@ func TestRestoreMigratesOnlyTheCopy(t *testing.T) {
 func TestRestorePopulatedAndLocked(t *testing.T) {
 	data, archive := restoreFixture(t)
 	original := readFile(t, archive)
-	if _, err := Restore(t.Context(), archive, data, false); err == nil || !strings.Contains(err.Error(), "--force") {
+	if _, err := restoreTo(t, archive, data, false); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("restore over existing store: %v", err)
 	}
 	live, err := sqlite.Open(t.Context(), sqlite.Options{Dir: data})
@@ -228,7 +237,7 @@ func TestRestorePopulatedAndLocked(t *testing.T) {
 	}
 	defer func() { _ = live.Close() }()
 	for _, force := range []bool{false, true} {
-		if _, err := Restore(t.Context(), archive, data, force); !errors.Is(err, sqlite.ErrLocked) {
+		if _, err := restoreTo(t, archive, data, force); !errors.Is(err, sqlite.ErrLocked) {
 			t.Fatalf("force=%t: %v", force, err)
 		}
 	}
@@ -241,7 +250,7 @@ func TestRestorePopulatedAndLocked(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(data, "old-data"), []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	previous, err := Restore(t.Context(), archive, data, true)
+	previous, err := restoreTo(t, archive, data, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,8 +262,12 @@ func TestRestorePopulatedAndLocked(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, "old-data")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("old file in restored directory: %v", err)
 	}
-	if got := readFile(t, filepath.Join(previous, "backups", filepath.Base(archive))); !bytes.Equal(original, got) {
-		t.Error("original archive changed")
+	// The backups go with the restored data (the archive has none).
+	if got := readFile(t, filepath.Join(data, "backups", filepath.Base(archive))); !bytes.Equal(original, got) {
+		t.Error("original archive changed or not carried over")
+	}
+	if _, err := os.Stat(filepath.Join(previous, "backups")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("backups left in the previous data: %v", err)
 	}
 }
 
@@ -268,7 +281,7 @@ func TestRestoreArchiveValidation(t *testing.T) {
 	if err := os.WriteFile(bad, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Restore(t.Context(), bad, data, false); !errors.Is(err, gzip.ErrChecksum) {
+	if _, err := restoreTo(t, bad, data, false); !errors.Is(err, gzip.ErrChecksum) {
 		t.Fatalf("bad gzip checksum: %v", err)
 	}
 	for _, header := range []tar.Header{
@@ -284,7 +297,7 @@ func TestRestoreArchiveValidation(t *testing.T) {
 		if err := os.WriteFile(bad, buf.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Restore(t.Context(), bad, data, false); err == nil {
+		if _, err := restoreTo(t, bad, data, false); err == nil {
 			t.Fatalf("accepted archive header %+v", header)
 		}
 	}

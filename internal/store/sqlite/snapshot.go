@@ -12,6 +12,11 @@ import (
 	"path/filepath"
 )
 
+// ErrSecretsRequired: a snapshot holds data sealed with secrets.key (SMTP
+// password, notification targets) but no secrets.key came with it
+// (last-data: the restore command explains what to do).
+var ErrSecretsRequired = fmt.Errorf("sqlite: snapshot contains encrypted data and requires %s", SecretsName)
+
 // CheckSnapshot checks a staged VACUUM INTO snapshot before Open can initialize
 // an empty database, migrate its schema, or generate a replacement secrets.key.
 func CheckSnapshot(ctx context.Context, dir string) error {
@@ -58,7 +63,7 @@ func CheckSnapshot(ctx context.Context, dir string) error {
 		return fmt.Errorf("sqlite: check encrypted data: %w", err)
 	}
 	if encrypted {
-		return fmt.Errorf("sqlite: snapshot contains encrypted data and requires %s", SecretsName)
+		return ErrSecretsRequired
 	}
 	return nil
 }

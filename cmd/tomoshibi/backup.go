@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 
+	"github.com/shunnag/tomoshibi/internal/app"
 	"github.com/shunnag/tomoshibi/internal/backup"
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
 )
@@ -24,7 +26,7 @@ func cmdBackup(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs := newFlagSet("backup restore", stderr)
 	from := fs.String("from", "", "backup archive, SQLite snapshot, or unpacked backup directory")
 	data := fs.String("data", "", "destination data directory (required)")
-	force := fs.Bool("force", false, "replace a populated directory and keep its previous contents alongside it")
+	force := fs.Bool("force", false, "replace a Tomoshibi data directory and keep its previous contents beside it")
 	if err := fs.Parse(args[1:]); err != nil {
 		return parseStatus(err)
 	}
@@ -36,19 +38,64 @@ func cmdBackup(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		return report(stderr, err)
 	}
-	previous, err := backup.Restore(ctx, *from, dir, *force)
-	if previous != "" {
-		fmt.Fprintf(stdout, "復元前のデータ / Previous data: %s\n", previous)
+	// --- last-data: say where the data goes before anything happens ---
+	fmt.Fprintf(stdout, "復元先 / Destination: %s\n", dir)
+	if *force {
+		fmt.Fprintln(stdout, "ここに Tomoshibi のデータがあれば、今の内容は隣の .tomoshibi-restore-… フォルダーに残します。")
+		fmt.Fprintln(stdout, "If it holds Tomoshibi data, its current contents are kept in a .tomoshibi-restore-… folder beside it.")
 	}
-	if errors.Is(err, sqlite.ErrLocked) {
-		return report(stderr, newProblem("データディレクトリ %s は使用中です。サーバーを停止してから復元してください。",
-			"the data directory %s is in use. Stop the running server before restoring.", dir))
+	res, err := backup.Restore(ctx, backup.RestoreOptions{From: *from, Data: dir, Force: *force, FreeBytes: app.FreeBytes})
+	if res.Previous != "" {
+		fmt.Fprintf(stdout, "復元前のデータ / Previous data: %s\n", res.Previous)
+	}
+	for _, name := range res.Carried {
+		fmt.Fprintf(stdout, "前のデータから移したもの / Moved from the previous data: %s\n", filepath.Join(dir, name))
 	}
 	if err != nil {
-		return report(stderr, err)
+		return report(stderr, restoreProblem(err, dir))
 	}
+	// --- end last-data ---
 	fmt.Fprintf(stdout, "復元先 / Restored directory: %s\n", dir)
 	fmt.Fprintln(stdout, "このディレクトリを --data に指定して Tomoshibi を起動し、Web 画面で復元したチャネルを確認してください。")
 	fmt.Fprintln(stdout, "Start Tomoshibi with this directory as --data, then verify the restored channels in the web UI.")
+	if res.Previous != "" {
+		fmt.Fprintln(stdout, "復元前のデータは、確認が済むまで残してください。バックアップや証明書は、元のデータになかったものだけでなく、上の「移したもの」も確認してください。")
+		fmt.Fprintln(stdout, "Keep the previous data until you have checked the restored instance; the backups and certificates listed above as moved are now in the restored directory.")
+	}
 	return 0
 }
+
+// --- last-data: restore errors with next steps in both languages ---
+
+// restoreProblem words the errors of a restore into dir.
+func restoreProblem(err error, dir string) error {
+	var foreign *backup.ForeignDirError
+	var notEmpty *backup.NotEmptyError
+	var member *backup.MemberError
+	switch {
+	case errors.Is(err, sqlite.ErrLocked):
+		return newProblem("データディレクトリ %s は使用中です。サーバーを停止してから復元してください。",
+			"the data directory %s is in use. Stop the running server before restoring.", dir)
+	case errors.As(err, &foreign):
+		found := strings.Join(foreign.Found, ", ")
+		if foreign.More > 0 {
+			found += fmt.Sprintf(" (+%d)", foreign.More)
+		}
+		return newProblem("%s は Tomoshibi のデータディレクトリではありません（%s がなく、%s があります）。何も変更していません。--force で置き換えられるのは Tomoshibi のデータディレクトリだけです。空のディレクトリか新しいディレクトリを --data に指定してください。",
+			"%s is not a Tomoshibi data directory (there is no %s; it holds %s). Nothing was changed. --force replaces only a Tomoshibi data directory; give an empty or new directory as --data.",
+			dir, backup.DatabaseName, found, dir, backup.DatabaseName, found)
+	case errors.As(err, &notEmpty):
+		return newProblem("データディレクトリ %s は空ではありません。置き換えるときは --force を付けてください（今の内容は隣のフォルダーに残します）。",
+			"data directory %s is not empty; use --force to replace it (its contents are kept in a folder beside it).", dir)
+	case errors.Is(err, sqlite.ErrSecretsRequired):
+		return newProblem("このバックアップには暗号化された設定（通知先や SMTP のパスワード）があるため、バックアップを取ったときの secrets.key が必要です。管理画面からダウンロードしたバックアップ（.tar.gz）には含まれています。手で取り出したファイルから復元するときは、元のデータディレクトリの secrets.key を tomoshibi.db と同じフォルダーに置いてから、もう一度実行してください。",
+			"this backup holds encrypted settings (notification targets, the SMTP password) and requires secrets.key from the instance it came from. Backup archives (.tar.gz) downloaded from the admin page include it; to restore unpacked files, put the original data directory's secrets.key next to tomoshibi.db and run the command again.")
+	case errors.As(err, &member):
+		return newProblem("バックアップの %s（%d バイト）は受け付けられません。壊れたバックアップか、空き容量が足りません（%s）。",
+			"%s in the backup (%d bytes) is refused: the backup is damaged or there is not enough free space (%s).",
+			member.Name, member.Bytes, member.Reason, member.Name, member.Bytes, member.Reason)
+	}
+	return err
+}
+
+// --- end last-data ---
