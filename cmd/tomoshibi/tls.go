@@ -65,8 +65,11 @@ func tlsConfig(cfg *config.Loaded, dataDir string, logger *slog.Logger) (tlsx.Co
 		}
 		return c, config.Errors{cfg.Invalid("tls.mode", e, j)}
 	}
-	if mode == tlsx.ModeOff && (len(t.Domains) > 0 || t.Cert != "" || t.Key != "" || cfg.Explicit(config.KeyHTTPTLSListen)) {
-		logger.Warn("TLS settings are ignored while tls.mode is off")
+	// http.tls_listen alone does not warn: the container image sets it
+	// for every start.
+	if mode == tlsx.ModeOff && (len(t.Domains) > 0 || t.Cert != "" || t.Key != "") {
+		logger.Warn("TLS settings are ignored while tls.mode is off", "tls_domains", strings.Join(t.Domains, ","),
+			"tls_cert", t.Cert != "", "tls_key", t.Key != "")
 	}
 	return c, nil
 }

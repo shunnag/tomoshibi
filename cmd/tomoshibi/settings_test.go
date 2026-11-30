@@ -113,8 +113,10 @@ func TestServeFromEnvironment(t *testing.T) {
 	}
 	_ = probe.Close()
 	dir := t.TempDir()
+	// As in the container image: http.tls_listen is set while tls.mode is
+	// off, which must not warn.
 	withEnv(t, "TOMOSHIBI_HTTP_LISTEN=127.0.0.1:0", "TOMOSHIBI_STORAGE_DATA_DIR="+dir, "TOMOSHIBI_LOG_FORMAT=json",
-		"TOMOSHIBI_INSTANCE_NAME=Env instance")
+		"TOMOSHIBI_INSTANCE_NAME=Env instance", "TOMOSHIBI_HTTP_TLS_LISTEN=:8443")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var out, errb syncBuffer
@@ -148,6 +150,9 @@ func TestServeFromEnvironment(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), `"key":"instance.name"`) {
 		t.Errorf("pin not logged: %s", errb.String())
+	}
+	if strings.Contains(errb.String(), "TLS settings are ignored") {
+		t.Errorf("TLS warning without TLS settings: %s", errb.String())
 	}
 	cancel()
 	select {
