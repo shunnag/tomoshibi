@@ -19,14 +19,14 @@ import (
 func TestVersionAndConfig(t *testing.T) {
 	ctx := t.Context()
 	var out, errb bytes.Buffer
-	if code := run(ctx, []string{"version"}, &out, &errb); code != 0 || !strings.HasPrefix(out.String(), "tomoshibi ") {
+	if code := run(ctx, []string{"version"}, nil, &out, &errb); code != 0 || !strings.HasPrefix(out.String(), "tomoshibi ") {
 		t.Fatalf("version: %d %q %q", code, out.String(), errb.String())
 	}
 	out.Reset()
-	if code := run(ctx, []string{"config", "defaults"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "[compat]") {
+	if code := run(ctx, []string{"config", "defaults"}, nil, &out, &errb); code != 0 || !strings.Contains(out.String(), "[compat]") {
 		t.Fatalf("config defaults: %d", code)
 	}
-	if code := run(ctx, []string{"nope"}, &out, &errb); code != 2 {
+	if code := run(ctx, []string{"nope"}, nil, &out, &errb); code != 2 {
 		t.Fatalf("unknown command: %d", code)
 	}
 }
@@ -39,7 +39,7 @@ func TestServeFlagErrors(t *testing.T) {
 		{"serve", "extra"},
 	} {
 		var out, errb bytes.Buffer
-		if code := run(t.Context(), append(args, "--data", t.TempDir()), &out, &errb); code != 2 {
+		if code := run(t.Context(), append(args, "--data", t.TempDir()), nil, &out, &errb); code != 2 {
 			t.Errorf("%v: exit %d, want 2 (%s)", args, code, errb.String())
 		}
 	}
@@ -79,7 +79,7 @@ func TestServeListenersAndShutdown(t *testing.T) {
 	var out, errb syncBuffer
 	done := make(chan int, 1)
 	go func() {
-		done <- run(ctx, []string{"serve", "--listen", "127.0.0.1:0", "--listen", "127.0.0.1:0", "--data", t.TempDir()}, &out, &errb)
+		done <- run(ctx, []string{"serve", "--listen", "127.0.0.1:0", "--listen", "127.0.0.1:0", "--data", t.TempDir()}, nil, &out, &errb)
 	}()
 	var addrs []string
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
