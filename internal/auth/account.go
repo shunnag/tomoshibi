@@ -140,27 +140,26 @@ func emailProblem() error {
 }
 
 // Signup creates a pending account with an activation link (auth.signup
-// = open). An address that is already registered gives an empty Issued
-// and no error, so that the caller answers identically (S-05). The caller
-// checks the sign-up mode and that e-mail can be sent.
-func (s *Service) Signup(ctx context.Context, email, password, locale, source string) (Issued, error) {
+// = open). The request carries no password: whoever opens the mailed link
+// chooses it at activation (Activate), so a person who asks for a sign-up
+// with someone else's address gains nothing. For an address whose account
+// is still pending a new activation link is made, so that the owner of the
+// address can sign up after someone else asked for it. A registered
+// address gives an empty Issued and no error, so that the caller answers
+// identically (S-05). The caller checks the sign-up mode and that e-mail
+// can be sent.
+func (s *Service) Signup(ctx context.Context, email, locale, source string) (Issued, error) {
 	email = strings.TrimSpace(email)
 	if !ValidEmail(email) {
 		return Issued{}, emailProblem()
 	}
-	if err := s.ValidatePassword(password, email); err != nil {
-		return Issued{}, err
-	}
 	if err := s.mailThrottled(source, email); err != nil {
 		return Issued{}, err
 	}
-	// Hash first, also for a registered address, so that the time taken
-	// does not tell whether the address exists (S-05).
-	hash, err := s.hash(ctx, password)
-	if err != nil {
-		return Issued{}, err
-	}
-	if _, err := s.store.Users().ByEmail(ctx, email); err == nil {
+	if u, err := s.store.Users().ByEmail(ctx, email); err == nil {
+		if u.State == domain.UserPending {
+			return s.issue(ctx, domain.TokenActivation, u.ID, "", LinkTTL)
+		}
 		return Issued{}, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return Issued{}, err
@@ -168,7 +167,7 @@ func (s *Service) Signup(ctx context.Context, email, password, locale, source st
 	if locale != "en" {
 		locale = "ja"
 	}
-	u, err := s.store.Users().Create(ctx, store.UserCreate{Email: email, PasswordHash: hash, Role: domain.RoleMember,
+	u, err := s.store.Users().Create(ctx, store.UserCreate{Email: email, Role: domain.RoleMember,
 		State: domain.UserPending, Locale: locale, Now: s.now()})
 	if errors.Is(err, store.ErrConflict) {
 		return Issued{}, nil // registered meanwhile
@@ -179,9 +178,13 @@ func (s *Service) Signup(ctx context.Context, email, password, locale, source st
 	return s.issue(ctx, domain.TokenActivation, u.ID, "", LinkTTL)
 }
 
-// Activate uses an activation link: the pending account becomes active.
-func (s *Service) Activate(ctx context.Context, token string) (domain.User, error) {
-	t, err := s.consume(ctx, strings.TrimSpace(token), domain.TokenActivation)
+// Activate uses an activation link: the pending account becomes active
+// with the password chosen now (a password stored with the pending
+// account, as earlier versions did, is replaced). The password is checked
+// before the link is used; the account's other activation links end.
+func (s *Service) Activate(ctx context.Context, token, password string) (domain.User, error) {
+	token = strings.TrimSpace(token)
+	t, err := s.peek(ctx, token, domain.TokenActivation)
 	if err != nil {
 		return domain.User{}, err
 	}
@@ -193,13 +196,27 @@ func (s *Service) Activate(ctx context.Context, token string) (domain.User, erro
 		return domain.User{}, err
 	}
 	if u.State != domain.UserPending {
-		if u.State == domain.UserActive {
-			return u, nil
-		}
-		return domain.User{}, ErrLinkInvalid // disabled meanwhile
+		return domain.User{}, ErrLinkInvalid // activated or disabled meanwhile
+	}
+	if err := s.ValidatePassword(password, u.Email); err != nil {
+		return domain.User{}, err
+	}
+	hash, err := s.hash(ctx, password)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if _, err := s.consume(ctx, token, domain.TokenActivation); err != nil {
+		return domain.User{}, err
 	}
 	active := domain.UserActive
-	return s.store.Users().Update(ctx, u.ID, store.UserPatch{State: &active})
+	u, err = s.store.Users().Update(ctx, u.ID, store.UserPatch{State: &active, PasswordHash: &hash})
+	if err != nil {
+		return domain.User{}, err
+	}
+	if _, err := s.store.Users().DeleteTokens(ctx, u.ID, domain.TokenActivation); err != nil {
+		return domain.User{}, err
+	}
+	return u, nil
 }
 
 // RequestReset makes a reset link for the active account of email. An

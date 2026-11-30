@@ -85,11 +85,11 @@ export function useSignup() {
   });
 }
 
-/** useActivate uses an activation link; the account is logged in. */
+/** useActivate uses an activation link with the chosen password; the account is logged in. */
 export function useActivate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (token: string) => call("post", "/signup/activate", { body: { token } }),
+    mutationFn: (body: Schemas["ActivateRequest"]) => call("post", "/signup/activate", { body }),
     onSuccess: async () => {
       qc.removeQueries();
       await qc.invalidateQueries({ queryKey: authKeys.session });

@@ -95,20 +95,24 @@ func forbidden(w http.ResponseWriter, detail string) {
 }
 
 type signupRequest struct {
-	Email    *string `json:"email"`
+	Email *string `json:"email"`
+	// Password is accepted from older clients and ignored: the password
+	// is chosen at activation.
 	Password *string `json:"password"`
 }
 
 // signup creates a pending account and mails its activation link; only
 // with auth.signup = open and e-mail available. The answer is the same
-// whether or not the address is registered.
+// whether or not the address is registered. No password is kept from
+// this unauthenticated request (the link holder chooses it at
+// activation).
 func (h *Handlers) signup(w http.ResponseWriter, r *http.Request) {
 	var in signupRequest
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if err := requireAll(map[string]*string{"email": in.Email, "password": in.Password}); err != nil {
+	if err := requireAll(map[string]*string{"email": in.Email}); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
@@ -121,7 +125,7 @@ func (h *Handlers) signup(w http.ResponseWriter, r *http.Request) {
 		forbidden(w, "sign-up needs e-mail (SMTP and server.public_url); ask an administrator for an account")
 		return
 	}
-	is, err := h.Auth.Signup(r.Context(), *in.Email, *in.Password, s.String(config.KeyInstanceDefaultLocale), httpx.Source(r))
+	is, err := h.Auth.Signup(r.Context(), *in.Email, s.String(config.KeyInstanceDefaultLocale), httpx.Source(r))
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -131,30 +135,32 @@ func (h *Handlers) signup(w http.ResponseWriter, r *http.Request) {
 		link := h.mailLink("/activate?t=" + url.QueryEscape(is.Token))
 		exp := is.Expires.UTC().Format("2006-01-02 15:04 UTC")
 		h.send(r.Context(), strings.TrimSpace(*in.Email), fmt.Sprintf("%s: アカウントの有効化 / Activate your account", name),
-			fmt.Sprintf("%s へのご登録ありがとうございます。次のリンクを開くと、アカウントが使えるようになります（%s まで有効）。\n%s\n\n"+
-				"Thank you for signing up to %s. Open the link below to activate your account (valid until %s).\n%s\n\n"+
+			fmt.Sprintf("%s へのご登録ありがとうございます。次のリンクを開いてパスワードを決めると、アカウントが使えるようになります（%s まで有効）。\n%s\n\n"+
+				"Thank you for signing up to %s. Open the link below and choose a password to activate your account (valid until %s).\n%s\n\n"+
 				"心当たりがない場合は、このメールを無視してください。 / If you did not sign up, ignore this e-mail.\n",
 				name, exp, link, name, exp, link))
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, accepted)
 }
 
-type tokenRequest struct {
-	Token *string `json:"token"`
+type activateRequest struct {
+	Token    *string `json:"token"`
+	Password *string `json:"password"`
 }
 
-// activate uses an activation link and logs the account in.
+// activate uses an activation link with the password the link holder
+// chooses, and logs the account in.
 func (h *Handlers) activate(w http.ResponseWriter, r *http.Request) {
-	var in tokenRequest
+	var in activateRequest
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	if err := requireAll(map[string]*string{"token": in.Token}); err != nil {
+	if err := requireAll(map[string]*string{"token": in.Token, "password": in.Password}); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	u, err := h.Auth.Activate(r.Context(), *in.Token)
+	u, err := h.Auth.Activate(r.Context(), *in.Token, *in.Password)
 	if errors.Is(err, auth.ErrLinkInvalid) {
 		linkGone(w)
 		return

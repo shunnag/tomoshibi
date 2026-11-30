@@ -221,12 +221,13 @@ paths:
       tags: ["account"]
       summary: "Activate an account with the mailed token"
       operationId: "activateAccount"
+      description: "The link holder chooses the password here; the sign-up request keeps none."
       requestBody:
         required: true
         content:
           "application/json":
             schema:
-              "$ref": "#/components/schemas/TokenRequest"
+              "$ref": "#/components/schemas/ActivateRequest"
       responses:
         "200":
           description: "OK"
@@ -3032,8 +3033,19 @@ components:
           format: "email"
         password:
           type: "string"
+          deprecated: true
+          description: "Ignored: the password is chosen at activation (accepted from older clients)"
+      required: ["email"]
+      additionalProperties: false
+    ActivateRequest:
+      type: "object"
+      properties:
+        token:
+          type: "string"
+        password:
+          type: "string"
           minLength: 8
-      required: ["email", "password"]
+      required: ["token", "password"]
       additionalProperties: false
     TokenRequest:
       type: "object"

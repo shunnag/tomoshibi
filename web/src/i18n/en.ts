@@ -661,16 +661,17 @@ export const en: Messages = {
     password: "Password",
     displayName: "Display name (optional)",
     signupTitle: "Sign up",
-    signupLead: "Enter your e-mail address and a password. We will send you a confirmation e-mail.",
+    signupLead:
+      "Enter your e-mail address. We will send you a confirmation e-mail; you choose your password after opening its link.",
     signupClosed:
       "You cannot create an account yourself on this server. Ask an administrator to create one or to send you an invitation link.",
     signupSubmit: "Sign up",
     signupLink: "Sign up",
     signupSentTitle: "Confirmation e-mail sent",
     signupSentBody:
-      "Open the link in the e-mail to activate your account. The link is valid for 24 hours. If nothing arrives, check your spam folder.",
+      "Open the link in the e-mail and choose a password to activate your account. The link is valid for 24 hours. If nothing arrives, check your spam folder.",
     activateTitle: "Activate your account",
-    activateLead: "Press the button below to start using your account.",
+    activateLead: "Choose the password of your account. Then you can start using it.",
     activateSubmit: "Activate my account",
     linkInvalid: "This link cannot be used: it has expired or was already used.",
     missingToken:

@@ -434,19 +434,20 @@ func TestContractAdmin(t *testing.T) {
 		visitor := e.client()
 		visitor.expect("POST", "/api/t1/signup", map[string]any{"email": "visitor@example.invalid", "password": "visitor password"}, nil, 403)
 		owner.expect("PATCH", "/api/t1/admin/settings", map[string]any{"auth.signup": "open"}, nil, 200)
-		visitor.expect("POST", "/api/t1/signup", map[string]any{"email": "visitor@example.invalid", "password": "password"}, invalid, 400)
-		visitor.expect("POST", "/api/t1/signup", map[string]any{"email": "visitor@example.invalid", "password": "visitor password"}, nil, 202)
+		visitor.expect("POST", "/api/t1/signup", map[string]any{"email": "not an address"}, invalid, 400)
+		visitor.expect("POST", "/api/t1/signup", map[string]any{"email": "visitor@example.invalid"}, nil, 202)
 		// A registered address gets the same answer and no new account.
-		r := visitor.expect("POST", "/api/t1/signup", map[string]any{"email": "member@example.invalid", "password": "visitor password"}, nil, 202)
+		r := visitor.expect("POST", "/api/t1/signup", map[string]any{"email": "member@example.invalid"}, nil, 202)
 		if strings.Contains(string(r.body), "link") {
 			t.Fatalf("link in an anonymous answer: %s", r.body)
 		}
 		visitor.expect("POST", "/api/t1/session", map[string]any{"email": "visitor@example.invalid", "password": "visitor password"}, nil, 401)
 		token := e.mail.token(t, "visitor@example.invalid", "/activate")
-		visitor.expect("POST", "/api/t1/signup/activate", map[string]any{"token": "0123"}, nil, 404)
+		visitor.expect("POST", "/api/t1/signup/activate", map[string]any{"token": "0123", "password": "visitor password"}, nil, 404)
 		visitor.expect("POST", "/api/t1/signup/activate", map[string]any{}, invalid, 400)
+		visitor.expect("POST", "/api/t1/signup/activate", map[string]any{"token": token, "password": "password"}, nil, 400) // the policy applies
 		var me struct{ Email, Role string }
-		visitor.expect("POST", "/api/t1/signup/activate", map[string]any{"token": token}, nil, 200).json(t, &me)
+		visitor.expect("POST", "/api/t1/signup/activate", map[string]any{"token": token, "password": "visitor password"}, nil, 200).json(t, &me)
 		if me.Email != "visitor@example.invalid" || me.Role != "member" {
 			t.Fatalf("activated %+v", me)
 		}

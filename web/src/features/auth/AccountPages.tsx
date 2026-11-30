@@ -38,9 +38,6 @@ export function SignupPage() {
   const signup = useSignup();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [mismatch, setMismatch] = useState(false);
   if (meta.isPending) {
     return <Loading />;
   }
@@ -55,15 +52,11 @@ export function SignupPage() {
     );
   }
   const fields = signup.error instanceof ApiError ? signup.error.fieldCodes() : {};
+  // No password here: whoever opens the mailed link chooses it (ActivatePage).
   const submit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (password !== confirm) {
-      setMismatch(true);
-      return;
-    }
-    setMismatch(false);
     signup.mutate(
-      { email: email.trim(), password },
+      { email: email.trim() },
       { onSuccess: () => void navigate("/signup/sent", { replace: true }) },
     );
   };
@@ -72,9 +65,7 @@ export function SignupPage() {
       <h1>{t.account.signupTitle}</h1>
       <p>{t.account.signupLead}</p>
       <form className={formStyles.form} onSubmit={submit} noValidate>
-        {signup.error && !fields.email && !fields.password && (
-          <Alert>{errorMessage(t, signup.error)}</Alert>
-        )}
+        {signup.error && !fields.email && <Alert>{errorMessage(t, signup.error)}</Alert>}
         <Field label={t.account.email} error={fieldMessage(t, "email", fields.email)}>
           {(p) => (
             <input
@@ -90,15 +81,6 @@ export function SignupPage() {
             />
           )}
         </Field>
-        <PasswordPair
-          label={t.account.password}
-          password={password}
-          confirm={confirm}
-          onPassword={setPassword}
-          onConfirm={setConfirm}
-          error={fieldMessage(t, "password", fields.password)}
-          mismatch={mismatch}
-        />
         <div className={formStyles.actions}>
           <button type="submit" className="primary" disabled={signup.isPending}>
             {t.account.signupSubmit}
@@ -123,43 +105,61 @@ export function SignupSentPage() {
 }
 
 /**
- * ActivatePage activates an account with the mailed link. It waits for a
- * click, so that mail scanners that open links do not use them up.
+ * ActivatePage activates an account with the mailed link: the link holder
+ * chooses the password here (the sign-up request keeps none). It waits for
+ * the form, so that mail scanners that open links do not use them up.
  */
 export function ActivatePage() {
   const t = useT();
   useDocumentTitle(t.account.activateTitle);
   const token = useToken();
   const activate = useActivate();
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [mismatch, setMismatch] = useState(false);
   if (activate.isSuccess) {
     return <Navigate to="/channels" replace />;
   }
+  const fields = activate.error instanceof ApiError ? activate.error.fieldCodes() : {};
+  const submit = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (password !== confirm) {
+      setMismatch(true);
+      return;
+    }
+    setMismatch(false);
+    activate.mutate({ token, password });
+  };
   return (
     <section className={formStyles.page}>
       <h1>{t.account.activateTitle}</h1>
       {!token ? (
         <MissingToken />
       ) : (
-        <>
+        <form className={formStyles.form} onSubmit={submit} noValidate>
           <p>{t.account.activateLead}</p>
-          {activate.error && (
+          {activate.error && !fields.password && (
             <Alert>
               {isStatus(activate.error, 404)
                 ? t.account.linkInvalid
                 : errorMessage(t, activate.error)}
             </Alert>
           )}
-          <button
-            type="button"
-            className="primary"
-            disabled={activate.isPending}
-            onClick={() => {
-              activate.mutate(token);
-            }}
-          >
-            {t.account.activateSubmit}
-          </button>
-        </>
+          <PasswordPair
+            label={t.account.password}
+            password={password}
+            confirm={confirm}
+            onPassword={setPassword}
+            onConfirm={setConfirm}
+            error={fieldMessage(t, "password", fields.password)}
+            mismatch={mismatch}
+          />
+          <div className={formStyles.actions}>
+            <button type="submit" className="primary" disabled={activate.isPending}>
+              {t.account.activateSubmit}
+            </button>
+          </div>
+        </form>
       )}
     </section>
   );

@@ -125,7 +125,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Activate an account with the mailed token */
+        /**
+         * Activate an account with the mailed token
+         * @description The link holder chooses the password here; the sign-up request keeps none.
+         */
         post: operations["activateAccount"];
         delete?: never;
         options?: never;
@@ -1220,6 +1223,14 @@ export interface components {
         SignupRequest: {
             /** Format: email */
             email: string;
+            /**
+             * @deprecated
+             * @description Ignored: the password is chosen at activation (accepted from older clients)
+             */
+            password?: string;
+        };
+        ActivateRequest: {
+            token: string;
             password: string;
         };
         TokenRequest: {
@@ -2215,7 +2226,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TokenRequest"];
+                "application/json": components["schemas"]["ActivateRequest"];
             };
         };
         responses: {
