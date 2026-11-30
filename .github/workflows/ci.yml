@@ -58,7 +58,7 @@ jobs:
           ./bin/tomoshibi serve --listen 127.0.0.1:18080 --data "$data" &
           pid=$!
           trap 'kill $pid' EXIT
-          for i in $(seq 1 50); do curl -fsS 127.0.0.1:18080/healthz && break; sleep 0.2; done
+          for _ in $(seq 1 50); do curl -fsS 127.0.0.1:18080/healthz && break; sleep 0.2; done
           curl -fsS 127.0.0.1:18080/healthz | grep -q ok
           curl -fsS 127.0.0.1:18080/ | grep -q '<div id="root">'
       - name: "make vectors (M0 prints the table; handlers are not implemented yet)"
@@ -100,6 +100,24 @@ jobs:
           cache-dependency-path: go.sum
       - name: make cross (linux/amd64, linux/arm64, linux/arm/v7, windows/amd64, darwin/arm64)
         run: make cross
+
+  docker:
+    # Build check of the container image for every release platform; nothing is
+    # pushed. The Dockerfile cross-compiles, so no QEMU is needed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: docker build (linux/amd64, linux/arm64, linux/arm/v7; no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: false
+          build-args: |
+            VERSION=ci-${{ github.sha }}
 
   vulncheck:
     # Needs the public vulnerability database; informative, not a required check.

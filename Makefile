@@ -98,3 +98,29 @@ notices: web-deps
 clean:
 	rm -rf bin web/dist .cache
 	find internal/webui/dist -mindepth 1 ! -name .gitkeep -exec rm -rf {} +
+
+# --- deploy ---
+# Container image, Compose quick start and release snapshot (deploy/, .goreleaser.yaml).
+DOCKER         ?= docker
+DOCKER_IMAGE   ?= tomoshibi:dev
+DEPLOY_COMPOSE ?= deploy/compose/compose.yaml
+GORELEASER     ?= goreleaser
+
+.PHONY: docker compose-up compose-down release-snapshot
+
+## docker: build the container image $(DOCKER_IMAGE) for this machine's platform
+docker:
+	$(DOCKER) build -f deploy/docker/Dockerfile --build-arg VERSION=$(VERSION) -t $(DOCKER_IMAGE) .
+
+## compose-up: build if needed and start the Compose setup (http://localhost/)
+compose-up:
+	$(DOCKER) compose -f $(DEPLOY_COMPOSE) up -d --build
+
+## compose-down: stop the Compose setup; the data volume is kept
+compose-down:
+	$(DOCKER) compose -f $(DEPLOY_COMPOSE) down
+
+## release-snapshot: local GoReleaser build of every archive into dist/ (nothing is published)
+release-snapshot:
+	$(GORELEASER) release --snapshot --clean
+# --- end deploy ---
