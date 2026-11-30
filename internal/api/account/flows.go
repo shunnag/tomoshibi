@@ -33,6 +33,14 @@ func (h *Handlers) canMail() bool {
 	return h.Mailer != nil && h.Mailer.Configured() && h.Guard.PublicURL != nil && h.Guard.PublicURL.Host != ""
 }
 
+// smtpConfigured reports whether e-mail can be sent at all (Meta.smtp).
+func (h *Handlers) smtpConfigured(s config.Snapshot) bool {
+	if h.Mailer == nil {
+		return s.String(config.KeySMTPHost) != ""
+	}
+	return h.Mailer.Configured()
+}
+
 // mailLink returns the absolute URL of an SPA path below server.public_url.
 func (h *Handlers) mailLink(path string) string {
 	u := h.Guard.PublicURL

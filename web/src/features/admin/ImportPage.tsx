@@ -33,6 +33,9 @@ export function ImportPage() {
 type Run = ReturnType<typeof useImportChannels>;
 
 function importError(t: ReturnType<typeof useT>, err: unknown): string {
+  if (err instanceof ApiError && err.status === 413) {
+    return t.admin.importFileTooLarge;
+  }
   if (err instanceof ApiError && err.errors.length > 0) {
     return err.errors.map((e) => e.message ?? e.code).join(" / ");
   }

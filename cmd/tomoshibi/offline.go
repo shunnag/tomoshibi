@@ -45,11 +45,11 @@ func lockedProblem(dir string) *problem {
 		"データディレクトリ %s は、動いている Tomoshibi サーバーが使っています。"+
 			"このコマンドは、サーバーを止めてから実行してください（例: docker compose stop、sudo systemctl stop tomoshibi）。"+
 			"終わったら、サーバーをもう一度起動します。"+
-			"サーバーを動かしたままで同じことをする機能は、Web の管理画面に用意する予定です。",
+			"サーバーを動かしたままなら、Web の画面を使ってください（ユーザーとチャネルの取り込みは「管理」のページ）。",
 		"the data directory %s is in use by a running Tomoshibi server. "+
 			"Stop the server first (for example: docker compose stop, or sudo systemctl stop tomoshibi), "+
 			"run this command again, then start the server. "+
-			"The web admin pages will offer the same function on a running server.",
+			"On a running server, use the web UI instead (users and channel imports: the Admin pages).",
 		dir)
 }
 

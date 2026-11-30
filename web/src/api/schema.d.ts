@@ -1078,8 +1078,10 @@ export interface components {
             /** @enum {string} */
             signup?: "closed" | "invite" | "open";
             setupNeeded: boolean;
-            /** @description E-mail with links can be sent: SMTP is configured and server.public_url is set (open sign-up and password-reset e-mail need it) */
+            /** @description SMTP is configured (smtp.host and a valid smtp.from) */
             smtp?: boolean;
+            /** @description E-mail with links can be sent: SMTP is configured and server.public_url is set (open sign-up and password-reset e-mail need both) */
+            mailLinks?: boolean;
             map?: {
                 /** @enum {string} */
                 tiles: "osm" | "custom" | "none";
@@ -2896,6 +2898,7 @@ export interface operations {
                     "application/json": components["schemas"]["ImportBatch"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -4017,6 +4020,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
         };
     };
     adminImportBoards: {

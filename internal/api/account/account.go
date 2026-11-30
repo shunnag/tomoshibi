@@ -69,6 +69,7 @@ type metaJSON struct {
 	Signup        string       `json:"signup"`
 	SetupNeeded   bool         `json:"setupNeeded"`
 	SMTP          bool         `json:"smtp"`
+	MailLinks     bool         `json:"mailLinks"`
 	Map           mapJSON      `json:"map"`
 	Limits        limitsJSON   `json:"limits"`
 	Features      featuresJSON `json:"features"`
@@ -110,7 +111,7 @@ func (h *Handlers) meta(w http.ResponseWriter, r *http.Request) {
 		Name: s.String(config.KeyInstanceName), Version: h.Version, Locales: []string{"ja", "en"},
 		DefaultLocale: s.String(config.KeyInstanceDefaultLocale), Timezone: s.String(config.KeyInstanceTimezone),
 		Signup:      s.String(config.KeyAuthSignup),
-		SetupNeeded: needed, SMTP: h.canMail(),
+		SetupNeeded: needed, SMTP: h.smtpConfigured(s), MailLinks: h.canMail(),
 		Map: mapJSON{Tiles: s.String(config.KeyMapTiles), TileURL: s.String(config.KeyMapTileURL),
 			Attribution: s.String(config.KeyMapAttribution), MaxZoom: s.Int(config.KeyMapMaxZoom),
 			DefaultCenter: s.String(config.KeyMapDefaultCenter)},

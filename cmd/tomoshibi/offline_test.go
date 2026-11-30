@@ -41,7 +41,7 @@ const (
 	userKey2   = "9f8e7d6c5b4a392817"
 	lockedJa   = "動いている Tomoshibi サーバーが使っています"
 	lockedEn   = "is in use by a running Tomoshibi server"
-	lockedWeb  = "web admin pages will offer the same function"
+	lockedWeb  = "On a running server, use the web UI instead"
 	devKey1    = "AA:BB:CC:DD:EE:01"
 	devKey2    = "AA:BB:CC:DD:EE:02"
 	nativeBase = 1_000_000

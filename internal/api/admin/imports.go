@@ -4,6 +4,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -106,7 +107,7 @@ func (h *Handlers) importChannels(w http.ResponseWriter, r *http.Request, p http
 
 	ctx := r.Context()
 	now := h.Clock.Now().UTC()
-	planner := importer.NewPlanner(h.Store, h.Settings.Settings(), now)
+	settings := h.Settings.Settings()
 	out := reportJSON{Items: []reportItem{}}
 	for i, s := range specs {
 		item := reportItem{Kind: "channel", ID: s.ID, Result: "rejected"}
@@ -129,12 +130,18 @@ func (h *Handlers) importChannels(w http.ResponseWriter, r *http.Request, p http
 			httpx.WriteError(w, r, err)
 			return
 		}
-		if created {
-			out.Items = append(out.Items, reportItem{Kind: "user", ID: owner.ID, Result: "created",
-				Message: importer.NewProblem("%s を作りました。パスワードはまだないので、ユーザー一覧からパスワード再設定のリンクを作って渡してください。",
-					"%s was created without a password: make a password-reset link on the users page and hand it over", owner.Email).Text(lang)})
+		// An owner made for an item that is then rejected is removed again.
+		undoOwner := func() {
+			if created {
+				if err := h.Store.Users().Delete(context.WithoutCancel(ctx), owner.ID); err != nil {
+					h.Log.Warn("owner created for a rejected import item not removed", "user", owner.ID, "err", err)
+				}
+			}
 		}
-		pc, warnings, errs := planner.Plan(ctx, s)
+		// One planner per item: the items are imported independently, and
+		// ids or device keys taken by an earlier item are conflicts in the
+		// store.
+		pc, warnings, errs := importer.NewPlanner(h.Store, settings, now).Plan(ctx, s)
 		if len(errs) > 0 {
 			var msgs []string
 			for _, e := range errs {
@@ -143,29 +150,38 @@ func (h *Handlers) importChannels(w http.ResponseWriter, r *http.Request, p http
 					msgs = append(msgs, pr.Text(lang))
 					continue
 				}
+				undoOwner()
 				httpx.WriteError(w, r, e)
 				return
 			}
+			undoOwner()
 			reject(msgs...)
 			continue
 		}
 		for _, wn := range warnings {
 			item.Warnings = append(item.Warnings, wn.Text(lang))
 		}
-		if k, ok := userKeys[i]; ok {
-			if wn := h.importUserKey(r, owner, k, s.ID); wn != nil {
-				item.Warnings = append(item.Warnings, importer.Locate(s.At, wn).Text(lang))
-			}
-		}
 		c, _, err := h.Store.Channels().Create(ctx, pc.Create)
 		if errors.Is(err, store.ErrConflict) {
+			undoOwner()
 			reject(importer.Locate(s.At, importer.NewProblem("チャネル番号 %d かデバイスキーが、すでに使われています。番号は変えずに取り込むので、この項目は取り込みませんでした。",
 				"channel id %d or a device key is already in use; imports keep their ids, so this item was not imported", s.ID)).Text(lang))
 			continue
 		}
 		if err != nil {
+			undoOwner()
 			httpx.WriteError(w, r, err)
 			return
+		}
+		if created {
+			out.Items = append(out.Items, reportItem{Kind: "user", ID: owner.ID, Result: "created",
+				Message: importer.NewProblem("%s を作りました。パスワードはまだないので、ユーザー一覧からパスワード再設定のリンクを作って渡してください。",
+					"%s was created without a password: make a password-reset link on the users page and hand it over", owner.Email).Text(lang)})
+		}
+		if k, ok := userKeys[i]; ok {
+			if wn := h.importUserKey(r, owner, k, s.ID); wn != nil {
+				item.Warnings = append(item.Warnings, importer.Locate(s.At, wn).Text(lang))
+			}
 		}
 		item.Result = "created"
 		if pc.GenRead {

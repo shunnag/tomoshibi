@@ -44,7 +44,7 @@ export function SignupPage() {
   if (meta.isPending) {
     return <Loading />;
   }
-  const open = meta.data?.signup === "open" && meta.data.smtp === true;
+  const open = meta.data?.signup === "open" && meta.data.mailLinks === true;
   if (!open) {
     return (
       <section className={formStyles.page}>
@@ -175,7 +175,7 @@ export function ForgotPasswordPage() {
   if (meta.isPending) {
     return <Loading />;
   }
-  if (!meta.data?.smtp) {
+  if (!meta.data?.mailLinks) {
     return (
       <section className={formStyles.page}>
         <h1>{t.account.forgotTitle}</h1>

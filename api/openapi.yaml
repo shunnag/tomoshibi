@@ -1192,6 +1192,8 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/ImportBatch"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -2479,6 +2481,8 @@ paths:
           "$ref": "#/components/responses/Unauthorized"
         "403":
           "$ref": "#/components/responses/Forbidden"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
       x-tomoshibi-milestone: "M2"
   "/admin/import/boards":
     post:
@@ -2774,7 +2778,10 @@ components:
           type: "boolean"
         smtp:
           type: "boolean"
-          description: "E-mail with links can be sent: SMTP is configured and server.public_url is set (open sign-up and password-reset e-mail need it)"
+          description: "SMTP is configured (smtp.host and a valid smtp.from)"
+        mailLinks:
+          type: "boolean"
+          description: "E-mail with links can be sent: SMTP is configured and server.public_url is set (open sign-up and password-reset e-mail need both)"
         map:
           type: "object"
           properties:

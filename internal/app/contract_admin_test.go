@@ -51,7 +51,7 @@ var adminImplemented = map[string][]int{
 	"revokeMySession":     {204, 401, 404},
 	"createImport":        {201, 400, 401, 404, 409, 415},
 	"getImport":           {200, 401, 404},
-	"commitImport":        {200, 401, 404, 409},
+	"commitImport":        {200, 400, 401, 404, 409},
 	"rollbackImport":      {204, 401, 404},
 	"adminListUsers":      {200, 400, 401, 403},
 	"adminCreateUser":     {201, 400, 401, 403, 409},
@@ -67,7 +67,7 @@ var adminImplemented = map[string][]int{
 	"adminCreateBackup":   {201, 401, 403},
 	"adminGetBackup":      {200, 401, 403, 404},
 	"adminDeleteBackup":   {204, 401, 403, 404},
-	"adminImportChannels": {200, 400, 401, 403},
+	"adminImportChannels": {200, 400, 401, 403, 413},
 }
 
 // mailbox is a Mailer that keeps what it is asked to send.
@@ -398,6 +398,9 @@ func TestContractAdmin(t *testing.T) {
 		owner.expect("PATCH", "/api/t1/admin/settings", map[string]any{"no.such": 1}, nil, 400)
 		owner.expect("PATCH", "/api/t1/admin/settings", map[string]any{"quota.max_ch": -1}, nil, 400)
 		owner.expect("PATCH", "/api/t1/admin/settings", map[string]any{"auth.signup": "open", "smtp.host": nil}, nil, 400)
+		for _, tz := range []string{"Mars/Base", "Local", ""} {
+			owner.expect("PATCH", "/api/t1/admin/settings", map[string]any{"instance.timezone": tz}, nil, 400)
+		}
 		member.expect("GET", "/api/t1/admin/settings", nil, nil, 403)
 		anon.expect("GET", "/api/t1/admin/settings", nil, nil, 401)
 		member.expect("PATCH", "/api/t1/admin/settings", map[string]any{"instance.name": "x"}, nil, 403)
@@ -557,6 +560,7 @@ func TestContractAdmin(t *testing.T) {
 		member.expectUpload(path, "bad.csv", "time,a\r\n1,2\r\n", "", nil, 400)
 		member.expectUpload(path, "bad.csv", exportCSV, "Mars/Base", nil, 400)
 
+		member.expect("POST", ip+"/commit", map[string]any{"fieldNames": "yes"}, invalid, 400)
 		member.expect("POST", ip+"/commit", map[string]any{"fieldNames": true}, nil, 200).json(t, &b)
 		if b.State != "committed" || b.Rows != 2 || b.Skipped != 0 {
 			t.Fatalf("committed %+v", b)
@@ -664,9 +668,49 @@ func TestContractAdmin(t *testing.T) {
 			t.Fatalf("manifest report %+v", rep)
 		}
 		owner.expect("POST", "/api/t1/admin/import/channels", map[string]any{"manifest": "ch,owner\r\n"}, invalid, 400)
+		owner.expect("POST", "/api/t1/admin/import/channels", map[string]any{"manifest": strings.Repeat("\"", 40_000)}, nil, 413)
+		// An owner made for a rejected item is removed again.
+		owner.expect("POST", "/api/t1/admin/import/channels", map[string]any{"channels": []map[string]any{
+			{"id": 70001, "owner": "typo@example.invalid", "writeKey": "a1b2c3d4e5f60718"}}}, nil, 200).json(t, &rep)
+		if len(rep.Items) != 1 || rep.Items[0].Result != "rejected" {
+			t.Fatalf("conflict report %+v", rep)
+		}
+		if _, err := e.a.Store.Users().ByEmail(t.Context(), "typo@example.invalid"); err == nil {
+			t.Fatal("the owner of a rejected item was left behind")
+		}
 		owner.expect("POST", "/api/t1/admin/import/channels", map[string]any{}, invalid, 400)
 		member.expect("POST", "/api/t1/admin/import/channels", body, nil, 403)
 		anon.expect("POST", "/api/t1/admin/import/channels", body, nil, 401)
+	})
+
+	step("expiry and abandoned previews", func(t *testing.T) {
+		var u struct{ ID int64 }
+		owner.expect("POST", "/api/t1/admin/users", map[string]any{"email": "expiry@example.invalid"}, nil, 201).json(t, &u)
+		var link struct{ URL string }
+		owner.expect("POST", fmt.Sprintf("/api/t1/admin/users/%d/reset-link", u.ID), nil, nil, 200).json(t, &link)
+		reset := link.URL[strings.Index(link.URL, "?t=")+3:]
+		owner.expect("POST", "/api/t1/admin/invites", map[string]any{"email": "later@example.invalid"}, nil, 201).json(t, &link)
+		invite := link.URL[strings.Index(link.URL, "?t=")+3:]
+		e.clock.Advance(25 * time.Hour)
+		anon.expect("POST", "/api/t1/password/reset", map[string]any{"token": reset, "password": "expired password"}, nil, 404)
+		e.client().expect("POST", "/api/t1/invites/accept", map[string]any{"token": invite, "password": "later password"}, nil, 201)
+		owner.expect("POST", "/api/t1/admin/invites", map[string]any{"email": "late2@example.invalid"}, nil, 201).json(t, &link)
+		invite = link.URL[strings.Index(link.URL, "?t=")+3:]
+		e.clock.Advance(7*24*time.Hour + time.Minute)
+		e.client().expect("POST", "/api/t1/invites/accept", map[string]any{"token": invite, "password": "late2 password"}, nil, 404)
+
+		// A preview that was never committed does not block the same file.
+		var ch struct{ ID int64 }
+		owner.expect("POST", "/api/t1/channels", nil, nil, 201).json(t, &ch)
+		path := fmt.Sprintf("/api/t1/channels/%d/imports", ch.ID)
+		var first, second struct{ ID int64 }
+		owner.expectUpload(path, "a.csv", exportCSV, "", nil, 201).json(t, &first)
+		owner.expectUpload(path, "a.csv", exportCSV, "", nil, 201).json(t, &second)
+		if first.ID == second.ID {
+			t.Fatal("the abandoned preview was not replaced")
+		}
+		owner.expect("GET", fmt.Sprintf("/api/t1/imports/%d", first.ID), nil, nil, 404)
+		owner.expect("POST", fmt.Sprintf("/api/t1/imports/%d/commit", second.ID), nil, nil, 200)
 	})
 
 	var missing []string

@@ -177,6 +177,9 @@ test("administration: users, invitations, imports, backups and settings", async 
       page.getByText("自分でアカウントを作ることはできません", { exact: false }),
     ).toBeVisible();
     await shot(page, "07-signup-closed");
+    await page.goto(base + "/signup/sent");
+    await expect(page.getByRole("heading", { name: "確認メールを送りました" })).toBeVisible();
+    await shot(page, "07b-signup-sent");
     await page.goto(base + "/login");
     await page.getByRole("link", { name: "パスワードを忘れた場合" }).click();
     await expect(

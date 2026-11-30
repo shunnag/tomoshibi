@@ -82,7 +82,7 @@ export function LoginPage() {
       </form>
       <p className={formStyles.actions}>
         <Link to="/password/forgot">{t.account.forgotLink}</Link>
-        {meta.data?.signup === "open" && meta.data.smtp && (
+        {meta.data?.signup === "open" && meta.data.mailLinks === true && (
           <Link to="/signup">{t.account.signupLink}</Link>
         )}
       </p>

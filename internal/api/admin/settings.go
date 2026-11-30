@@ -212,6 +212,11 @@ func (h *Handlers) storeSetting(ctx context.Context, c change, by int64, now tim
 // consistency checks rules across settings.
 func consistency(s config.Snapshot) []domain.FieldError {
 	var bad []domain.FieldError
+	if tz := s.String(config.KeyInstanceTimezone); tz == "Local" || tz == "" {
+		bad = append(bad, domain.FieldError{Field: config.KeyInstanceTimezone, Code: "invalid", Message: "an IANA time zone name such as Asia/Tokyo"})
+	} else if _, err := time.LoadLocation(tz); err != nil {
+		bad = append(bad, domain.FieldError{Field: config.KeyInstanceTimezone, Code: "invalid", Message: "unknown IANA time zone"})
+	}
 	if s.String(config.KeyAuthSignup) == "open" && s.String(config.KeySMTPHost) == "" {
 		bad = append(bad, domain.FieldError{Field: config.KeyAuthSignup, Code: "needs_smtp",
 			Message: "open sign-up sends activation e-mail: set smtp.host first"})
