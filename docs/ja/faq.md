@@ -44,7 +44,7 @@
 画面の正式なアドレス（`server.public_url`）を決めていない間は、安全のため、IP アドレス（`http://192.168.1.10/` など）か `localhost` で開いたときだけセットアップできます。
 
 - IP アドレスで開き直して、セットアップします。8080 番ポートで動いているときは `http://192.168.1.10:8080/` のように開きます。
-- いつも名前で開きたいときは、その名前を `server.public_url` に決めます（[Raspberry Pi・Linux の手引き](quickstart-raspberrypi.md#ホスト名で開きたいときserverpublic_url)、[運用ガイド](operations.md#4-設定を変える環境変数設定ファイル)）。
+- いつも名前で開きたいときは、その名前を `server.public_url` に決めます（[Raspberry Pi・Linux の手引き](quickstart-raspberrypi.md#画面の正式なアドレスを決めるserverpublic_url)、[運用ガイド](operations.md#4-設定を変える環境変数設定ファイル)）。
 
 ## 「この操作は許可されていません」と表示される
 

@@ -91,7 +91,7 @@ level=WARN msg="first-run setup: open the setup page and enter the setup code (�
 ```
 
 `setup_code=` のあとの文字（`ABCD-EFGH-JKMN-PQRS-TUVW` の部分。実際は毎回違います）がセットアップコードです。
-そのすぐ後に `server.public_url is not set although other hosts can reach this server` という行も出ます。画面の正式なアドレスがまだ決まっていない、という注意です。`localhost` や IP アドレスで開くなら、気にしなくてかまいません（[5 節](#5-ほかのパソコンやスマートフォンから開く)）。
+そのすぐ後に `server.public_url is not set although other hosts can reach this server` という行も出ます。画面の正式なアドレス（`server.public_url`）がまだ決まっていない、という注意です。試すだけなら、`localhost` や IP アドレスで開けば、このままで使えます（[5 節](#5-ほかのパソコンやスマートフォンから開く)）。
 
 同じコードは `tomoshibi-data` フォルダーの `setup-code.txt` にも書かれています。別の PowerShell のウィンドウで、次のコマンドでも表示できます。
 
@@ -124,7 +124,7 @@ ipconfig
 
 デバイスの送信先も、この IP アドレスにします。IP アドレスが変わらないように、ルーターの設定で、このパソコンにいつも同じ IP アドレスを割り当てておきます（「DHCP 固定割り当て」「IP アドレス予約」などと呼ばれます）。
 
-最初のセットアップ（管理者を作る）は、IP アドレスか `localhost` で開いたときだけ完了できます。パソコンの名前（`http://my-pc.local/` など）で開くと、「このアドレスではセットアップできません。」と表示されます。いつも名前で開きたいときは、その名前を画面の正式なアドレス（`server.public_url`）に決めます（[運用ガイド](operations.md#4-設定を変える環境変数設定ファイル)）。
+最初のセットアップ（管理者を作る）は、IP アドレスか `localhost` で開いたときだけ完了できます。パソコンの名前（`http://my-pc.local/` など）で開くと、「このアドレスではセットアップできません。」と表示されます。ほかのパソコンからつながるように使い続けるときは、画面の正式なアドレス（`server.public_url`）を決めておくことをおすすめします。いつも IP アドレスで開くならその IP アドレス（例: `http://192.168.1.10`）を、名前で開きたいならその名前を決めます（[運用ガイド](operations.md#windows-で環境変数を使う)）。
 
 ## 6. 止める・もう一度動かす
 

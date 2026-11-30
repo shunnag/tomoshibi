@@ -97,7 +97,7 @@ docker compose logs | Select-String setup_code
 tomoshibi-1  | time=... level=WARN msg="first-run setup: ..." setup_code=ABCD-EFGH-JKMN-PQRS-TUVW url=http://localhost:8080/setup file=/data/setup-code.txt
 ```
 
-ログ全体（`docker compose logs`）には、`server.public_url is not set although other hosts can reach this server` という行も出ます。画面の正式なアドレスがまだ決まっていない、という注意です。`localhost` や IP アドレスで開くなら、気にしなくてかまいません（[5 節](#5-ほかのパソコンやスマートフォンから開く)）。
+ログ全体（`docker compose logs`）には、`server.public_url is not set although other hosts can reach this server` という行も出ます。画面の正式なアドレス（`server.public_url`）がまだ決まっていない、という注意です。試すだけなら、`localhost` や IP アドレスで開けば、このままで使えます。続けて使うときは、決めておくのがおすすめです（[5 節](#画面の正式なアドレスを決めるserverpublic_url)）。
 
 ログの中の `url=` はコンテナの中の番号（8080）です。パソコンのブラウザーでは、次のアドレスを使います。
 
@@ -131,11 +131,12 @@ IP アドレスは次のように調べます。
 
 デバイスの送信先もこの IP アドレスにするので、ルーターの設定で、このパソコンにいつも同じ IP アドレスを割り当てておきます（「DHCP 固定割り当て」「IP アドレス予約」などと呼ばれます）。
 
-### 名前で開きたいとき（server.public_url）
+### 画面の正式なアドレスを決める（server.public_url）
 
 画面の正式なアドレス（`server.public_url`）を決めていない間は、最初のセットアップ（管理者を作る）を、IP アドレスか `localhost` で開いたときだけ完了できます。`http://my-pc.local/` のような名前で開くと、「このアドレスではセットアップできません。」と表示されます。IP アドレスで開き直してください。
 
-いつも名前で開きたいときは、その名前を `server.public_url` に決めます。`deploy/compose` フォルダーに `compose.override.yaml` を作り、次のように書いてから `docker compose up -d` を実行します（`http://my-pc.local` は、ブラウザーで開くアドレスに変えます。80 番以外のポートで開くときは、`:8080` のようにポート番号まで書きます）。
+ほかのパソコンからつながるように使い続けるときは、`server.public_url` を決めておくことをおすすめします（「管理」→「システム」にも、決めるように表示されます）。いつも IP アドレスで開くならその IP アドレス（例: `http://192.168.1.10`）を、名前で開きたいならその名前を決めます。
+`deploy/compose` フォルダーに `compose.override.yaml` を作り、次のように書いてから `docker compose up -d` を実行します（`http://my-pc.local` は、ブラウザーで開くアドレスに変えます。80 番以外のポートで開くときは、`:8080` のようにポート番号まで書きます）。
 
 ```yaml
 services:

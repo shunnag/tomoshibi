@@ -2,7 +2,7 @@
 # Raspberry Pi・Linux で Tomoshibi を動かす
 
 Raspberry Pi や、Debian・Ubuntu の Linux パソコンを、Tomoshibi 専用のサーバーにする手順です。
-コマンドは 1 つずつコピーして貼り付け、`Enter` キーで実行します。コマンドのあとに、何が表示されればうまくいったのかを書いています。
+コマンドは、コピーして貼り付け、`Enter` キーで実行します。方法 B では、コマンドを 1 つずつに分けて、何が表示されればうまくいったのかを書いています。
 
 動かし方は 2 通りあります。
 
@@ -17,11 +17,11 @@ Raspberry Pi や、Debian・Ubuntu の Linux パソコンを、Tomoshibi 専用�
   - Debian や Ubuntu が動くパソコン（小さなパソコンや、使わなくなったノートパソコンなど）
 - OS: 次のどれか
   - Raspberry Pi OS（64-bit がおすすめ。32-bit でも動きます）。microSD カードに書き込むには Raspberry Pi Imager を使います。別のパソコンから操作するときは、Imager の設定で SSH を有効にしておきます。
-  - Debian（12 や 13）、Ubuntu（22.04 や 24.04）
+  - Debian や Ubuntu
   - どれも **systemd**（Linux でプログラムを自動で起動・管理するしくみ）を使っています。方法 B のインストールには systemd が必要です。systemd のない環境（コンテナの中など）でも、方法 B の「[まず試してみる（systemd なし）](#2-まず試してみるsystemd-なし)」の方法なら動かせます。
 - コマンド `sudo` と `curl`
   - `sudo` は、管理者の権限でコマンドを実行するためのコマンドです。`curl` は、ネットワークからファイルを取ってきたり、Tomoshibi に試しにデータを送ったりするのに使います。
-  - Raspberry Pi OS と Ubuntu には、はじめから入っています。Debian を最小構成で入れたときは、入っていないことがあります（[次の節](#sudo-と-curl-を確かめる入れる)）。
+  - Raspberry Pi OS には、ふつうははじめから入っています。Debian や Ubuntu では、入っていないことがあります（[次の節](#sudo-と-curl-を確かめる入れる)）。
 - 有線 LAN（おすすめ）または Wi-Fi のネットワーク
 
 別のパソコンから SSH でつなぐときは、次のように入力します（`<ユーザー名>` は Imager や OS のインストールで決めたユーザー名に置きかえます。`< >` は付けません）。
@@ -46,7 +46,19 @@ curl --version
 
 `Sudo version 1.9.16p2`、`curl 8.14.1 ...` のように、バージョン番号で始まる行が表示されれば OK です（数字は OS によって違います）。
 
-`command not found`（または「コマンドが見つかりません」）と表示されたときは、次のように入れます。Debian の場合です。
+`command not found`（または「コマンドが見つかりません」）と表示されたときは、次のように入れます。
+
+**`sudo` は使えて、`curl` だけがないとき**は、次の 2 つを実行します。エラーの表示がなく、次の入力を待つ状態に戻れば OK です。
+
+```sh
+sudo apt update
+```
+
+```sh
+sudo apt install -y curl
+```
+
+**`sudo` もないとき**（Debian を最小構成で入れたときなど）は、次のようにします。
 
 1. 管理者（root）に切りかえます。OS のインストールで決めた root のパスワードを聞かれるので、入力します（入力した文字は表示されません）。
 
@@ -86,7 +98,7 @@ curl --version
 
 5. もう一度ログインして（SSH の場合はつなぎ直して）、`sudo --version` と `curl --version` をもう一度確かめます。
 
-`sudo` を付けたコマンドを初めて実行すると、「`[sudo] <ユーザー名> のパスワード:`」のように、自分のパスワードを聞かれることがあります。自分のユーザーのパスワードを入力します。
+`sudo` を付けたコマンドを実行すると、パスワードを聞かれることがあります。そのときは、自分のユーザーのパスワードを入力します（入力した文字は表示されません）。
 
 ## はじめに: IP アドレスを固定する
 
@@ -268,7 +280,7 @@ time=... level=WARN msg="server.public_url is not set although other hosts can r
 | `listen=` | 最後の数字が、待ち受けているポート（通信の受け口の番号）です。`[::]:8080` なら 8080 番、`[::]:80` なら 80 番です |
 | `setup_code=` | セットアップコード（最初の 1 回だけ使う合いことば）です。例の `ABCD-EFGH-JKMN-PQRS-TUVW` の部分で、実際は毎回違います |
 | `url=` | この機械のブラウザーで開くときのアドレスです。ほかのパソコンからは、`localhost` を IP アドレスに置きかえて開きます |
-| `server.public_url is not set ...` | 注意の表示です。画面を IP アドレスで開くなら、気にしなくてかまいません（[ホスト名で開きたいとき](#ホスト名で開きたいときserverpublic_url)） |
+| `server.public_url is not set ...` | 画面の正式なアドレス（`server.public_url`）が決まっていない、という注意です。試すだけなら、このままで使えます（[画面の正式なアドレスを決める](#画面の正式なアドレスを決めるserverpublic_url)） |
 
 80 番ポートが使えたとき（管理者の権限で動かしたときなど）は、`***` の 2 行は表示されず、`listen=[::]:80` と `url=http://localhost:80/setup` になります。
 
@@ -435,7 +447,7 @@ sudo systemctl start tomoshibi
    - 8080 番ポートで動いているとき: `http://192.168.1.10:8080/`
    - Raspberry Pi 自身のブラウザーで開くときは、`192.168.1.10` の代わりに `localhost` を使えます。
 
-   「初期セットアップ」の画面が表示されます。IP アドレスで開いてください。`raspberrypi.local` のような名前で開くとセットアップできません（[ホスト名で開きたいとき](#ホスト名で開きたいときserverpublic_url)）。
+   「初期セットアップ」の画面が表示されます。IP アドレスで開いてください。`raspberrypi.local` のような名前で開くとセットアップできません（[画面の正式なアドレスを決める](#画面の正式なアドレスを決めるserverpublic_url)）。
 2. 「セットアップコード」に、セットアップコードを入力します。
 3. 管理者の「メールアドレス」を入力します。このメールアドレスでログインします。
 4. 「表示名（任意）」は、画面の右上などに表示される名前です。空欄でもかまいません。
@@ -452,13 +464,13 @@ sudo systemctl start tomoshibi
 
 | 表示 | どうするか |
 |---|---|
-| 「セットアップコードが正しくありません。」 | コードをもう一度確かめて入力します。`0`（ゼロ）と `O`（オー）などに気をつけます |
-| 「このアドレスではセットアップできません。」 | 名前ではなく、IP アドレスで開き直します（[ホスト名で開きたいとき](#ホスト名で開きたいときserverpublic_url)） |
+| 「セットアップコードが正しくありません。」 | ログか `setup-code.txt` のコードを、もう一度確かめて入力します（大文字と小文字、`-` の有無は区別しません） |
+| 「このアドレスではセットアップできません。」 | 名前ではなく、IP アドレスで開き直します（[画面の正式なアドレスを決める](#画面の正式なアドレスを決めるserverpublic_url)） |
 | 「セットアップはすでに完了しています。」 | 管理者はもう作られています。ログイン画面からログインします |
 
 次は、[使い方](guide.md) を見ながらチャネルを作るか、[Ambient からの移行](migration.md) で今までのチャネルを取り込みます。
 
-## ホスト名で開きたいとき（server.public_url）
+## 画面の正式なアドレスを決める（server.public_url）
 
 Tomoshibi は、ほかのサイトからの悪用を防ぐため、画面を開いたアドレスを確かめています。
 画面の正式なアドレス（`server.public_url`）を決めていない間は、次のようになります。
@@ -466,8 +478,10 @@ Tomoshibi は、ほかのサイトからの悪用を防ぐため、画面を開�
 - ログに `server.public_url is not set although other hosts can reach this server ...`（ほかの機械からつながるのに、正式なアドレスが決まっていない）と表示されます。「管理」→「システム」にも、同じ注意が表示されます。
 - 最初のセットアップ（管理者を作る）は、IP アドレス（`http://192.168.1.10/` など）か `localhost` で開いたときだけできます。`http://raspberrypi.local/` のような名前で開くと、「このアドレスではセットアップできません。」と表示されます。
 
-LAN の中で、画面を IP アドレスで開いて使うなら、決めなくてかまいません。
-`http://raspberrypi.local/` のような名前で開きたいときは、その名前を `server.public_url` に決めます。
+決めていなくても、画面を IP アドレスで開けば使えます。ただし、ほかの機械からつながるサーバーでは、決めておくことをおすすめします。決めると、ログと「管理」→「システム」の注意も出なくなります。
+
+- いつも IP アドレスで開くなら、`http://192.168.1.10` のように、その IP アドレスを決めます。
+- `http://raspberrypi.local/` のような名前で開きたいときは、その名前を決めます。決めると、その名前で開いてもセットアップできます。
 
 方法 B（systemd）では、次のようにします。
 
@@ -477,7 +491,7 @@ LAN の中で、画面を IP アドレスで開いて使うなら、決めなく
    sudo systemctl edit tomoshibi
    ```
 
-2. エディターが開きます。`### Anything between here and the comment below will become the contents of the drop-in file` の行と、`### Edits below this comment will be discarded` の行の間に、次の 2 行を書きます（2 行目の `http://raspberrypi.local` は、ブラウザーで開くアドレスにします）。
+2. エディターが開きます。`### Anything between here and the comment below will become the contents of the drop-in file` の行と、`### Edits below this comment will be discarded` の行の間に、次の 2 行を書きます（2 行目の `http://raspberrypi.local` は、ブラウザーで開くアドレスにします。IP アドレスなら `http://192.168.1.10` のように書きます）。ほかの場所に書くと、保存されません。
 
    ```text
    [Service]
