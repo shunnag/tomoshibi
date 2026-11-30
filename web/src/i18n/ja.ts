@@ -50,6 +50,8 @@ export const ja = {
     invalidTimezone: "タイムゾーンの名前が正しくありません（例: Asia/Tokyo）。",
     privateTarget:
       "LAN の中のアドレス（プライベートアドレス）です。このサーバーは、管理者が「管理 > 設定」で LAN の中への通知を許可したときだけ、ここへ送ります。",
+    notOwnAddress:
+      "メールの通知は、自分のアカウントのメールアドレスにだけ送れます。ほかのアドレスは管理者に登録してもらってください。",
   },
   setup: {
     title: "初期セットアップ",
@@ -1053,6 +1055,7 @@ export const ja = {
       "http または https の URL。Slack のほか Mattermost や Rocket.Chat の Incoming Webhook も使えます。",
     ntfyHelp: "トピックの URL（例: https://ntfy.sh/トピック名）。",
     emailField: "送信先のメールアドレス",
+    emailHelp: "自分のアカウントのメールアドレスです（ほかのアドレスは管理者だけが登録できます）。",
     tokenField: "チャネルアクセストークン",
     recipientField: "送信先の ID",
     recipientHelp: "メッセージを受け取るユーザー、グループ、またはトークルームの ID です。",

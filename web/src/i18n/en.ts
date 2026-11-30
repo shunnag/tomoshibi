@@ -50,6 +50,8 @@ export const en: Messages = {
     invalidTimezone: "Unknown time zone name (for example Asia/Tokyo).",
     privateTarget:
       "This is an address inside a local network (a private address). The server sends there only when an administrator allows notifications to private addresses in Admin > Settings.",
+    notOwnAddress:
+      "E-mail notifications go only to the e-mail address of your own account. Ask an administrator to add other addresses.",
   },
   setup: {
     title: "First-run setup",
@@ -1053,6 +1055,7 @@ export const en: Messages = {
       "An http or https URL. Besides Slack, incoming webhooks of Mattermost and Rocket.Chat work too.",
     ntfyHelp: "The URL of the topic (for example https://ntfy.sh/your-topic).",
     emailField: "E-mail address",
+    emailHelp: "The address of your own account (only administrators can add other addresses).",
     tokenField: "Channel access token",
     recipientField: "Recipient ID",
     recipientHelp: "The ID of the user, group or room that receives the messages.",

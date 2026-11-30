@@ -263,9 +263,9 @@ func (resolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, erro
 func TestEmailAndLineTargets(t *testing.T) {
 	f := newFixture(t, key, nil)
 	ctx := t.Context()
-	mail := f.create(notifysvc.Input{Service: str("email"), Param: str("alerts@example.invalid")})
+	mail := f.create(notifysvc.Input{Service: str("email"), Param: str("o@example.invalid")}) // the member's own address
 	if res, err := f.svc.Test(ctx, f.owner, mail.Target.ID); err != nil || !res.OK || len(f.mail.sent) != 1 ||
-		f.mail.sent[0].To[0] != "alerts@example.invalid" || f.mail.sent[0].Subject != "[Tomoshibi] Test notification" {
+		f.mail.sent[0].To[0] != "o@example.invalid" || f.mail.sent[0].Subject != "[Tomoshibi] Test notification" {
 		t.Fatalf("mail %+v %v %+v", res, err, f.mail.sent)
 	}
 	if _, err := f.svc.Create(ctx, f.owner, notifysvc.Input{Service: str("line"), Param: str("token")}); err == nil {

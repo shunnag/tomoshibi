@@ -335,6 +335,7 @@ function TargetDialog({ target, onClose }: { target?: Target; onClose: () => voi
         ? t.notifyPage.ntfyHelp
         : t.notifyPage.urlHelp
       : "",
+    service === "email" ? t.notifyPage.emailHelp : "",
     editing ? t.notifyPage.keepHelp : "",
   ]
     .filter(Boolean)

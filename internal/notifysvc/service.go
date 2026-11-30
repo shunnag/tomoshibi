@@ -219,6 +219,31 @@ func (s *Service) validate(ctx context.Context, t domain.NotifyTarget, p target.
 	return nil
 }
 
+// --- fix-auth: e-mail recipients ---
+
+// checkRecipient refuses an e-mail target that would mail someone other
+// than its owner, so that members cannot make the instance's SMTP sender
+// mail third parties: a member may send only to the own account address
+// (the address of the login, confirmed by the activation link of a
+// sign-up or set by an administrator); administrators may add any address,
+// also to a member's target.
+func (s *Service) checkRecipient(ctx context.Context, a domain.Actor, owner int64, to string) error {
+	if a.Role == domain.RoleAdmin {
+		return nil
+	}
+	u, err := s.store.Users().Get(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(strings.TrimSpace(u.Email), to) {
+		return domain.Invalid("param", "not_own_address",
+			"e-mail notifications go only to your own account address; an administrator can add other addresses")
+	}
+	return nil
+}
+
+// --- end fix-auth ---
+
 // unique checks that name is not used by another target of the owner.
 func (s *Service) unique(ctx context.Context, owner, self int64, name string) error {
 	if name == "" {
@@ -257,6 +282,11 @@ func (s *Service) Create(ctx context.Context, a domain.Actor, in Input) (View, e
 	p := target.Params{Param: strings.TrimSpace(str(in.Param)), Recipient: strings.TrimSpace(str(in.Recipient)), Secret: str(in.Secret)}
 	if err := s.validate(ctx, t, p); err != nil {
 		return View{}, err
+	}
+	if t.Service == domain.ServiceEmail { // --- fix-auth ---
+		if err := s.checkRecipient(ctx, a, a.UserID, p.Param); err != nil {
+			return View{}, err
+		}
 	}
 	if err := s.unique(ctx, a.UserID, 0, t.Name); err != nil {
 		return View{}, err
@@ -321,6 +351,11 @@ func (s *Service) Update(ctx context.Context, a domain.Actor, id int64, in Input
 	}
 	if err := s.validate(ctx, t, p); err != nil {
 		return View{}, err
+	}
+	if t.Service == domain.ServiceEmail && in.Param != nil { // --- fix-auth ---
+		if err := s.checkRecipient(ctx, a, t.UserID, p.Param); err != nil {
+			return View{}, err
+		}
 	}
 	if err := s.unique(ctx, t.UserID, t.ID, t.Name); err != nil {
 		return View{}, err

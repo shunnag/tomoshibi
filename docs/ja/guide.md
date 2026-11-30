@@ -238,6 +238,10 @@ Ambient で使っていたチャネルを、同じ番号とキーで使いたい
 
 ![通知先](../images/42-notify.png)
 
+<!-- fix-auth: e-mail targets -->
+メールの通知先には、自分のアカウントのメールアドレスだけを登録できます（ほかの人にメールを送らせないため）。チームの共有アドレスなど、ほかのアドレスへ送りたいときは、管理者が登録します。
+<!-- end fix-auth: e-mail targets -->
+
 ### LINE に送るには
 
 LINE Notify は 2025 年 3 月 31 日に終了したため、LINE Messaging API を使います。

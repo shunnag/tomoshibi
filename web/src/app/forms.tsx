@@ -71,6 +71,8 @@ export function fieldMessage(
       return t.errors.passwordEqualsEmail;
     case "private_target":
       return t.errors.privateTarget;
+    case "not_own_address":
+      return t.errors.notOwnAddress;
     case "invalid":
       if (field === "email") {
         return t.errors.invalidEmail;
