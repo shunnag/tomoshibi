@@ -22,7 +22,10 @@ import (
 // hashes of user keys and board view tokens. It is not needed to read
 // the data: the keys themselves stay in the database, and when the file
 // is lost or replaced the hashes are rebuilt from them at the next start
-// (reconcileMACs).
+// (reconcileMACs). It also keys the encryption at rest of notification
+// target parameters (DeriveKey); those cannot be rebuilt, so with a lost
+// or replaced file the targets must be entered again (backups keep the
+// file).
 const SecretsName = "secrets.key"
 
 const secretLen = 32
@@ -62,6 +65,7 @@ const (
 	macUserKey   = "user_key"
 	macViewToken = "view_token"
 	macCheck     = "check"
+	macDerive    = "derive"
 )
 
 // lookupMAC is the lookup hash of a secret value: HMAC-SHA-256 keyed with
@@ -74,6 +78,13 @@ func (d *DB) lookupMAC(kind, value string) []byte {
 	m.Write([]byte{0})
 	m.Write([]byte(value))
 	return m.Sum(nil)
+}
+
+// DeriveKey returns a 32-byte key for purpose, derived from the instance
+// secret with the lookup hash construction under its own kind, so that a
+// feature can encrypt data at rest without a second secret file.
+func (d *DB) DeriveKey(purpose string) []byte {
+	return d.lookupMAC(macDerive, purpose)
 }
 
 // nullMAC is the lookup hash of value, or NULL for an empty value.

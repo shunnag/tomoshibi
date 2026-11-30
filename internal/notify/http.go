@@ -23,9 +23,19 @@ import (
 var ErrInvalidTarget = errors.New("invalid or disallowed notification target")
 
 // URLPolicy validates literal addresses without resolving hostnames. The
-// supplied transport must resolve and pin DNS and apply its address policy.
+// supplied transport must resolve and pin DNS and apply its address policy
+// (PinnedTransport applies AddrAllowed to every resolved address).
 type URLPolicy struct {
 	AllowHTTP bool
+	// AllowPrivate admits private ranges (RFC 1918, unique local IPv6 and
+	// the shared address space): on-premises hooks are legitimate
+	// (notify.allow_private_targets, DESIGN 13.3). Loopback, link-local and
+	// cloud metadata addresses stay refused.
+	AllowPrivate bool
+	// AllowLoopback admits loopback addresses. It exists only for tests of
+	// the whole binary that run a mock receiver on the same machine; no
+	// runtime setting turns it on.
+	AllowLoopback bool
 }
 
 func (p URLPolicy) Parse(raw string) (*url.URL, error) {
@@ -49,7 +59,7 @@ func (p URLPolicy) Parse(raw string) (*url.URL, error) {
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	ip, err := netip.ParseAddr(host)
 	if err == nil {
-		if strings.HasPrefix(u.Host, "[") != ip.Is6() || ip.Zone() != "" || !publicIP(ip.Unmap()) {
+		if strings.HasPrefix(u.Host, "[") != ip.Is6() || ip.Zone() != "" || !p.AddrAllowed(ip) {
 			return nil, ErrInvalidTarget
 		}
 	} else if strings.HasPrefix(u.Host, "[") || !validHostname(host) {
@@ -63,6 +73,46 @@ var thisNetwork = netip.MustParsePrefix("0.0.0.0/8")
 var azurePlatform = netip.MustParseAddr("168.63.129.16")
 var ipv4Number = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]+)$`)
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// Cloud metadata services outside the link-local range (169.254.169.254
+// is link-local and refused as such): Alibaba's address in the shared
+// range, Azure's platform address and the IPv6 endpoint of AWS.
+var metadataAddrs = []netip.Addr{
+	netip.MustParseAddr("100.100.100.200"), azurePlatform, netip.MustParseAddr("fd00:ec2::254"),
+}
+
+// IPv6 forms that embed an IPv4 address: NAT64 (RFC 6052) and the
+// deprecated IPv4-compatible addresses. The embedded address decides.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
+var v4Compatible = netip.MustParsePrefix("::/96")
+
+// AddrAllowed reports whether a resolved or literal address may receive a
+// notification under the policy: public unicast addresses always;
+// private ranges only with AllowPrivate; loopback only with AllowLoopback;
+// link-local, multicast, unspecified, "this network" and cloud metadata
+// addresses never.
+func (p URLPolicy) AddrAllowed(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsValid() || ip.Zone() != "" {
+		return false
+	}
+	if ip.IsLoopback() {
+		return p.AllowLoopback
+	}
+	if ip.Is6() && !ip.IsUnspecified() && (nat64.Contains(ip) || v4Compatible.Contains(ip)) {
+		b := ip.As16()
+		return p.AddrAllowed(netip.AddrFrom4([4]byte(b[12:])))
+	}
+	for _, m := range metadataAddrs {
+		if ip == m {
+			return false
+		}
+	}
+	if publicIP(ip) {
+		return true
+	}
+	return p.AllowPrivate && ip.IsGlobalUnicast() && (ip.IsPrivate() || sharedRange.Contains(ip))
+}
 
 func publicIP(ip netip.Addr) bool {
 	// Includes link-local metadata endpoints and the shared carrier range
