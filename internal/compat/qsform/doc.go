@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Copyright (c) 2026 shunnag
 
-// Package qsform parses query strings and form bodies the way the device
-// API needs (SPEC T12, 1.5, 1.8, C-36):
+// Package qsform parses device query strings and form bodies (SPEC T12,
+// 1.5 and 1.8).
 //
-//   - query values are kept raw (undecoded) and percent-decoded; "+" is
-//     read as a space only by DecodeTime (start, end, date), never in keys;
-//   - raw ":" and other unencoded bytes are legal; an invalid "%" escape is
-//     kept literally;
-//   - form bodies with bracket nesting (data[0][d1]=..., brackets raw or
-//     percent-encoded, empty index "data[][d1]" appends, indices sorted
-//     numerically with gaps allowed, top-level d1.. members form one point).
+// For credentials, callers try [Pair.Raw] first and [Pair.Value] second.
+// Both preserve literal plus signs. For start, end and date, callers pass
+// the raw value to [DecodeTime] so a literal plus becomes a space and an
+// escaped plus stays a plus.
 //
-// M0 state: signatures and a test skeleton; implemented in M1 (W3b). Pure,
-// no I/O, standard library only.
+// [ParseForm] collects indexed point members into numeric order and keeps
+// values as strings for the same ingest rules used for JSON bulk points.
 package qsform
