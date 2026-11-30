@@ -391,7 +391,7 @@ type Conn struct {
 // writing side of the underlying connection.
 func (c *Conn) CloseWrite() error {
 	err := c.Conn.CloseWrite()
-	if cw, ok := c.Conn.NetConn().(interface{ CloseWrite() error }); ok {
+	if cw, ok := c.NetConn().(interface{ CloseWrite() error }); ok {
 		err = errors.Join(err, cw.CloseWrite())
 	}
 	return err
