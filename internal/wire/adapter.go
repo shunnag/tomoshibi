@@ -90,9 +90,11 @@ func Dispatch(api, rest http.Handler) http.Handler {
 // bytes. When the body cannot be read completely (read deadline, reset,
 // broken chunking) the handler is not called and the connection is closed
 // without an answer: nothing is answered before the body is complete
-// (SPEC T17). Requests arrive here only after the head repair of Conn (HTTP/1.0
-// /api/v2 requests are seen as HTTP/1.1; Proto reports the version the
-// client sent).
+// (SPEC T17).
+//
+// Requests arrive here after the head repair of Conn: net/http sees an
+// HTTP/1.0 /api/v2 request as HTTP/1.1, and Request.Proto reports the
+// version the client sent.
 func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received := now()
