@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/domain"
 	"github.com/shunnag/tomoshibi/internal/store"
 )
@@ -84,7 +85,7 @@ func cmdUserCreate(ctx context.Context, args []string, stdin io.Reader, stdout, 
 	if err != nil {
 		return report(stderr, err)
 	}
-	if p := checkPassword(password, *email); p != nil {
+	if p := checkPassword(password, *email, int(o.settings.Int(config.KeyAuthPasswordMin))); p != nil {
 		return report(stderr, p)
 	}
 	role := domain.RoleMember
