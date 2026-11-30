@@ -287,7 +287,10 @@ export interface paths {
         get: operations["getChannel"];
         put?: never;
         post?: never;
-        /** Delete a channel and its data */
+        /**
+         * Delete a channel and its data
+         * @description Irreversible: deletes the channel with its data, device keys and monitors. Boards and charts that reference the channel remain; their charts show the no-channel state (SPEC 2.2).
+         */
         delete: operations["deleteChannel"];
         options?: never;
         head?: never;
@@ -321,7 +324,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Regenerate the read or write key */
+        /**
+         * Regenerate the read or write key
+         * @description Replaces the chosen key with a new generated one and answers with both keys revealed; the old key stops working at once, so devices must be updated (SPEC 2.4). A key name other than read or write is 404.
+         */
         post: operations["regenerateChannelKey"];
         delete?: never;
         options?: never;
@@ -500,12 +506,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List boards */
+        /**
+         * List boards
+         * @description scope=my: the caller's own boards by id. scope=members: boards of other users that logged-in accounts may read (visibility members, and public while public.boards is on), by score, then id.
+         */
         get: operations["listBoards"];
         put?: never;
         /**
          * Create a board (idempotent with ch)
-         * @description With ch the call returns the default board of that channel unchanged (200) or creates and links it (201); default boards are exempt from maxBd (SPEC 3.3).
+         * @description With channel the call returns the default board of that channel unchanged (200) or creates and links it (201); default boards are exempt from maxBd (SPEC 3.3). Without it a board of the caller is created (201); quota: 409 quota_exceeded with limit maxBd. Viewer accounts cannot own boards (403).
          */
         post: operations["createBoard"];
         delete?: never;
@@ -549,7 +558,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Move or resize tiles in one gesture */
+        /**
+         * Move or resize tiles in one gesture
+         * @description One move or resize gesture in one request: positions and widths of the listed tiles and, when given, the board's chartHeight (the one tile height of the board). Every tile must be a chart of the board, at most once; left + width must not exceed 12.
+         */
         patch: operations["patchLayout"];
         trace?: never;
     };
@@ -580,7 +592,10 @@ export interface paths {
         /** Charts of a board ordered by id */
         get: operations["listCharts"];
         put?: never;
-        /** Add a chart */
+        /**
+         * Add a chart
+         * @description Adds a tile: infotype data (with type), loc or photo (fixed afterwards). The channel must be one of the board owner's channels; loc tiles need a channel location, photo tiles a channel photo. Without left and top the tile goes to the first free area; the default width is 4. Options are validated by the rules of SPEC 4.7 and stored in canonical form (see ChartOptions). Quota: 409 quota_exceeded with limit maxCharts. The first chart added by hand ends the first-time state of a default board.
+         */
         post: operations["createChart"];
         delete?: never;
         options?: never;
@@ -603,7 +618,10 @@ export interface paths {
         delete: operations["deleteChart"];
         options?: never;
         head?: never;
-        /** Change a chart (merge) */
+        /**
+         * Change a chart (merge)
+         * @description Merges the members sent; options are merged member by member and only the rules the request touches are checked, so that stored legacy objects never block an unrelated edit. infotype is immutable.
+         */
         patch: operations["patchChart"];
         trace?: never;
     };
@@ -1369,6 +1387,7 @@ export interface components {
             description?: string;
             /** @enum {string} */
             visibility?: "private" | "members" | "public";
+            /** @description https image URL or "" */
             background?: string;
             chartHeight?: number;
         };
@@ -1425,7 +1444,7 @@ export interface components {
             /** Format: date-time */
             modified?: string;
         };
-        /** @description Superset of type options as stored (SPEC 2.7): d1..d8 ("none" | "0" | "1"), n, datepick, calc, calcrange, v0Min..v1Max, v0log, v1log, GMin..RMax, opacity, zindex. Numbers, numeric strings, "" and null are accepted interchangeably on input. */
+        /** @description Superset of type options as stored (SPEC 2.7): d1..d8 ("none" | "0" | "1"), n, datepick, calc, calcrange, v0Min..v1Max, v0log, v1log, GMin..RMax, opacity, zindex (and the legacy size). Numbers, numeric strings, "" and null are accepted interchangeably on input; other members are refused. Stored form: d1..d8 strings; n, the axis bounds and the zones numbers or "" when blank; calcrange "none" or minutes; datepick, v0log and v1log booleans; opacity and zindex strings (numeric text or ""). */
         ChartOptions: {
             [key: string]: unknown;
         };
@@ -1437,6 +1456,7 @@ export interface components {
              * @enum {string}
              */
             infotype?: "data" | "loc" | "photo";
+            /** @description Chart type of a data tile: line, smooth, column, stackedcolumn, scatter, map, timeline, gauge, bar, list, state, boxplot or number (default line). loc and photo tiles have none: leave it out (it may repeat the infotype); the default is stored. */
             type?: string;
             name?: string;
             left?: number;
@@ -2499,6 +2519,8 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     getDiagnostics: {
@@ -2887,6 +2909,8 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     getBoard: {
@@ -2967,6 +2991,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     patchLayout: {
@@ -2998,6 +3024,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     getGallery: {
@@ -3080,6 +3108,8 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     getChart: {
@@ -3160,6 +3190,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     getChartData: {

@@ -4,6 +4,7 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -50,7 +51,7 @@ var (
 // optionNumber reads a number, a numeric string, "" or null: blank reports
 // "" or null; ok is false for anything else (including non-finite values).
 func optionNumber(v any) (f float64, blank, ok bool) {
-	switch x := v.(type) {
+	switch x := numeric(v).(type) {
 	case nil:
 		return 0, true, true
 	case float64:
@@ -69,9 +70,26 @@ func optionNumber(v any) (f float64, blank, ok bool) {
 	return 0, false, false
 }
 
+// numeric turns the integer and json.Number values that Go callers may
+// pass into float64, the type JSON decoding produces.
+func numeric(v any) any {
+	switch x := v.(type) {
+	case int:
+		return float64(x)
+	case int64:
+		return float64(x)
+	case json.Number:
+		if f, err := x.Float64(); err == nil {
+			return f
+		}
+	}
+	return v
+}
+
 // normalizeOption returns the canonical stored value of one option member,
 // or a field error code and message.
 func normalizeOption(key string, v any) (out any, code, msg string) {
+	v = numeric(v)
 	if n := fieldNumber(key); n != 0 {
 		switch v {
 		case nil, "", "none":
