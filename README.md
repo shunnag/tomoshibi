@@ -13,7 +13,7 @@ Ambient 用に書いたデバイスのプログラムは、そのまま（また
 
 ## できること
 
-- **今までのデバイスがそのまま使える**: Ambient と同じ送り方（`/api/v2`）でデータを受け取ります。Arduino（ESP32・ESP8266）、Python・MicroPython、Node.js、Node-RED などのライブラリが、そのまま動きます。
+- **今までのデバイスがそのまま使える**: Ambient と同じ送り方（`/api/v2`）でデータを受け取ります。Arduino（ESP32・ESP8266）、Python・MicroPython、Node.js、Node-RED などのライブラリで、そのまま送れます（送信先だけ Tomoshibi に向けます）。
   ![チャネルの一覧](docs/images/10-channels.png)
 - **同じ番号とキーで引っ越せる**: 今までのチャネル番号、ライトキー、リードキー、ユーザーキー、デバイスキーを、管理画面から取り込めます。
   ![チャネルの取り込み](docs/images/62-admin-import.png)

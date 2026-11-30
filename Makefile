@@ -207,7 +207,9 @@ release-snapshot:
 # notification targets still open (internal/app/restore_test.go; it also
 # runs in "make test"). docs-images copies the curated screenshots of the
 # e2e tour (web/e2e/screenshots/tour, written by "make e2e") into
-# docs/images/, scaled down.
+# docs/images/, scaled down. Run the tour with TMPDIR=/tmp before it, so
+# that the backup page shows a neutral data directory path:
+#   make build && cd web && TMPDIR=/tmp TOMOSHIBI_BIN=$PWD/../bin/tomoshibi npx playwright test e2e/tour.spec.ts
 DOCS_MD := README.md CONTRIBUTING.md CLEANROOM.md SECURITY.md docs deploy clients compat-tests
 DOCS_IMAGES := 01-setup 10-channels 14-import-dialog 15-device-keys 21-board 22-board-edit \
 	23-chart-wizard-step1 24-chart-settings 26-share 31-menu-390 41-monitors-data 42-notify \

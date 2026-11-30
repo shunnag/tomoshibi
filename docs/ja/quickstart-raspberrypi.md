@@ -12,7 +12,7 @@ Raspberry Pi を Tomoshibi 専用のサーバーにする手順です。
 ## 用意するもの
 
 - Raspberry Pi 4 または 5（メモリ 2 GB 以上がおすすめ）
-  - Raspberry Pi 3 などメモリ 1 GB の機種でも、公開イメージ（方法 A）か方法 B なら動きます。イメージを自分で作るとメモリが足りなくなることがあります。
+  - Raspberry Pi 3 などメモリ 1 GB の機種では、公開イメージ（方法 A）か方法 B を使います。イメージを自分で作ると、メモリが足りなくなることがあります。
 - Raspberry Pi OS（64-bit がおすすめ。32-bit でも動きます）を書き込んだ microSD カード
   - 書き込みには Raspberry Pi Imager を使います。別のパソコンから操作するときは、Imager の設定で SSH を有効にしておきます。
 - 有線 LAN（おすすめ）または Wi-Fi のネットワーク
