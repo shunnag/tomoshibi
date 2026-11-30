@@ -47,6 +47,9 @@ const (
 	Forbidden                // 403 Forbidden: missing or wrong key
 	TooFast                  // 403 Forbidden: inside ingest.min_interval_ms
 	DailyCap                 // 429 (or 413 with compat.daily_cap_status = 413)
+	// InsufficientStorage: 507, free space on the data volume is below
+	// storage.min_free_bytes; nothing is stored (reads keep working).
+	InsufficientStorage
 )
 
 // Param is one query parameter as it arrived.

@@ -250,6 +250,8 @@ func (h *Handlers) status(o core.Outcome) Response {
 			return Error(http.StatusRequestEntityTooLarge, cfg.TrailingNewline)
 		}
 		return Error(http.StatusTooManyRequests, cfg.TrailingNewline)
+	case core.InsufficientStorage:
+		return Error(http.StatusInsufficientStorage, cfg.TrailingNewline)
 	}
 	return Error(http.StatusInternalServerError, cfg.TrailingNewline)
 }

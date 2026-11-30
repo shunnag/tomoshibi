@@ -21,7 +21,7 @@ type StorageConfig struct {
 	Engine            string `toml:"engine"`             // sqlite (postgres is deferred)
 	SQLiteSynchronous string `toml:"sqlite_synchronous"` // normal | full
 	SQLiteReaders     int    `toml:"sqlite_readers"`
-	MinFreeMB         int    `toml:"min_free_mb"` // disk fuse (DESIGN 9.5)
+	MinFreeBytes      int64  `toml:"min_free_bytes"` // disk guard: below it ingest answers 507 (DESIGN 9.5); 0 = off
 }
 
 // HTTPConfig is the [http] section.
@@ -72,12 +72,15 @@ type SetupConfig struct {
 // DefaultBootstrap returns the defaults of a bare binary.
 func DefaultBootstrap() Bootstrap {
 	return Bootstrap{
-		Storage: StorageConfig{DataDir: "./tomoshibi-data", Engine: "sqlite", SQLiteSynchronous: "normal", SQLiteReaders: 4, MinFreeMB: 200},
+		Storage: StorageConfig{DataDir: "./tomoshibi-data", Engine: "sqlite", SQLiteSynchronous: "normal", SQLiteReaders: 4, MinFreeBytes: DefaultMinFreeBytes},
 		HTTP:    HTTPConfig{Listen: []string{":80"}, ReadTimeoutS: 60, WriteTimeoutS: 60, MaxConnections: 2048, TrustedProxies: []string{}},
 		TLS:     TLSConfig{Mode: "off", Listen: ":443", Hosts: []string{}},
 		Log:     LogConfig{Level: "info", Format: "text", Access: true},
 	}
 }
+
+// DefaultMinFreeBytes is the default of storage.min_free_bytes (256 MiB).
+const DefaultMinFreeBytes = 256 << 20
 
 // FallbackListen is used when the default port 80 cannot be bound
 // (DESIGN 4.2), with a prominent warning.

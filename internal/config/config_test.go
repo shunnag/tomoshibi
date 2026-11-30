@@ -68,9 +68,21 @@ func TestWriteDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := b.String()
-	for _, want := range []string{"[storage]", "data_dir = \"./tomoshibi-data\"", "listen = [\":80\"]", "[compat]", "trailing_newline = true", "max_body_bytes = 2097152"} {
+	for _, want := range []string{"[storage]", "data_dir = \"./tomoshibi-data\"", "listen = [\":80\"]", "[compat]", "trailing_newline = true", "max_body_bytes = 2097152",
+		"min_free_bytes = 268435456", "max_points_per_request = 10000", "parse_budget_bytes = 33554432", "concurrent_large_reads = 4"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q", want)
+		}
+	}
+	// Bootstrap and runtime settings must not share a section: a TOML
+	// table may appear only once.
+	seen := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "[") {
+			if seen[line] {
+				t.Errorf("section %s appears twice", line)
+			}
+			seen[line] = true
 		}
 	}
 }

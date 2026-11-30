@@ -14,6 +14,7 @@ var reasons = map[int]string{
 	http.StatusTooManyRequests:       "Too Many Requests",
 	http.StatusNotImplemented:        "Not Implemented",
 	http.StatusInternalServerError:   "Internal Server Error",
+	http.StatusInsufficientStorage:   "Insufficient Storage", // disk guard (storage.min_free_bytes)
 }
 
 // Text returns the plain-text error response of status (SPEC T8): the bare

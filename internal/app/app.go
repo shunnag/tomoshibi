@@ -44,6 +44,9 @@ type Options struct {
 	// rejection counters to the store (SPEC A5); 0 means
 	// DefaultCounterFlushInterval. Shutdown and Close flush as well.
 	CounterFlushInterval time.Duration
+	// MinFreeBytes is the disk guard (storage.min_free_bytes): while the
+	// data volume has less free space, ingest answers 507. 0 = off.
+	MinFreeBytes int64
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection
@@ -66,6 +69,7 @@ type App struct {
 	once    sync.Once
 
 	device    *core.DeviceService
+	disk      *diskGuard
 	stopFlush chan struct{}
 	flushDone chan struct{}
 	stopOnce  sync.Once
@@ -90,6 +94,8 @@ func New(ctx context.Context, o Options) (*App, error) {
 		return nil, err
 	}
 	a.device = a.newDevice()
+	a.disk = newDiskGuard(o.DataDir, o.MinFreeBytes, o.Logger)
+	a.device.SetDiskGuard(a.disk.Low)
 	handlers := &compat.Handlers{
 		Device: a.device,
 		Config: func() compat.Config {

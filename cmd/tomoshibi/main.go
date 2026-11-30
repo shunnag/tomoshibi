@@ -131,6 +131,8 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	writeTimeout := fs.Int("write-timeout-s", def.HTTP.WriteTimeoutS,
 		fmt.Sprintf("write timeout for each response in seconds (minimum %d)", int(wire.MinWriteTimeout/time.Second)))
 	maxConns := fs.Int("max-connections", def.HTTP.MaxConnections, "maximum number of open connections")
+	minFree := fs.Int64("min-free-bytes", def.Storage.MinFreeBytes,
+		"free space the data volume must keep; below it data sends are answered 507 (0 = off)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -153,6 +155,10 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "tomoshibi serve: --max-connections must be at least 1")
 		return 2
 	}
+	if *minFree < 0 {
+		fmt.Fprintln(stderr, "tomoshibi serve: --min-free-bytes must not be negative")
+		return 2
+	}
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	abs, err := filepath.Abs(*dataDir)
 	if err != nil {
@@ -162,7 +168,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	a, err := app.New(ctx, app.Options{DataDir: abs, Version: version, Logger: logger,
 		ReadTimeout: time.Duration(*readTimeout) * time.Second, WriteTimeout: time.Duration(*writeTimeout) * time.Second,
-		MaxConnections: *maxConns})
+		MaxConnections: *maxConns, MinFreeBytes: *minFree})
 	if err != nil {
 		logger.Error("cannot open the data directory", "dir", abs, "err", err)
 		return 1

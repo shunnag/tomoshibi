@@ -39,7 +39,14 @@ type DeviceService struct {
 	scoreMu    sync.Mutex
 	scored     map[int64]int64
 	largeReads limit.Budget // concurrent large reads (read.concurrent_large_reads)
+	lowDisk    func() bool  // disk guard (SetDiskGuard); nil = none
 }
+
+// SetDiskGuard installs the disk guard: while low reports true, ingest
+// requests with a valid write key answer InsufficientStorage (507) and
+// store nothing; reads, annotations and deletes keep working. Call it
+// before the service is used.
+func (d *DeviceService) SetDiskGuard(low func() bool) { d.lowDisk = low }
 
 var _ Device = (*DeviceService)(nil)
 
@@ -197,6 +204,9 @@ func (d *DeviceService) Ingest(ctx context.Context, r IngestRequest) (IngestResu
 	if r.WriteKey == nil || !keyEqual(*r.WriteKey, ch.WriteKey) {
 		d.countRejected(ch.ID, "bad_key")
 		return IngestResult{Outcome: Forbidden}, nil
+	}
+	if d.lowDisk != nil && d.lowDisk() {
+		return IngestResult{Outcome: InsufficientStorage}, nil
 	}
 	s := d.settings.Settings()
 	loc := d.location(s)

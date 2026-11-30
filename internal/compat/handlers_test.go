@@ -232,6 +232,7 @@ func TestOutcomeMapping(t *testing.T) {
 		{core.TooFast, nil, 429, 403, "Forbidden"},
 		{core.DailyCap, nil, 429, 429, "Too Many Requests"},
 		{core.DailyCap, nil, 413, 413, "Payload Too Large"},
+		{core.InsufficientStorage, nil, 429, 507, "Insufficient Storage"},
 		{core.OK, errors.New("disk on fire"), 429, 500, "Internal Server Error"},
 	}
 	for _, tc := range cases {
