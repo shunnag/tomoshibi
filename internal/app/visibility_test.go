@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,37 @@ func TestFailedKeyThrottleHTTP(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "repeated wrong keys") || !strings.Contains(buf.String(), "source=192.0.2.9") {
 		t.Fatalf("no warning:\n%s", buf.String())
+	}
+}
+
+// TestTrustedProxyThrottleTCP: with http.trusted_proxies set, the
+// failed-key throttle keys on the client named in X-Forwarded-For, not on
+// the proxy's address, over the full stack.
+func TestTrustedProxyThrottleTCP(t *testing.T) {
+	a, err := New(t.Context(), Options{DataDir: t.TempDir(), TrustedProxies: []string{"127.0.0.1", "::1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	setSetting(t, a, config.KeyIngestFailedKeyThrottle, 3)
+	seedChannel(t, a)
+	addr := serveTCP(t, a)
+	send := func(client, key string) string {
+		b := `{"writeKey":"` + key + `","d1":1}`
+		raw := rawExchange(t, addr, "POST /api/v2/channels/70001/data HTTP/1.1\r\nHost: a\r\nX-Forwarded-For: "+client+
+			"\r\nContent-Length: "+strconv.Itoa(len(b))+"\r\n\r\n"+b)
+		status, _, _ := strings.Cut(raw, "\r\n")
+		return status
+	}
+	for i := range 3 {
+		if s := send("203.0.113.5", wrongKey); s != "HTTP/1.1 403 Forbidden" {
+			t.Fatalf("wrong key %d: %q", i, s)
+		}
+	}
+	if s := send("203.0.113.5", testWriteKey); s != "HTTP/1.1 403 Forbidden" {
+		t.Fatalf("throttled client: %q", s)
+	}
+	if s := send("203.0.113.6", testWriteKey); s != "HTTP/1.1 200 OK" {
+		t.Fatalf("another client behind the same proxy: %q", s)
 	}
 }

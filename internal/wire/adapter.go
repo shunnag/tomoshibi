@@ -183,12 +183,16 @@ type HandlerConfig struct {
 // without an answer: nothing is answered before the body is complete
 // (SPEC T17).
 //
-// Bodies are read and processed inside a process-wide byte budget
-// (ParseBudget): a request reserves its declared length (MaxBody for a
-// chunked body) before reading and returns it when the handler has
-// answered. A request that finds the budget spent waits, at most until the
-// read timeout of the server has passed since it arrived; then it is
-// closed without an answer, as a body that never arrived would be.
+// Bodies are processed inside a process-wide byte budget (ParseBudget):
+// once a body has arrived in full, the request reserves its length and
+// returns it when the handler has answered, so that the bodies parsed and
+// processed at a time stay within the budget. A request that finds the
+// budget spent waits, at most until the read timeout of the server has
+// passed since it reached the handler; then it is closed without an
+// answer, as a body that never arrived would be. The budget is not held
+// while a body is still arriving: a client that declares a large body and
+// stalls cannot keep others waiting (it holds a connection slot and the
+// bytes it sent, until its read deadline).
 //
 // Requests arrive here after the head repair of Conn: net/http sees an
 // HTTP/1.0 /api/v2 request as HTTP/1.1, and Request.Proto reports the
@@ -227,6 +231,7 @@ func HTTPHandler(s Server, c HandlerConfig) http.Handler {
 			req.Proto = h.Proto
 		}
 		to := serverTimeouts(r.Context())
+		start := time.Now() // real time: the budget wait is bounded by the socket's read deadline
 		route, _ := compat.Match(req.Method, req.Path)
 		release := func() {}
 		if compat.TakesBody(route) {
@@ -234,37 +239,31 @@ func HTTPHandler(s Server, c HandlerConfig) http.Handler {
 			if r.ContentLength > max {
 				req.BodyTooLarge = true
 			} else {
-				need := r.ContentLength
-				if need < 0 {
-					need = max // chunked: up to the limit
-				}
-				var capacity int64
-				if c.ParseBudget != nil {
-					capacity = c.ParseBudget()
-				}
-				ctx := r.Context()
-				if to.read > 0 {
-					var cancel context.CancelFunc
-					ctx, cancel = context.WithDeadline(ctx, received.Add(to.read))
-					defer cancel()
-				}
-				var err error
-				if release, err = budget.Acquire(ctx, need, capacity); err != nil {
-					if ok, n := warn.Allow("budget", time.Now()); ok {
-						logger(c.Log).Warn("request body dropped: the parse budget stayed spent for the whole read timeout",
-							"budget_bytes", capacity, "remote", r.RemoteAddr, "suppressed", n)
-					}
+				body, err := readBody(r, max)
+				if err != nil {
 					panic(http.ErrAbortHandler) // net/http closes without a response
 				}
-				body, err := readBody(r, max)
-				switch {
-				case err != nil:
-					release()
-					panic(http.ErrAbortHandler)
-				case int64(len(body)) > max:
+				if int64(len(body)) > max {
 					req.BodyTooLarge = true
-				default:
+				} else {
 					req.Body = body
+					var capacity int64
+					if c.ParseBudget != nil {
+						capacity = c.ParseBudget()
+					}
+					ctx := r.Context()
+					if to.read > 0 {
+						var cancel context.CancelFunc
+						ctx, cancel = context.WithDeadline(ctx, start.Add(to.read))
+						defer cancel()
+					}
+					if release, err = budget.Acquire(ctx, int64(len(body)), capacity); err != nil {
+						if ok, n := warn.Allow("budget", time.Now()); ok {
+							logger(c.Log).Warn("request dropped: the parse budget (ingest.parse_budget_bytes) stayed spent for the whole read timeout",
+								"budget_bytes", capacity, "remote", r.RemoteAddr, "suppressed", n)
+						}
+						panic(http.ErrAbortHandler) // as a body that never arrived
+					}
 				}
 			}
 		}
@@ -289,15 +288,37 @@ func HTTPHandler(s Server, c HandlerConfig) http.Handler {
 	})
 }
 
-// readBody reads the request body: exactly Content-Length bytes into one
-// buffer of that size, or a chunked body up to max+1 bytes.
+// bodyChunk is the first buffer of a body read; it grows as bytes arrive.
+const bodyChunk = 64 << 10
+
+// readBody reads the request body: exactly Content-Length bytes, or a
+// chunked body up to max+1 bytes. The buffer grows with what has arrived
+// (never beyond the declared length), so a client that declares a large
+// body and then stalls holds no more memory than it sent.
 func readBody(r *http.Request, max int64) ([]byte, error) {
+	limit := max + 1
 	if r.ContentLength >= 0 {
-		b := make([]byte, r.ContentLength)
-		_, err := io.ReadFull(r.Body, b)
-		return b, err
+		limit = r.ContentLength
 	}
-	return io.ReadAll(io.LimitReader(r.Body, max+1))
+	b := make([]byte, 0, min(limit, bodyChunk))
+	for int64(len(b)) < limit {
+		if len(b) == cap(b) {
+			b = append(b, 0)[:len(b)]
+			b = b[:len(b):min(int64(cap(b)), limit)]
+		}
+		n, err := r.Body.Read(b[len(b):cap(b)])
+		b = b[:len(b)+n]
+		if err == io.EOF {
+			if r.ContentLength >= 0 && int64(len(b)) < limit {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return b, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
 }
 
 func logger(l *slog.Logger) *slog.Logger {

@@ -690,3 +690,24 @@ func TestReadContextEndsWithClient(t *testing.T) {
 		t.Fatalf("handler context: %v", ts.stub.ctxErrs)
 	}
 }
+
+// TestStalledBodiesDoNotHoldBudget: connections that declare large bodies
+// and then go silent hold no part of the parse budget, so a small ingest
+// from another client is served at once (the budget is reserved only for
+// bodies that have arrived).
+func TestStalledBodiesDoNotHoldBudget(t *testing.T) {
+	t.Parallel()
+	ts := startServer(t, serverOpts{direct: true, parseBudget: 100, readTimeout: 3 * time.Second})
+	for range 8 {
+		c := ts.dial(t)
+		_, _ = io.WriteString(c, "POST /api/v2/channels/70001/data HTTP/1.1\r\nHost: a\r\nContent-Length: 1000\r\n\r\n{\"writeKey\"")
+	}
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	c := ts.dial(t)
+	_, _ = io.WriteString(c, "POST /api/v2/channels/70001/data HTTP/1.1\r\nHost: a\r\nContent-Length: 40\r\n\r\n"+body)
+	raw, _ := io.ReadAll(c)
+	if r := parse(t, string(raw)); r.status != "HTTP/1.1 200 OK" || time.Since(start) > time.Second {
+		t.Fatalf("small ingest behind stalled bodies: %q after %v", r.status, time.Since(start))
+	}
+}
