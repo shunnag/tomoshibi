@@ -37,6 +37,12 @@ const (
 	MinWriteTimeout     = 10 * time.Second
 )
 
+// DefaultIdleTimeout bounds the wait for the next request on a kept-alive
+// connection (http.idle_timeout_s): only the web UI keeps connections, and
+// an idle one holds a slot of the connection cap (it is the first to be
+// given up when the cap is reached).
+const DefaultIdleTimeout = 30 * time.Second
+
 // ServerConfig holds the transport settings of NewServer.
 type ServerConfig struct {
 	// ReadTimeout bounds reading a request head and its body together;
@@ -51,7 +57,8 @@ type ServerConfig struct {
 	// values (tests use shorter ones).
 	WriteTimeout time.Duration
 	// IdleTimeout bounds the wait for the next request on a kept-alive
-	// (non-/api/v2) connection; 0 means two minutes.
+	// (non-/api/v2) connection (http.idle_timeout_s); 0 means
+	// DefaultIdleTimeout.
 	IdleTimeout time.Duration
 	ErrorLog    *log.Logger
 }
@@ -76,7 +83,7 @@ func NewServer(h http.Handler, cfg ServerConfig) *http.Server {
 	}
 	it := cfg.IdleTimeout
 	if it <= 0 {
-		it = 2 * time.Minute
+		it = DefaultIdleTimeout
 	}
 	return &http.Server{
 		Handler:           h,
@@ -89,6 +96,7 @@ func NewServer(h http.Handler, cfg ServerConfig) *http.Server {
 			return context.WithValue(context.Background(), timeoutsKey{}, timeouts{read: rt, write: wt})
 		},
 		ConnContext: ConnContext,
+		ConnState:   ConnState,
 		ErrorLog:    cfg.ErrorLog,
 	}
 }
@@ -144,6 +152,9 @@ type HandlerConfig struct {
 	Now func() time.Time
 	// Log receives the (rate-limited) warnings; nil means slog.Default().
 	Log *slog.Logger
+	// Proxies are the trusted reverse proxies: for their requests the
+	// client address (compat.Request.Client) comes from X-Forwarded-For.
+	Proxies *Proxies
 }
 
 // HTTPHandler adapts a compat Server to net/http: it reads the body of the
@@ -200,6 +211,7 @@ func HTTPHandler(s Server, c HandlerConfig) http.Handler {
 			Proto:       r.Proto,
 			ContentType: r.Header.Get("Content-Type"),
 			RemoteAddr:  r.RemoteAddr,
+			Client:      c.Proxies.ClientAddr(r),
 			Received:    received,
 		}
 		if h, ok := HeadFromContext(r.Context()); ok && h.Upgraded {

@@ -27,8 +27,21 @@ type Request struct {
 	// ingest.max_body_bytes; Body is then empty and the answer is 413.
 	BodyTooLarge bool
 	RemoteAddr   string
+	// Client is the address of the client for per-source limits and logs:
+	// the peer's IP address, or for a trusted reverse proxy the client it
+	// names in X-Forwarded-For (wire.Proxies.ClientAddr). "" means
+	// RemoteAddr.
+	Client string
 	// Received is the arrival time of the request (one per request, C1).
 	Received time.Time
+}
+
+// source returns the client address of r (Client, else RemoteAddr).
+func (r *Request) source() string {
+	if r.Client != "" {
+		return r.Client
+	}
+	return r.RemoteAddr
 }
 
 // Header is one extra response header, emitted in order.

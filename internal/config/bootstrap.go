@@ -30,7 +30,9 @@ type HTTPConfig struct {
 	ReadTimeoutS    int      `toml:"read_timeout_s"`  // minimum 30 (SPEC T17)
 	WriteTimeoutS   int      `toml:"write_timeout_s"` // minimum 10 (SPEC A5)
 	MaxConnections  int      `toml:"max_connections"`
-	TrustedProxies  []string `toml:"trusted_proxies"`
+	MaxConnsPerIP   int      `toml:"max_connections_per_ip"` // 0 = no limit; trusted proxies exempt
+	IdleTimeoutS    int      `toml:"idle_timeout_s"`         // keep-alive idle timeout (web UI)
+	TrustedProxies  []string `toml:"trusted_proxies"`        // CIDR prefixes or addresses (docs/dev/reverse-proxy.md)
 	UIRedirectHTTPS bool     `toml:"ui_redirect_https"`
 }
 
@@ -73,7 +75,7 @@ type SetupConfig struct {
 func DefaultBootstrap() Bootstrap {
 	return Bootstrap{
 		Storage: StorageConfig{DataDir: "./tomoshibi-data", Engine: "sqlite", SQLiteSynchronous: "normal", SQLiteReaders: 4, MinFreeBytes: DefaultMinFreeBytes},
-		HTTP:    HTTPConfig{Listen: []string{":80"}, ReadTimeoutS: 60, WriteTimeoutS: 60, MaxConnections: 2048, TrustedProxies: []string{}},
+		HTTP:    HTTPConfig{Listen: []string{":80"}, ReadTimeoutS: 60, WriteTimeoutS: 60, MaxConnections: 2048, MaxConnsPerIP: 64, IdleTimeoutS: 30, TrustedProxies: []string{}},
 		TLS:     TLSConfig{Mode: "off", Listen: ":443", Hosts: []string{}},
 		Log:     LogConfig{Level: "info", Format: "text", Access: true},
 	}

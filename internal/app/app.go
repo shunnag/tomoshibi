@@ -38,8 +38,21 @@ type Options struct {
 	// 10 s minimum; tests may use shorter values.
 	WriteTimeout time.Duration
 	// MaxConnections caps the connections open at a time on the listeners
-	// passed to Serve (http.max_connections; 0 = no cap).
+	// passed to Serve (http.max_connections; 0 = no cap). When the cap is
+	// reached the oldest idle or head-less connection is given up.
 	MaxConnections int
+	// MaxConnectionsPerIP caps the connections of one remote address
+	// (http.max_connections_per_ip; 0 = no limit); trusted proxies are
+	// exempt.
+	MaxConnectionsPerIP int
+	// TrustedProxies are the reverse proxies whose connections carry
+	// forwarded traffic (http.trusted_proxies: CIDR prefixes or addresses):
+	// no raw-space repair, no per-source connection limit, client address
+	// from X-Forwarded-For (docs/dev/reverse-proxy.md).
+	TrustedProxies []string
+	// IdleTimeout bounds the wait for the next request on a kept-alive
+	// connection (http.idle_timeout_s; default 30 s).
+	IdleTimeout time.Duration
 	// CounterFlushInterval is the period of the flush of the in-memory
 	// rejection counters to the store (SPEC A5); 0 means
 	// DefaultCounterFlushInterval. Shutdown and Close flush as well.
@@ -83,6 +96,10 @@ func New(ctx context.Context, o Options) (*App, error) {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
+	proxies, err := wire.ParseProxies(o.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
 	db, err := sqlite.Open(ctx, sqlite.Options{Dir: o.DataDir})
 	if err != nil {
 		return nil, err
@@ -117,6 +134,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 		ParseBudget: func() int64 { return a.Settings().Int(config.KeyIngestParseBudgetBytes) },
 		Now:         a.clock.Now,
 		Log:         o.Logger,
+		Proxies:     proxies,
 	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.healthz)
@@ -126,9 +144,11 @@ func New(ctx context.Context, o Options) (*App, error) {
 	a.srv = wire.NewServer(a.handler, wire.ServerConfig{
 		ReadTimeout:  o.ReadTimeout,
 		WriteTimeout: o.WriteTimeout,
+		IdleTimeout:  o.IdleTimeout,
 		ErrorLog:     slog.NewLogLogger(o.Logger.Handler(), slog.LevelDebug),
 	})
-	a.conns = wire.NewConns(o.MaxConnections)
+	a.conns = wire.NewConns(wire.ConnLimits{Max: o.MaxConnections, PerSource: o.MaxConnectionsPerIP,
+		Proxies: proxies, Log: o.Logger})
 	interval := o.CounterFlushInterval
 	if interval <= 0 {
 		interval = DefaultCounterFlushInterval
@@ -206,8 +226,9 @@ func (a *App) ReloadSettings(ctx context.Context) error {
 }
 
 // Serve accepts connections on l until Shutdown, behind the wire layer
-// (head repair, connection cap, lingering close). l is a listener that
-// clients reach directly (SPEC T12a). Serve may run on several listeners at
+// (head repair, connection cap and per-source limit, lingering close). l
+// is a listener that clients reach directly (SPEC T12a), except for the
+// connections of trusted proxies. Serve may run on several listeners at
 // once.
 func (a *App) Serve(l net.Listener) error {
 	err := a.srv.Serve(a.conns.Listener(l, wire.Options{Direct: true}))

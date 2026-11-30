@@ -4,12 +4,19 @@
 package wire
 
 import (
+	"container/list"
 	"context"
 	"io"
+	"log/slog"
 	"net"
+	"net/http"
+	"net/netip"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/shunnag/tomoshibi/internal/limit"
 )
 
 // DefaultLinger bounds the drain of unread input after the server closes a
@@ -20,7 +27,8 @@ const DefaultLinger = 2 * time.Second
 type Options struct {
 	// Direct marks a listener that clients reach without a reverse proxy:
 	// raw spaces in the first request target are percent-encoded
-	// (SPEC T12a, "on the built-in listener only").
+	// (SPEC T12a, "on the built-in listener only"). Connections from a
+	// trusted proxy (ConnLimits.Proxies) are never direct.
 	Direct bool
 	// Linger bounds the drain after close: 0 means DefaultLinger, a
 	// negative value closes at once.
@@ -48,7 +56,11 @@ type Conn struct {
 	net.Conn
 	opt   Options
 	owner *Conns
-	slot  bool // holds a slot of the connection cap
+	slot  bool       // holds a slot of the connection cap
+	peer  netip.Addr // remote IP address (invalid for pipes)
+	src   bool       // counted against the per-source limit
+	elem  *list.Element
+	state atomic.Int32 // http.ConnState reported by net/http (ConnState)
 
 	// Read state; net/http never calls Read concurrently.
 	headRead bool
@@ -162,7 +174,7 @@ func (c *Conn) Close() error {
 		d := c.opt.linger()
 		if !ok || d < 0 {
 			_ = c.Conn.Close()
-			c.owner.release(c.slot)
+			c.owner.release(c)
 			return
 		}
 		_ = cw.CloseWrite()
@@ -171,8 +183,27 @@ func (c *Conn) Close() error {
 	return nil
 }
 
+// evict closes a connection that holds a slot but is idle in keep-alive or
+// has not sent a complete request head yet, at once and without a
+// lingering close (there is no reply to protect), and releases its slot.
+// net/http, blocked in a read on it, sees the error and gives up the
+// connection; its own Close is then a no-op.
+func (c *Conn) evict() {
+	c.closeOnce.Do(func() {
+		_ = c.Conn.Close()
+		c.owner.release(c)
+	})
+}
+
+// evictable reports whether net/http last reported the connection as new
+// (no complete request head yet) or idle between requests.
+func (c *Conn) evictable() bool {
+	st := http.ConnState(c.state.Load())
+	return st == http.StateNew || st == http.StateIdle
+}
+
 func (c *Conn) drain(d time.Duration) {
-	defer c.owner.release(c.slot)
+	defer c.owner.release(c)
 	// net/http may still move the read deadline after it called Close: when
 	// a write fails (a slow reader past its write deadline, SPEC A5) it
 	// closes the connection from inside the handler and then clears the
@@ -191,26 +222,63 @@ func (c *Conn) drain(d time.Duration) {
 }
 
 // Conns counts the open connections of a server: it enforces the
-// connection cap (http.max_connections) on its listeners and lets shutdown
-// wait for lingering closes.
+// connection cap (http.max_connections) and the per-source limit
+// (http.max_connections_per_ip) on its listeners and lets shutdown wait
+// for lingering closes.
+//
+// When the cap is reached, Accept does not block while there is a
+// connection to give up: it closes the oldest connection that is idle in
+// keep-alive or has not sent a complete request head yet (silent
+// connections cannot lock other clients out) and accepts the new one. Only
+// when every connection is busy with a request does Accept wait, and the
+// client waits in the listen backlog meanwhile. A source over its limit is
+// refused at once: the new connection is closed. Both cases are logged at
+// Warn, at most once a minute each.
 type Conns struct {
-	sem chan struct{} // nil: no cap
+	sem     chan struct{} // nil: no cap
+	perSrc  int           // 0: no per-source limit
+	proxies *Proxies
+	log     *slog.Logger
+	warn    limit.Sampler
 
-	mu   sync.Mutex
-	open int
-	idle chan struct{} // closed while open == 0
+	mu    sync.Mutex
+	open  int
+	idle  chan struct{} // closed while open == 0
+	bySrc map[netip.Addr]int
+	slots *list.List // *Conn holding a slot, oldest first
 }
 
-// NewConns returns a connection set with at most max connections accepted
-// through its listeners at a time (max <= 0: no cap).
-func NewConns(max int) *Conns {
-	s := &Conns{idle: make(chan struct{})}
+// ConnLimits configure NewConns.
+type ConnLimits struct {
+	// Max is the cap on connections accepted through the listeners at a
+	// time (http.max_connections); <= 0 means no cap.
+	Max int
+	// PerSource is the cap per remote IP address
+	// (http.max_connections_per_ip); <= 0 means no limit. Trusted proxies
+	// are exempt.
+	PerSource int
+	// Proxies are the trusted reverse proxies (http.trusted_proxies).
+	Proxies *Proxies
+	// Log receives the warnings; nil means slog.Default().
+	Log *slog.Logger
+}
+
+// NewConns returns a connection set with the given limits.
+func NewConns(c ConnLimits) *Conns {
+	s := &Conns{idle: make(chan struct{}), perSrc: max(c.PerSource, 0), proxies: c.Proxies, log: c.Log,
+		bySrc: map[netip.Addr]int{}, slots: list.New()}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
 	close(s.idle)
-	if max > 0 {
-		s.sem = make(chan struct{}, max)
+	if c.Max > 0 {
+		s.sem = make(chan struct{}, c.Max)
 	}
 	return s
 }
+
+// Proxies returns the trusted reverse proxies.
+func (s *Conns) Proxies() *Proxies { return s.proxies }
 
 // Open returns the number of connections not yet fully closed.
 func (s *Conns) Open() int {
@@ -234,33 +302,123 @@ func (s *Conns) Wait(ctx context.Context) error {
 }
 
 // Conn wraps one already-accepted connection (the in-process vector path).
-// It does not count against the cap.
-func (s *Conns) Conn(c net.Conn, opt Options) *Conn { return s.wrap(c, opt, false) }
+// It does not count against the cap or the per-source limit.
+func (s *Conns) Conn(c net.Conn, opt Options) *Conn {
+	return s.wrap(c, opt, false, netip.Addr{}, false)
+}
 
-func (s *Conns) wrap(c net.Conn, opt Options, slot bool) *Conn {
+func (s *Conns) wrap(c net.Conn, opt Options, slot bool, peer netip.Addr, src bool) *Conn {
+	wc := &Conn{Conn: c, opt: opt, owner: s, slot: slot, peer: peer, src: src}
 	s.mu.Lock()
 	if s.open == 0 {
 		s.idle = make(chan struct{})
 	}
 	s.open++
+	if slot {
+		wc.elem = s.slots.PushBack(wc)
+	}
 	s.mu.Unlock()
-	return &Conn{Conn: c, opt: opt, owner: s, slot: slot}
+	return wc
 }
 
-func (s *Conns) release(slot bool) {
-	if slot && s.sem != nil {
-		<-s.sem
-	}
+func (s *Conns) release(c *Conn) {
 	s.mu.Lock()
+	if c.elem != nil {
+		s.slots.Remove(c.elem)
+		c.elem = nil
+	}
+	if c.src {
+		if s.bySrc[c.peer]--; s.bySrc[c.peer] <= 0 {
+			delete(s.bySrc, c.peer)
+		}
+	}
 	s.open--
 	if s.open == 0 {
 		close(s.idle)
 	}
 	s.mu.Unlock()
+	if c.slot && s.sem != nil {
+		<-s.sem
+	}
 }
 
-// Listener wraps l: accepted connections are *Conn, and Accept waits while
-// the cap is reached (the client waits in the listen backlog meanwhile).
+// admit counts a new connection from peer against the per-source limit;
+// false when the source already has its share. Trusted proxies and
+// connections without an IP peer are not counted.
+func (s *Conns) admit(peer netip.Addr, trusted bool) (counted, ok bool) {
+	if s.perSrc <= 0 || trusted || !peer.IsValid() {
+		return false, true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bySrc[peer] >= s.perSrc {
+		return false, false
+	}
+	s.bySrc[peer]++
+	return true, true
+}
+
+func (s *Conns) unadmit(peer netip.Addr) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bySrc[peer]--; s.bySrc[peer] <= 0 {
+		delete(s.bySrc, peer)
+	}
+}
+
+// oldestEvictable returns the oldest slot holder that is idle or has not
+// sent a complete head, or nil.
+func (s *Conns) oldestEvictable() *Conn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for e := s.slots.Front(); e != nil; e = e.Next() {
+		if c := e.Value.(*Conn); c.evictable() {
+			return c
+		}
+	}
+	return nil
+}
+
+// evictRetry is how often a full cap without an evictable connection is
+// checked again.
+const evictRetry = 50 * time.Millisecond
+
+// acquire takes a slot of the cap, evicting the oldest idle connection
+// when there is none free; it waits only while every connection is busy.
+func (s *Conns) acquire(done <-chan struct{}) error {
+	if s.sem == nil {
+		return nil
+	}
+	select {
+	case s.sem <- struct{}{}:
+		return nil
+	default:
+	}
+	warned := false
+	for {
+		victim := s.oldestEvictable()
+		if !warned {
+			warned = true
+			if ok, n := s.warn.Allow("cap", time.Now()); ok {
+				s.log.Warn("connection cap reached (http.max_connections)", "cap", cap(s.sem),
+					"evicting_idle", victim != nil, "suppressed", n)
+			}
+		}
+		if victim != nil {
+			victim.evict()
+		}
+		select {
+		case s.sem <- struct{}{}:
+			return nil
+		case <-done:
+			return net.ErrClosed
+		case <-time.After(evictRetry):
+		}
+	}
+}
+
+// Listener wraps l: accepted connections are *Conn, counted against the
+// cap and the per-source limit (see Conns).
 func (s *Conns) Listener(l net.Listener, opt Options) net.Listener {
 	return &listener{Listener: l, conns: s, opt: opt, done: make(chan struct{})}
 }
@@ -274,24 +432,48 @@ type listener struct {
 }
 
 func (l *listener) Accept() (net.Conn, error) {
-	c, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
-	}
-	if sem := l.conns.sem; sem != nil {
-		select {
-		case sem <- struct{}{}:
-		case <-l.done:
-			_ = c.Close()
-			return nil, net.ErrClosed
+	s := l.conns
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
 		}
+		peer := peerAddr(c.RemoteAddr())
+		trusted := s.proxies.Contains(peer)
+		counted, ok := s.admit(peer, trusted)
+		if !ok {
+			if ok, n := s.warn.Allow("source", time.Now()); ok {
+				s.log.Warn("connection refused: per-source limit reached (http.max_connections_per_ip)",
+					"source", peer.String(), "limit", s.perSrc, "suppressed", n)
+			}
+			_ = c.Close()
+			continue
+		}
+		if err := s.acquire(l.done); err != nil {
+			if counted {
+				s.unadmit(peer)
+			}
+			_ = c.Close()
+			return nil, err
+		}
+		opt := l.opt
+		opt.Direct = opt.Direct && !trusted
+		return s.wrap(c, opt, true, peer, counted), nil
 	}
-	return l.conns.wrap(c, l.opt, true), nil
 }
 
 func (l *listener) Close() error {
 	l.once.Do(func() { close(l.done) })
 	return l.Listener.Close()
+}
+
+// ConnState is the http.Server ConnState hook: it records what net/http
+// reports about each connection, so that the cap can tell idle and
+// head-less connections from busy ones.
+func ConnState(c net.Conn, st http.ConnState) {
+	if wc, ok := c.(*Conn); ok {
+		wc.state.Store(int32(st))
+	}
 }
 
 type ctxKey struct{}

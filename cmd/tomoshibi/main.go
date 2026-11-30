@@ -84,7 +84,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
   tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--write-timeout-s N]
-                   [--max-connections N]            run the server (default command)
+                   [--max-connections N] [--max-connections-per-ip N] [--idle-timeout-s N]
+                   [--trusted-proxy CIDR]... [--min-free-bytes N]
+                                                    run the server (default command)
   tomoshibi version                                 print the version
   tomoshibi config defaults                         print every setting with its default
 
@@ -104,6 +106,19 @@ Offline commands: they open the server's data directory (--data DIR, default
 
 // shutdownTimeout bounds the graceful shutdown after SIGINT or SIGTERM.
 const shutdownTimeout = 10 * time.Second
+
+// listFlag collects a repeated flag.
+type listFlag []string
+
+func (l *listFlag) String() string { return strings.Join(*l, ",") }
+
+func (l *listFlag) Set(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errors.New("empty value")
+	}
+	*l = append(*l, s)
+	return nil
+}
 
 // listenFlag collects repeated --listen flags.
 type listenFlag []string
@@ -131,6 +146,11 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	writeTimeout := fs.Int("write-timeout-s", def.HTTP.WriteTimeoutS,
 		fmt.Sprintf("write timeout for each response in seconds (minimum %d)", int(wire.MinWriteTimeout/time.Second)))
 	maxConns := fs.Int("max-connections", def.HTTP.MaxConnections, "maximum number of open connections")
+	maxPerIP := fs.Int("max-connections-per-ip", def.HTTP.MaxConnsPerIP,
+		"maximum number of open connections from one address (0 = no limit; trusted proxies are exempt)")
+	idleTimeout := fs.Int("idle-timeout-s", def.HTTP.IdleTimeoutS, "keep-alive idle timeout of web UI connections in seconds")
+	var trusted listFlag
+	fs.Var(&trusted, "trusted-proxy", "address or CIDR prefix of a trusted reverse proxy; repeat for several (see docs/dev/reverse-proxy.md)")
 	minFree := fs.Int64("min-free-bytes", def.Storage.MinFreeBytes,
 		"free space the data volume must keep; below it data sends are answered 507 (0 = off)")
 	if err := fs.Parse(args); err != nil {
@@ -159,6 +179,19 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "tomoshibi serve: --min-free-bytes must not be negative")
 		return 2
 	}
+	if *maxPerIP < 0 {
+		fmt.Fprintln(stderr, "tomoshibi serve: --max-connections-per-ip must not be negative")
+		return 2
+	}
+	if *idleTimeout < 1 {
+		fmt.Fprintln(stderr, "tomoshibi serve: --idle-timeout-s must be at least 1")
+		return 2
+	}
+	proxies := append(append([]string{}, def.HTTP.TrustedProxies...), trusted...)
+	if _, err := wire.ParseProxies(proxies); err != nil {
+		fmt.Fprintf(stderr, "tomoshibi serve: --trusted-proxy: %v\n", err)
+		return 2
+	}
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	abs, err := filepath.Abs(*dataDir)
 	if err != nil {
@@ -168,7 +201,8 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	a, err := app.New(ctx, app.Options{DataDir: abs, Version: version, Logger: logger,
 		ReadTimeout: time.Duration(*readTimeout) * time.Second, WriteTimeout: time.Duration(*writeTimeout) * time.Second,
-		MaxConnections: *maxConns, MinFreeBytes: *minFree})
+		MaxConnections: *maxConns, MaxConnectionsPerIP: *maxPerIP, IdleTimeout: time.Duration(*idleTimeout) * time.Second,
+		TrustedProxies: proxies, MinFreeBytes: *minFree})
 	if err != nil {
 		logger.Error("cannot open the data directory", "dir", abs, "err", err)
 		return 1

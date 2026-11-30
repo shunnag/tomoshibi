@@ -82,7 +82,10 @@ type serverOpts struct {
 	readTimeout  time.Duration
 	writeTimeout time.Duration
 	maxConns     int
+	perSource    int
+	proxies      *Proxies
 	parseBudget  int64
+	wrap         func(net.Listener) net.Listener
 }
 
 // startServer runs the shipped composition of the wire layer (NewServer,
@@ -97,12 +100,15 @@ func startServer(t *testing.T, o serverOpts) *testServer {
 		o.maxBody = 1 << 20
 	}
 	st := &stub{hold: make(chan struct{})}
-	api := HTTPHandler(st, HandlerConfig{MaxBody: func() int64 { return o.maxBody }, ParseBudget: func() int64 { return o.parseBudget }})
+	api := HTTPHandler(st, HandlerConfig{MaxBody: func() int64 { return o.maxBody }, ParseBudget: func() int64 { return o.parseBudget }, Proxies: o.proxies})
 	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "ui %s host=%q", r.Proto, r.Host)
 	})
-	ts := &testServer{addr: ln.Addr().String(), stub: st, conns: NewConns(o.maxConns),
+	ts := &testServer{addr: ln.Addr().String(), stub: st, conns: NewConns(ConnLimits{Max: o.maxConns, PerSource: o.perSource, Proxies: o.proxies}),
 		srv: NewServer(Dispatch(api, ui), ServerConfig{ReadTimeout: o.readTimeout, WriteTimeout: o.writeTimeout})}
+	if o.wrap != nil {
+		ln = o.wrap(ln)
+	}
 	go func() { _ = ts.srv.Serve(ts.conns.Listener(ln, Options{Direct: o.direct})) }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -497,30 +503,6 @@ func TestHalfClosingClient(t *testing.T) {
 	defer ts.stub.mu.Unlock()
 	if len(ts.stub.ctxErrs) != 1 || ts.stub.ctxErrs[0] != nil {
 		t.Errorf("handler context: %v", ts.stub.ctxErrs)
-	}
-}
-
-// TestConnectionCap: with a cap of one, a second client waits until the
-// first connection is fully closed.
-func TestConnectionCap(t *testing.T) {
-	t.Parallel()
-	ts := startServer(t, serverOpts{direct: true, maxConns: 1})
-	a := ts.dial(t)
-	_, _ = io.WriteString(a, "GET /api/v2/channels/1 HTTP/1.1\r\n") // incomplete head holds the slot
-	time.Sleep(100 * time.Millisecond)
-	b := ts.dial(t)
-	_, _ = io.WriteString(b, "GET /api/v2/channels/2 HTTP/1.1\r\nHost: a\r\n\r\n")
-	_ = b.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
-	if n, _ := b.Read(make([]byte, 1)); n != 0 {
-		t.Fatal("second connection served beyond the cap")
-	}
-	_ = b.SetReadDeadline(time.Now().Add(10 * time.Second))
-	_, _ = io.WriteString(a, "Host: a\r\n\r\n")
-	rawA, _ := io.ReadAll(a)
-	_ = a.Close()
-	rawB, _ := io.ReadAll(b)
-	if ra, rb := parse(t, string(rawA)), parse(t, string(rawB)); ra.body != "HTTP/1.1 /api/v2/channels/1  0" || rb.body != "HTTP/1.1 /api/v2/channels/2  0" {
-		t.Errorf("a=%q b=%q", ra.body, rb.body)
 	}
 }
 

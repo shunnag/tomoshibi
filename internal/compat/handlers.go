@@ -49,7 +49,7 @@ func (h *Handlers) Serve(ctx context.Context, r *Request) Response {
 	if r.BodyTooLarge && (route == RoutePostData || route == RoutePostDataArray ||
 		route == RoutePostURLDataArray || route == RoutePutData) {
 		// I7: the body size is checked first.
-		h.Device.NoteRejected(ctx, ch, "too_large", r.RemoteAddr)
+		h.Device.NoteRejected(ctx, ch, "too_large", r.source())
 		return h.fail(http.StatusRequestEntityTooLarge)
 	}
 	switch route {
@@ -99,14 +99,14 @@ func (h *Handlers) ingest(ctx context.Context, r *Request, ch int64, route Route
 	body, status := parseIngest(r.Body, route, h.config().MaxPoints)
 	switch status {
 	case http.StatusBadRequest:
-		h.Device.NoteRejected(ctx, ch, "bad_json", r.RemoteAddr)
+		h.Device.NoteRejected(ctx, ch, "bad_json", r.source())
 		return h.fail(http.StatusBadRequest)
 	case http.StatusRequestEntityTooLarge:
-		h.Device.NoteRejected(ctx, ch, "too_large", r.RemoteAddr)
+		h.Device.NoteRejected(ctx, ch, "too_large", r.source())
 		return h.fail(http.StatusRequestEntityTooLarge)
 	}
 	res, err := h.Device.Ingest(ctx, core.IngestRequest{Channel: ch, WriteKey: body.writeKey, Decode: body.points,
-		Received: r.Received, Source: r.RemoteAddr})
+		Received: r.Received, Source: r.source()})
 	if err != nil {
 		return h.internal(ctx, "ingest", ch, err)
 	}
@@ -120,11 +120,11 @@ func (h *Handlers) ingest(ctx context.Context, r *Request, ch int64, route Route
 func (h *Handlers) PutData(ctx context.Context, r *Request, ch int64) Response {
 	body, ok := parsePut(r.Body)
 	if !ok {
-		h.Device.NoteRejected(ctx, ch, "bad_json", r.RemoteAddr)
+		h.Device.NoteRejected(ctx, ch, "bad_json", r.source())
 		return h.fail(http.StatusBadRequest)
 	}
 	res, err := h.Device.Annotate(ctx, core.AnnotateRequest{Channel: ch, WriteKey: body.writeKey, Created: body.created,
-		Cmnt: body.cmnt, Hide: body.hide, Received: r.Received, Source: r.RemoteAddr})
+		Cmnt: body.cmnt, Hide: body.hide, Received: r.Received, Source: r.source()})
 	if err != nil {
 		return h.internal(ctx, "annotate", ch, err)
 	}
@@ -150,7 +150,7 @@ func (h *Handlers) GetData(ctx context.Context, r *Request, ch int64) Response {
 		N:        param(q, "n"),
 		Skip:     param(q, "skip"),
 		Received: r.Received,
-		Source:   r.RemoteAddr,
+		Source:   r.source(),
 		Each: func(p domain.Point) error {
 			if rows > 0 {
 				body = append(body, ',')
