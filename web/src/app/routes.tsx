@@ -32,6 +32,15 @@ import { AppLayout } from "./AppLayout";
 import { HomePage } from "./HomePage";
 import { Loading } from "./Loading";
 import { NotFoundPage } from "./NotFoundPage";
+// --- m3-monitors ---
+import { GalleryPage } from "../features/gallery/GalleryPage";
+import { KioskPage } from "../features/kiosk/KioskPage";
+import { PrivatePage } from "../features/kiosk/PrivatePage";
+import { AliveMonitorsPage } from "../features/monitors/AliveMonitorsPage";
+import { DataMonitorsPage } from "../features/monitors/DataMonitorsPage";
+import { NotifyPage } from "../features/notify/NotifyPage";
+import { SharePage } from "../features/share/SharePage";
+// --- end m3-monitors ---
 import { PlaceholderPage } from "./PlaceholderPage";
 
 // Route map of DESIGN 12.1. Routes of the M2 slice render their pages; every
@@ -58,14 +67,13 @@ const ChannelSettingsPage = lazy(() =>
   })),
 );
 // --- end boards ---
+// --- m3-monitors ---
+const TilePage = lazy(() =>
+  import("../features/kiosk/TilePage").then((m) => ({ default: m.TilePage })),
+);
+// --- end m3-monitors ---
 
 export const plannedRoutes: readonly { path: string; feature: string }[] = [
-  { path: "boards/:id/tiles/:chart", feature: "boards" },
-  { path: "gallery", feature: "gallery" },
-  { path: "monitors/alive", feature: "monitors" },
-  { path: "monitors/data", feature: "monitors" },
-  { path: "notify", feature: "notify" },
-  { path: "k/:token", feature: "kiosk" },
   { path: "help/*", feature: "help" },
 ];
 
@@ -171,6 +179,52 @@ export const routes: RouteObject[] = [
         ] as const
       ).map(([path, page]) => ({ path, element: <RequireAdmin>{page}</RequireAdmin> })),
       // --- end m3-admin ---
+      // --- m3-monitors ---
+      {
+        path: "boards/:id/tiles/:chart",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <TilePage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "boards/:id/share",
+        element: (
+          <RequireAuth>
+            <SharePage />
+          </RequireAuth>
+        ),
+      },
+      { path: "gallery", element: <GalleryPage /> },
+      {
+        path: "monitors/alive",
+        element: (
+          <RequireAuth>
+            <AliveMonitorsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "monitors/data",
+        element: (
+          <RequireAuth>
+            <DataMonitorsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "notify",
+        element: (
+          <RequireAuth>
+            <NotifyPage />
+          </RequireAuth>
+        ),
+      },
+      { path: "k/:token", element: <KioskPage /> },
+      { path: "kiosk/:token", element: <KioskPage /> },
+      { path: "private", element: <PrivatePage /> },
+      // --- end m3-monitors ---
       ...plannedRoutes.map((r) => ({
         path: r.path,
         element: <PlaceholderPage feature={r.feature} />,

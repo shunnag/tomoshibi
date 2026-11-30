@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+ * Copyright (c) 2026 shunnag */
+.page {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.tile {
+  height: min(70vh, 40rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.back {
+  margin: 0;
+}

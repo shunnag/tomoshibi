@@ -7,10 +7,12 @@
 // single-tile pages, /ch/... and /usr/... pages (both boardId= and board= on
 // the login page).
 //
-// Milestone M4 (G2). The legacy kiosk login by e-mail and password in the
-// URL (SPEC S-03) is deferred (docs/ROADMAP.md): until then such a URL lands
-// on the normal login page and its query string is never logged.
+// The legacy kiosk login by e-mail and password in the URL (SPEC S-03) is
+// deferred (docs/ROADMAP.md): such a URL lands on the normal login page
+// (with the board to return to), the credentials are dropped and its query
+// string is never logged.
 //
-// Dependency direction: imports domain and core (board visibility); never
-// imports api, wire or a store engine.
+// Dependency direction: imports domain only; the viewer, channel lookup
+// and board visibility (core.BoardService) are passed in as functions.
+// It never imports api, wire or a store engine.
 package legacyurl

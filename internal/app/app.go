@@ -69,10 +69,11 @@ type Options struct {
 	// PasswordParams are the argon2id parameters of new password hashes
 	// (zero value: auth.DefaultParams); tests use cheap ones.
 	PasswordParams auth.Params
-	// --- m3-admin ---
-	// Mailer replaces the SMTP mailer of the smtp.* settings (tests).
+	// --- m3-admin, m3-monitors ---
+	// Mailer replaces the SMTP mailer built from the smtp.* settings; it
+	// sends account e-mail and e-mail notification targets (tests).
 	Mailer mailer.Mailer
-	// --- end m3-admin ---
+	// --- end m3-admin, m3-monitors ---
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection
@@ -97,6 +98,7 @@ type App struct {
 	device    *core.DeviceService
 	disk      *diskGuard
 	native    nativeServices
+	mon       *monitoring // --- m3-monitors ---
 	stopFlush chan struct{}
 	flushDone chan struct{}
 	stopOnce  sync.Once
@@ -133,7 +135,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 		return nil, err
 	}
 	handlers := &compat.Handlers{
-		Device: a.withDefaultCharts(a.device),
+		Device: a.withMonitors(a.withDefaultCharts(a.device)),
 		Log:    o.Logger,
 		Config: func() compat.Config {
 			s := a.Settings()
@@ -159,6 +161,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.Handle(nativePrefix+"/", native)
+	a.registerLegacy(mux) // --- m3-monitors ---
 	mux.Handle("/", webui.Handler())
 	a.handler = recoverPanics(o.Logger, wire.Dispatch(api, mux))
 	a.srv = wire.NewServer(a.handler, wire.ServerConfig{
@@ -174,6 +177,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 		interval = DefaultCounterFlushInterval
 	}
 	go a.flushLoop(interval)
+	a.startMonitoring() // --- m3-monitors ---
 	return a, nil
 }
 
@@ -277,6 +281,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if err == nil {
 		err = a.conns.Wait(ctx)
 	}
+	a.stopMonitoring() // --- m3-monitors ---
 	a.stopFlushLoop()
 	return errors.Join(err, a.FlushCounters(context.WithoutCancel(ctx)))
 }
@@ -285,6 +290,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 // store.
 func (a *App) Close() error {
 	_ = a.srv.Close()
+	a.stopMonitoring() // --- m3-monitors ---
 	a.stopFlushLoop()
 	return errors.Join(a.FlushCounters(context.Background()), a.Store.Close())
 }

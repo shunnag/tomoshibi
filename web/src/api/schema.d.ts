@@ -574,6 +574,30 @@ export interface paths {
         patch: operations["patchLayout"];
         trace?: never;
     };
+    "/boards/{id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sharing state of a board
+         * @description Visibility, the view token of a public board (S-07) and whether the board is readable without login and listed in the gallery now. Owner or administrator.
+         */
+        get: operations["getBoardShare"];
+        /**
+         * Publish or unpublish a board
+         * @description Sets the visibility. A board that becomes public gets a fresh view token; a board that stops being public loses it (SPEC 4.9, S-07). Owner or administrator.
+         */
+        put: operations["putBoardShare"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/gallery": {
         parameters: {
             query?: never;
@@ -700,6 +724,26 @@ export interface paths {
         put?: never;
         /** Exchange a kiosk link for a view session */
         post: operations["exchangeKioskLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/monitors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monitors of all my channels
+         * @description Every channel of the caller in id order with its last arrival, receive monitor and data-monitor rules (the monitor pages).
+         */
+        get: operations["listMonitors"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1467,6 +1511,22 @@ export interface components {
                 score?: number;
             }[];
         };
+        BoardShare: {
+            /** Format: int64 */
+            board: number;
+            /** @enum {string} */
+            visibility: "private" | "members" | "public";
+            /** @description Board-scoped read token of a public board for /api/v2 reads in place of the channels' read keys (S-07); null otherwise */
+            viewToken: string | null;
+            /** @description Anyone with the link can read the board now (public, public.boards on, no intranet mode) */
+            anonymous: boolean;
+            /** @description The board is listed in the gallery now (public and public.gallery on) */
+            listed: boolean;
+        };
+        BoardShareInput: {
+            /** @enum {string} */
+            visibility: "private" | "members" | "public";
+        };
         Chart: {
             /** Format: int64 */
             id: number;
@@ -1531,7 +1591,7 @@ export interface components {
         };
         KioskLinkCreated: {
             link: components["schemas"]["KioskLink"];
-            /** @description Shown once; built from server.public_url when set */
+            /** @description Shown once: /k/<token>, prefixed with server.public_url when set (the client completes a path with its own origin) */
             url: string;
         };
         AliveMonitor: {
@@ -1574,6 +1634,15 @@ export interface components {
             notify?: number | string | null;
             active?: boolean | ("true" | "false");
         };
+        ChannelMonitors: {
+            /** Format: int64 */
+            channel: number;
+            name: string;
+            fields: components["schemas"]["Field"][];
+            lastPost: string | null;
+            alive: components["schemas"]["AliveMonitor"] | null;
+            data: components["schemas"]["DataMonitor"][];
+        };
         NotifyTarget: {
             /** Format: int64 */
             id: number;
@@ -1586,6 +1655,11 @@ export interface components {
             paramMasked: string;
             /** @description false for imported LINE Notify targets */
             usable: boolean;
+            /**
+             * @description Why the target cannot deliver: LINE Notify ended; the stored parameters cannot be decrypted (the instance secret changed); e-mail is not configured
+             * @enum {string}
+             */
+            problem?: "discontinued" | "unreadable" | "smtp_off";
             /** Format: date-time */
             created: string;
         };
@@ -1596,8 +1670,10 @@ export interface components {
             /** @enum {string} */
             preset?: "generic" | "discord" | "teams" | "ntfy";
             param: string;
-            /** @description line: recipient id */
+            /** @description line: recipient id (user, group or room) */
             recipient?: string;
+            /** @description webhook with preset generic: key of the HMAC-SHA256 signature header X-Tomoshibi-Signature */
+            secret?: string;
         };
         NotifyTargetPatch: {
             name?: string;
@@ -1605,6 +1681,7 @@ export interface components {
             preset?: "generic" | "discord" | "teams" | "ntfy";
             param?: string;
             recipient?: string;
+            secret?: string;
         };
         DeliveryResult: {
             ok: boolean;
@@ -3124,6 +3201,63 @@ export interface operations {
             415: components["responses"]["UnsupportedMediaType"];
         };
     };
+    getBoardShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Board id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardShare"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putBoardShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Board id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardShareInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardShare"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getGallery: {
         parameters: {
             query?: {
@@ -3441,8 +3575,30 @@ export interface operations {
                     "application/json": components["schemas"]["Session"];
                 };
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listMonitors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelMonitors"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     getAliveMonitor: {

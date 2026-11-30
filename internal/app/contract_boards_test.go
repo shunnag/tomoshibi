@@ -5,8 +5,6 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -345,17 +343,19 @@ func boardsContract(t *testing.T, a *App, clock *core.FakeClock, newClient func(
 	owner.expect("DELETE", b(999, ""), nil, nil, 404)
 }
 
-// kioskClient returns a client with a kiosk-link session bound to board
-// (the exchange endpoint belongs to another package; the session row is
-// written directly).
+// kioskClient returns a client with a kiosk-link session bound to board:
+// a kiosk link is stored and exchanged like POST /kiosk/{token}/session
+// does (a kiosk session without a live link is ended by Resolve).
 func kioskClient(t *testing.T, a *App, clock *core.FakeClock, c *client, board int64) *client {
 	t.Helper()
-	raw := make([]byte, 32)
-	_, _ = rand.Read(raw)
-	token := base64.RawURLEncoding.EncodeToString(raw)
+	link, hash := auth.NewKioskToken()
 	now := clock.Now().UTC().Truncate(time.Millisecond)
-	if err := a.Store.Sessions().Create(context.Background(), domain.Session{IDHash: auth.HashToken(token),
-		Kind: domain.SessionKioskLink, BoardID: board, Created: now, LastSeen: now, Expires: now.Add(time.Hour)}); err != nil {
+	if _, err := a.Store.Boards().CreateKioskLink(context.Background(), domain.KioskLink{TokenHash: hash, BoardID: board,
+		Label: "test", Created: now}); err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := a.native.auth.ExchangeKioskToken(context.Background(), link, "192.0.2.10")
+	if err != nil {
 		t.Fatal(err)
 	}
 	u, err := url.Parse(c.base)

@@ -14,6 +14,9 @@ import (
 	"github.com/shunnag/tomoshibi/internal/api/channels"
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
 	"github.com/shunnag/tomoshibi/internal/api/imports"
+	"github.com/shunnag/tomoshibi/internal/api/monitors"
+	"github.com/shunnag/tomoshibi/internal/api/notifyapi"
+	"github.com/shunnag/tomoshibi/internal/api/sharing"
 	"github.com/shunnag/tomoshibi/internal/auth"
 	"github.com/shunnag/tomoshibi/internal/core"
 	"github.com/shunnag/tomoshibi/internal/importer"
@@ -42,6 +45,11 @@ type Deps struct {
 	Admin   *admin.Handlers
 	Imports *importer.DataImports
 	// --- end m3-admin ---
+	// --- m3-monitors ---
+	Monitors monitors.Service  // receive and data monitors
+	Targets  notifyapi.Service // notification targets
+	Shares   sharing.Service   // board sharing, gallery, kiosk links
+	// --- end m3-monitors ---
 }
 
 // New returns the handler of everything below /api/t1: the guard (CSRF
@@ -65,6 +73,11 @@ func New(d Deps) http.Handler {
 		(&imports.Handlers{Imports: d.Imports}).Register(rt)
 	}
 	// --- end m3-admin ---
+	// --- m3-monitors ---
+	(&monitors.Handlers{Monitors: d.Monitors}).Register(rt)
+	(&notifyapi.Handlers{Targets: d.Targets}).Register(rt)
+	(&sharing.Handlers{Shares: d.Shares, Sessions: d.Auth, Guard: d.Guard}).Register(rt)
+	// --- end m3-monitors ---
 	return d.Guard.Wrap(httpx.WithSession(d.Auth, d.Guard, rt))
 }
 

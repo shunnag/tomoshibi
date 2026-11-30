@@ -287,6 +287,17 @@ func (s *Service) Resolve(ctx context.Context, token string) (domain.Session, do
 		_ = s.store.Sessions().Delete(ctx, h)
 		return domain.Session{}, domain.User{}, ErrNoSession
 	}
+	if sess.Kind == domain.SessionKioskLink {
+		// A revoked or expired kiosk link ends its sessions (DESIGN 11.5).
+		live, err := s.kioskLinkLive(ctx, sess, now)
+		if err != nil {
+			return domain.Session{}, domain.User{}, err
+		}
+		if !live {
+			_ = s.store.Sessions().Delete(ctx, h)
+			return domain.Session{}, domain.User{}, ErrNoSession
+		}
+	}
 	var u domain.User
 	if sess.Kind == domain.SessionFull {
 		u, err = s.store.Users().Get(ctx, sess.UserID)

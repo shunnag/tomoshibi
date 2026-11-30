@@ -22,7 +22,10 @@ import (
 // hashes of user keys and board view tokens. It is not needed to read
 // the data: the keys themselves stay in the database, and when the file
 // is lost or replaced the hashes are rebuilt from them at the next start
-// (reconcileMACs).
+// (reconcileMACs). It also keys the encryption at rest of notification
+// target parameters and secret settings (SubKey); those cannot be
+// rebuilt, so with a lost or replaced file they must be entered again
+// (backups keep the file).
 const SecretsName = "secrets.key"
 
 const secretLen = 32
@@ -66,7 +69,8 @@ const (
 
 // SubKey derives a 32-byte key for one purpose from the instance secret
 // (HMAC-SHA-256 with its own domain separation), for example the key that
-// encrypts runtime settings marked Secret (smtp.password, DESIGN 11.4).
+// encrypts runtime settings marked Secret (smtp.password, DESIGN 11.4) or
+// the one of notification target parameters.
 // It changes when secrets.key is replaced; values sealed with the old key
 // can then no longer be opened and must be entered again.
 func (d *DB) SubKey(purpose string) []byte {

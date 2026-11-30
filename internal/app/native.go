@@ -71,6 +71,10 @@ func (a *App) newNative(o Options) (http.Handler, error) {
 		adm.admin.PublicURL = guard.PublicURL
 	}
 	// --- end m3-admin ---
+	// --- m3-monitors ---
+	a.mon = a.newMonitoring(o, adm.mailer)
+	deps.Monitors, deps.Targets, deps.Shares = a.mon.monitors, a.mon.targets, a.mon.shares
+	// --- end m3-monitors ---
 	return api.New(deps), nil
 }
 

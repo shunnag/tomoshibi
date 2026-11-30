@@ -5,5 +5,5 @@
 // delivery log of /api/t1 (DESIGN 10.2 group Notifications). Parameters are
 // never returned in full. Milestone M4 (N3).
 //
-// Dependency direction: imports api/httpx, notify, domain.
+// Dependency direction: imports api/httpx, notifysvc, core, domain.
 package notifyapi

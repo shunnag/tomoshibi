@@ -33,12 +33,18 @@ function freePort(): Promise<number> {
   });
 }
 
-export async function startServer(): Promise<Server> {
+/** Options of startServer; env adds variables to the server's environment. */
+export interface ServerOptions {
+  env?: Record<string, string>;
+}
+
+export async function startServer(opts: ServerOptions = {}): Promise<Server> {
   const bin = process.env.TOMOSHIBI_BIN ?? path.resolve(import.meta.dirname, "../../bin/tomoshibi");
   const dataDir = mkdtempSync(path.join(tmpdir(), "tomoshibi-e2e-"));
   const port = await freePort();
   const child = spawn(bin, ["serve", "--listen", "127.0.0.1:" + String(port), "--data", dataDir], {
     stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...opts.env },
   });
   let out = "";
   const append = (d: Buffer) => {
