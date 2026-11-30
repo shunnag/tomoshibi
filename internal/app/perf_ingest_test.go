@@ -80,14 +80,17 @@ func TestPerfIngestLatency(t *testing.T) {
 	ui := &http.Client{Jar: jar}
 	call := func(method, path string, body any, out any) {
 		t.Helper()
-		b, _ := json.Marshal(body)
-		req, _ := http.NewRequest(method, base+path, bytes.NewReader(b))
-		req.Header.Set("Content-Type", "application/json")
+		var rd io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rd = bytes.NewReader(b)
+		}
+		req, _ := http.NewRequest(method, base+path, rd)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		req.Header.Set("Origin", base)
 		req.Header.Set("X-Tomoshibi-Request", "1")
-		if body == nil {
-			req, _ = http.NewRequest(method, base+path, nil)
-		}
 		resp, err := ui.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -113,9 +116,20 @@ func TestPerfIngestLatency(t *testing.T) {
 	}
 	monCh, monKey := channel("monitored")
 	plainCh, plainKey := channel("plain")
-	call("POST", fmt.Sprintf("/api/t1/channels/%d/monitors/data", monCh),
-		map[string]any{"field": "d1", "num": 10, "calc": "average", "eval": "gt", "val1": 1e9, "active": true}, nil)
-	call("PUT", fmt.Sprintf("/api/t1/channels/%d/monitors/alive", monCh), map[string]any{"minutes": 60, "active": true}, nil)
+	// Monitors are evaluated only when they have a notification target.
+	// The name is never resolved: the measured rule never fires.
+	var target struct{ ID int64 }
+	call("POST", "/api/t1/notify-targets", map[string]any{"name": "perf", "service": "webhook",
+		"param": "https://hooks.example.invalid/tomoshibi-perf"}, &target)
+	rules := fmt.Sprintf("/api/t1/channels/%d/monitors/data", monCh)
+	call("POST", rules, map[string]any{"field": "d1", "num": 10, "calc": "average", "eval": "gt", "val1": 1e9,
+		"notify": target.ID, "active": true}, nil)
+	call("PUT", fmt.Sprintf("/api/t1/channels/%d/monitors/alive", monCh), map[string]any{"minutes": 60,
+		"notify": target.ID, "active": true}, nil)
+	// A probe rule that is true at once shows that ingests evaluate the
+	// monitors; it is removed before the measurement.
+	call("POST", rules, map[string]any{"field": "d1", "num": 1, "calc": "average", "eval": "gt", "val1": -1,
+		"notify": target.ID, "active": true}, nil)
 
 	device := &http.Client{Transport: &http.Transport{DisableKeepAlives: true, MaxConnsPerHost: 0}, Timeout: 30 * time.Second}
 	post := func(ch int64, key string, i int) error {
@@ -139,6 +153,16 @@ func TestPerfIngestLatency(t *testing.T) {
 		if err := post(plainCh, plainKey, i); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var state []struct{ Notified, Active bool }
+	call("GET", rules, nil, &state)
+	if len(state) != 2 || state[0].Notified || !state[1].Notified || !state[0].Active {
+		t.Fatalf("monitors not evaluated at ingest: %+v", state)
+	}
+	call("DELETE", rules+"/1", nil, nil)
+	call("GET", rules, nil, &state)
+	if len(state) != 1 {
+		t.Fatalf("probe rule not removed: %+v", state)
 	}
 
 	type result struct {
