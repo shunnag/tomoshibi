@@ -134,8 +134,13 @@ type Channels interface {
 	// monitors. Boards and charts that reference it remain.
 	Delete(ctx context.Context, id int64) error
 	// CountRejected increments the diagnostics counter of reason
-	// (too_fast, daily_cap, bad_key, too_large).
+	// (too_fast, daily_cap, bad_key, too_large, bad_json).
 	CountRejected(ctx context.Context, id int64, reason string) error
+	// AddRejected adds counts (channel id -> reason -> count) to the
+	// diagnostics counters in one write; unknown channels are skipped. The
+	// device service gathers rejections in memory and flushes them with it
+	// (SPEC A5).
+	AddRejected(ctx context.Context, counts map[int64]map[string]int64) error
 }
 
 // ChannelCreate is the input of Channels.Create.

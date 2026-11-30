@@ -85,6 +85,9 @@ type DB struct {
 	// seq is the next point sequence number; owned by the writer goroutine
 	// (and Open before the goroutine starts).
 	seq int64
+
+	// writes counts the write operations queued since Open (WriteOps).
+	writes atomic.Int64
 }
 
 // op is one unit of work for the writer goroutine.
@@ -193,6 +196,11 @@ func loadSeq(ctx context.Context, w *sql.DB) (int64, error) {
 	return next, nil
 }
 
+// WriteOps returns the number of write operations (one transaction or
+// savepoint each, whatever they change) queued since Open: diagnostics, and
+// the tests that bound the writes of a request path (SPEC A5).
+func (d *DB) WriteOps() int64 { return d.writes.Load() }
+
 // Path returns the database file path.
 func (d *DB) Path() string { return d.path }
 
@@ -234,6 +242,7 @@ func (d *DB) submit(ctx context.Context, o *op) error {
 		d.mu.RUnlock()
 		return ErrClosed
 	}
+	d.writes.Add(1)
 	d.ops <- o
 	d.mu.RUnlock()
 	// The answer is awaited even when ctx ends meanwhile: once queued, the

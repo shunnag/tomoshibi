@@ -377,6 +377,31 @@ func (c channels) CountRejected(ctx context.Context, id int64, reason string) er
 	})
 }
 
+func (c channels) AddRejected(ctx context.Context, counts map[int64]map[string]int64) error {
+	if len(counts) == 0 {
+		return nil
+	}
+	return c.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx, "UPDATE channel_state SET rejected = json_set(rejected, ?, COALESCE(json_extract(rejected, ?), 0) + ?) WHERE ch = ?")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = stmt.Close() }()
+		for id, reasons := range counts {
+			for reason, n := range reasons {
+				if n == 0 {
+					continue
+				}
+				path := "$." + jsonPathKey(reason)
+				if _, err := stmt.ExecContext(ctx, path, path, n, id); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
 // jsonPathKey quotes a member name for an SQLite JSON path.
 func jsonPathKey(s string) string {
 	return "\"" + strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(s) + "\""

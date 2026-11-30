@@ -21,11 +21,22 @@ import (
 )
 
 // DeviceService implements Device over a store (SPEC 1.3-1.10).
+//
+// Rejected requests are counted in memory (rejected) and written by
+// FlushRejected, which the owner of the service calls periodically and at
+// shutdown (SPEC A5). Accepted ingests raise the gallery score of the
+// channel's boards at most once per ScoreInterval (scored: channel id ->
+// arrival in epoch ms of the last update; one entry per channel that
+// received data).
 type DeviceService struct {
 	store    store.Store
 	settings SettingsSource
 	log      *slog.Logger
 	locs     sync.Map // time zone name -> *time.Location
+
+	rejected rejectCounts
+	scoreMu  sync.Mutex
+	scored   map[int64]int64
 }
 
 var _ Device = (*DeviceService)(nil)
@@ -36,7 +47,7 @@ func NewDevice(st store.Store, settings SettingsSource, log *slog.Logger) *Devic
 	if log == nil {
 		log = slog.Default()
 	}
-	return &DeviceService{store: st, settings: settings, log: log}
+	return &DeviceService{store: st, settings: settings, log: log, scored: map[int64]int64{}}
 }
 
 // location returns the instance time zone. An unknown zone name falls back
@@ -125,12 +136,10 @@ func canManage(u domain.User, ch domain.Channel) bool {
 	return u.ID == ch.UserID || u.Role == domain.RoleAdmin
 }
 
-// countRejected records a rejection in the channel's diagnostics; a failure
-// never changes the answer to the device.
-func (d *DeviceService) countRejected(ctx context.Context, ch int64, reason string) {
-	if err := d.store.Channels().CountRejected(ctx, ch, reason); err != nil && !errors.Is(err, store.ErrNotFound) {
-		d.log.Debug("diagnostics counter not updated", "ch", ch, "reason", reason, "err", err)
-	}
+// countRejected counts a rejection for the channel's diagnostics in memory
+// until the next FlushRejected (SPEC A5).
+func (d *DeviceService) countRejected(ch int64, reason string) {
+	d.rejected.add(ch, reason, 1)
 }
 
 // channel loads a channel; found is false for an unknown id.
@@ -184,11 +193,14 @@ func (d *DeviceService) Ingest(ctx context.Context, r IngestRequest) (IngestResu
 		return IngestResult{Outcome: NotFound}, nil
 	}
 	if r.WriteKey == nil || !keyEqual(*r.WriteKey, ch.WriteKey) {
-		d.countRejected(ctx, ch.ID, "bad_key")
+		d.countRejected(ch.ID, "bad_key")
 		return IngestResult{Outcome: Forbidden}, nil
 	}
 	s := d.settings.Settings()
 	loc := d.location(s)
+	day := dayOf(r.Received, loc)
+	minInterval := effective(ch.MinIntervalMs, s.Int(config.KeyIngestMinIntervalMs))
+	dailyCap := effective(ch.DailyCap, s.Int(config.KeyIngestDailyCap))
 	rules := tsparse.RulesFor(loc, string(ch.CreatedZone), s.String(config.KeyCompatZonelessT))
 	arrival := r.Received.UnixMilli()
 	pts := make([]domain.Point, len(r.Points))
@@ -209,13 +221,16 @@ func (d *DeviceService) Ingest(ctx context.Context, r IngestRequest) (IngestResu
 		}
 		pts[i] = p
 	}
+	if res, ok := d.limited(ctx, ch.ID, arrival, day, minInterval, dailyCap, len(pts), bad); ok {
+		return res, nil
+	}
 	out, err := d.store.Points().Ingest(ctx, store.IngestBatch{
 		Channel:       ch.ID,
 		Points:        pts,
 		Now:           arrival,
-		Day:           dayOf(r.Received, loc),
-		DailyCap:      effective(ch.DailyCap, s.Int(config.KeyIngestDailyCap)),
-		MinIntervalMs: effective(ch.MinIntervalMs, s.Int(config.KeyIngestMinIntervalMs)),
+		Day:           day,
+		DailyCap:      dailyCap,
+		MinIntervalMs: minInterval,
 		BadCreated:    bad,
 	})
 	if errors.Is(err, store.ErrNotFound) { // deleted meanwhile
@@ -228,12 +243,42 @@ func (d *DeviceService) Ingest(ctx context.Context, r IngestRequest) (IngestResu
 	switch {
 	case out.TooFast:
 		res.Outcome = TooFast
-		d.countRejected(ctx, ch.ID, "too_fast")
+		d.countRejected(ch.ID, "too_fast")
 	case out.CapReached:
 		res.Outcome = DailyCap
-		d.countRejected(ctx, ch.ID, "daily_cap")
+		d.countRejected(ch.ID, "daily_cap")
+	}
+	if out.Stored > 0 {
+		d.touchScore(ctx, ch.ID, r.Received)
 	}
 	return res, nil
+}
+
+// limited answers, without queueing a store write, an ingest request that
+// the channel's minimum interval or daily cap rejects (SPEC 1.6, A5): it
+// takes the decision Points.Ingest would take on the committed channel
+// state, which only moves towards rejecting (lastpost and the day counter
+// grow). Requests it lets through, and every request when it cannot read
+// the state, go to Points.Ingest, which decides atomically. A request
+// carrying unparseable created values is left to Points.Ingest, which adds
+// them to the diagnostics counter.
+func (d *DeviceService) limited(ctx context.Context, ch, now int64, day string, minInterval, dailyCap int64, points int, bad int64) (IngestResult, bool) {
+	if minInterval <= 0 && (dailyCap <= 0 || points == 0 || bad > 0) {
+		return IngestResult{}, false
+	}
+	st, err := d.store.Channels().State(ctx, ch)
+	if err != nil {
+		return IngestResult{}, false
+	}
+	if minInterval > 0 && st.LastPost != 0 && now-st.LastPost < minInterval {
+		d.countRejected(ch, "too_fast")
+		return IngestResult{Outcome: TooFast}, true
+	}
+	if dailyCap > 0 && points > 0 && bad == 0 && st.Day == day && st.DayCount >= dailyCap {
+		d.countRejected(ch, "daily_cap")
+		return IngestResult{Outcome: DailyCap, Dropped: points}, true
+	}
+	return IngestResult{}, false
 }
 
 // Annotate implements Device (SPEC 1.9). A created value that is absent or
@@ -247,7 +292,7 @@ func (d *DeviceService) Annotate(ctx context.Context, r AnnotateRequest) (Annota
 		return AnnotateResult{Outcome: NotFound}, nil
 	}
 	if r.WriteKey == nil || !keyEqual(*r.WriteKey, ch.WriteKey) {
-		d.countRejected(ctx, ch.ID, "bad_key")
+		d.countRejected(ch.ID, "bad_key")
 		return AnnotateResult{Outcome: Forbidden}, nil
 	}
 	if r.Created.Kind == CreatedAbsent || (r.Cmnt == nil && r.Hide == nil) {
@@ -614,7 +659,11 @@ func (d *DeviceService) DeleteData(ctx context.Context, r DeleteRequest) (Delete
 	return DeleteResult{Outcome: OK, Deleted: n}, nil
 }
 
-// NoteRejected implements Device.
+// NoteRejected implements Device: the rejection is counted in memory when
+// the channel exists (a store read, never a write; SPEC A5).
 func (d *DeviceService) NoteRejected(ctx context.Context, ch int64, reason string, source string) {
-	d.countRejected(ctx, ch, reason)
+	if _, found, err := d.channel(ctx, ch); err != nil || !found {
+		return
+	}
+	d.countRejected(ch, reason)
 }

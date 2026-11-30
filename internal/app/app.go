@@ -36,7 +36,15 @@ type Options struct {
 	// MaxConnections caps the connections open at a time on the listeners
 	// passed to Serve (http.max_connections; 0 = no cap).
 	MaxConnections int
+	// CounterFlushInterval is the period of the flush of the in-memory
+	// rejection counters to the store (SPEC A5); 0 means
+	// DefaultCounterFlushInterval. Shutdown and Close flush as well.
+	CounterFlushInterval time.Duration
 }
+
+// DefaultCounterFlushInterval is the default period of the rejection
+// counter flush (SPEC A5).
+const DefaultCounterFlushInterval = 60 * time.Second
 
 // App is a running server instance.
 type App struct {
@@ -52,6 +60,11 @@ type App struct {
 	conns   *wire.Conns
 	pipe    *connListener
 	once    sync.Once
+
+	device    *core.DeviceService
+	stopFlush chan struct{}
+	flushDone chan struct{}
+	stopOnce  sync.Once
 }
 
 // New opens the data directory (applying migrations) and builds the handler.
@@ -66,13 +79,15 @@ func New(ctx context.Context, o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Store: db, clock: o.Clock, log: o.Logger, settings: config.Defaults()}
+	a := &App{Store: db, clock: o.Clock, log: o.Logger, settings: config.Defaults(),
+		stopFlush: make(chan struct{}), flushDone: make(chan struct{})}
 	if err := a.ReloadSettings(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
+	a.device = a.newDevice()
 	handlers := &compat.Handlers{
-		Device: a.newDevice(),
+		Device: a.device,
 		Config: func() compat.Config {
 			s := a.Settings()
 			status := 429
@@ -99,7 +114,43 @@ func New(ctx context.Context, o Options) (*App, error) {
 		ErrorLog:    slog.NewLogLogger(o.Logger.Handler(), slog.LevelDebug),
 	})
 	a.conns = wire.NewConns(o.MaxConnections)
+	interval := o.CounterFlushInterval
+	if interval <= 0 {
+		interval = DefaultCounterFlushInterval
+	}
+	go a.flushLoop(interval)
 	return a, nil
+}
+
+// flushLoop writes the in-memory rejection counters to the store every
+// interval until stopFlush is closed (SPEC A5).
+func (a *App) flushLoop(interval time.Duration) {
+	defer close(a.flushDone)
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			if err := a.FlushCounters(context.Background()); err != nil {
+				a.log.Warn("rejection counters not flushed; kept for the next attempt", "err", err)
+			}
+		case <-a.stopFlush:
+			return
+		}
+	}
+}
+
+// stopFlushLoop ends the periodic flush and waits for a flush in progress.
+func (a *App) stopFlushLoop() {
+	a.stopOnce.Do(func() { close(a.stopFlush) })
+	<-a.flushDone
+}
+
+// FlushCounters writes the rejection counters gathered in memory since the
+// last flush to the store in one write (SPEC A5). It runs every
+// CounterFlushInterval and at Shutdown and Close.
+func (a *App) FlushCounters(ctx context.Context) error {
+	return a.device.FlushRejected(ctx)
 }
 
 // Handler returns the composed HTTP handler.
@@ -163,18 +214,23 @@ func (a *App) ServeConn(c net.Conn) {
 }
 
 // Shutdown stops accepting connections, waits for active requests and
-// then for the lingering closes, all bounded by ctx.
+// then for the lingering closes, all bounded by ctx, and flushes the
+// rejection counters (also when ctx has ended).
 func (a *App) Shutdown(ctx context.Context) error {
-	if err := a.srv.Shutdown(ctx); err != nil {
-		return err
+	err := a.srv.Shutdown(ctx)
+	if err == nil {
+		err = a.conns.Wait(ctx)
 	}
-	return a.conns.Wait(ctx)
+	a.stopFlushLoop()
+	return errors.Join(err, a.FlushCounters(context.WithoutCancel(ctx)))
 }
 
-// Close stops the server and closes the store.
+// Close stops the server, flushes the rejection counters and closes the
+// store.
 func (a *App) Close() error {
 	_ = a.srv.Close()
-	return a.Store.Close()
+	a.stopFlushLoop()
+	return errors.Join(a.FlushCounters(context.Background()), a.Store.Close())
 }
 
 func (a *App) healthz(w http.ResponseWriter, r *http.Request) {

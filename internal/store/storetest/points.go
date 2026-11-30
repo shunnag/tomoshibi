@@ -381,6 +381,20 @@ func testIngestState(t *testing.T, open Opener) {
 	if st.Rejected["bad_key"] != 2 || st.Rejected["too_fast"] != 1 {
 		t.Fatalf("rejected counters: %v", st.Rejected)
 	}
+	// Batches add to the counters; unknown channels are skipped.
+	if err := s.Channels().AddRejected(ctx(t), map[int64]map[string]int64{
+		ch:    {"bad_key": 998, "bad_json": 3, "too_large": 0},
+		79999: {"bad_key": 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Channels().AddRejected(ctx(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = s.Channels().State(ctx(t), ch)
+	if st.Rejected["bad_key"] != 1000 || st.Rejected["too_fast"] != 1 || st.Rejected["bad_json"] != 3 || len(st.Rejected) != 3 {
+		t.Fatalf("rejected counters after AddRejected: %v", st.Rejected)
+	}
 }
 
 func testAnnotateEarliest(t *testing.T, open Opener) {

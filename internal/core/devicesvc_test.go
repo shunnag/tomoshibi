@@ -73,6 +73,14 @@ func (f *fixture) channel(id int64, public bool, devkeys []string) {
 	}
 }
 
+// flush writes the rejection counters gathered in memory (SPEC A5).
+func (f *fixture) flush() {
+	f.t.Helper()
+	if err := f.dev.FlushRejected(f.t.Context()); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func (f *fixture) patch(id int64, p store.ChannelPatch) {
 	f.t.Helper()
 	if _, err := f.st.Channels().Update(f.t.Context(), id, p); err != nil {
@@ -231,6 +239,7 @@ func TestIngestErrorsAndLimits(t *testing.T) {
 			t.Fatalf("key %v = %+v, %v", k, res, err)
 		}
 	}
+	f.flush()
 	st, _ := f.st.Channels().State(ctx(t), 70001)
 	if st.Rejected["bad_key"] != 3 {
 		t.Fatalf("bad_key counter = %v", st.Rejected)
@@ -247,6 +256,7 @@ func TestIngestErrorsAndLimits(t *testing.T) {
 	if res := f.ingest(70001, t0.Add(5*time.Second), point(3, num(3)), point(4, num(4))); res.Outcome != core.DailyCap || res.Stored != 1 || res.Dropped != 1 {
 		t.Fatalf("cap = %+v", res)
 	}
+	f.flush()
 	st, _ = f.st.Channels().State(ctx(t), 70001)
 	if st.Rejected["too_fast"] != 1 || st.Rejected["daily_cap"] != 1 || st.DayCount != 3 {
 		t.Fatalf("state = %+v", st)
@@ -589,7 +599,117 @@ func TestDeleteData(t *testing.T) {
 	}
 	f.dev.NoteRejected(ctx(t), 70001, "too_large", "192.0.2.1")
 	f.dev.NoteRejected(ctx(t), 79999, "too_large", "192.0.2.1")
+	f.flush()
 	if st, _ := f.st.Channels().State(ctx(t), 70001); st.Rejected["too_large"] != 1 {
 		t.Fatalf("NoteRejected: %v", st.Rejected)
+	}
+}
+
+// TestRejectionsCountedInMemory: rejected requests of every reason cost no
+// store write; their counts reach the channels' diagnostics in one write
+// per flush (SPEC A5). The minimum interval and the daily cap reject on the
+// committed state without queueing an ingest write.
+func TestRejectionsCountedInMemory(t *testing.T) {
+	f := newFixture(t, nil)
+	minInt, capN := int64(60_000), int64(1)
+	f.patch(70001, store.ChannelPatch{MinIntervalMs: &minInt})
+	f.patch(70002, store.ChannelPatch{DailyCap: &capN})
+	f.ingest(70001, t0, point(1, absent()))
+	f.ingest(70002, t0, point(1, absent()))
+	before := f.st.WriteOps()
+	const rounds = 200 // x 5 reasons = 1000 rejected requests
+	for i := 0; i < rounds; i++ {
+		at := t0.Add(time.Duration(i) * time.Millisecond)
+		res, err := f.dev.Ingest(ctx(t), core.IngestRequest{Channel: 70001, WriteKey: strp("0000000000000000"), Points: []core.InPoint{point(2, absent())}, Received: at})
+		if err != nil || res.Outcome != core.Forbidden {
+			t.Fatalf("wrong key = %+v, %v", res, err)
+		}
+		if res := f.ingest(70001, at, point(2, absent())); res.Outcome != core.TooFast {
+			t.Fatalf("too fast = %+v", res)
+		}
+		if res := f.ingest(70002, at, point(2, absent())); res.Outcome != core.DailyCap || res.Stored != 0 || res.Dropped != 1 {
+			t.Fatalf("daily cap = %+v", res)
+		}
+		f.dev.NoteRejected(ctx(t), 70002, "too_large", "192.0.2.1")
+		f.dev.NoteRejected(ctx(t), 70002, "bad_json", "192.0.2.1")
+		f.dev.NoteRejected(ctx(t), 79999, "bad_json", "192.0.2.1") // unknown channel: not counted
+	}
+	if got := f.st.WriteOps() - before; got != 0 {
+		t.Fatalf("%d rejected requests queued %d store writes, want 0", 5*rounds, got)
+	}
+	f.flush()
+	if got := f.st.WriteOps() - before; got != 1 {
+		t.Fatalf("flush queued %d store writes, want 1", got)
+	}
+	f.flush() // nothing pending: no write
+	if got := f.st.WriteOps() - before; got != 1 {
+		t.Fatalf("empty flush queued a write (%d)", got)
+	}
+	st1, _ := f.st.Channels().State(ctx(t), 70001)
+	st2, _ := f.st.Channels().State(ctx(t), 70002)
+	if st1.Rejected["bad_key"] != rounds || st1.Rejected["too_fast"] != rounds || len(st1.Rejected) != 2 {
+		t.Fatalf("channel 70001 counters = %v", st1.Rejected)
+	}
+	if st2.Rejected["daily_cap"] != rounds || st2.Rejected["too_large"] != rounds || st2.Rejected["bad_json"] != rounds || len(st2.Rejected) != 3 {
+		t.Fatalf("channel 70002 counters = %v", st2.Rejected)
+	}
+	if st1.DayCount != 1 || st2.DayCount != 1 || st1.LastPost != t0.UnixMilli() {
+		t.Fatalf("state changed by rejected requests: %+v %+v", st1, st2)
+	}
+	// Outside the interval and with room under the cap, Points.Ingest
+	// decides as before.
+	if res := f.ingest(70001, t0.Add(time.Minute), point(3, absent())); res.Outcome != core.OK || res.Stored != 1 {
+		t.Fatalf("after the interval = %+v", res)
+	}
+	if res := f.ingest(70002, t0, point(3, absent())); res.Outcome != core.DailyCap {
+		t.Fatalf("cap still reached = %+v", res)
+	}
+	// An empty request on a capped channel is answered 200 (nothing to drop).
+	if res := f.ingest(70002, t0); res.Outcome != core.OK {
+		t.Fatalf("empty request on a capped channel = %+v", res)
+	}
+}
+
+// TestGalleryScore: an accepted ingest raises the score of the boards that
+// chart the channel to the arrival time in epoch seconds, at most once per
+// core.ScoreInterval of arrival time (SPEC 4.9, C-20); rejected requests
+// do not.
+func TestGalleryScore(t *testing.T) {
+	f := newFixture(t, nil)
+	b, err := f.st.Boards().Create(ctx(t), store.BoardCreate{UserID: f.owner.ID, Name: "gallery", Now: t0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Boards().CreateChart(ctx(t), store.ChartCreate{BoardID: b.ID, UserID: f.owner.ID, Channel: 70001, InfoType: domain.InfoData, Now: t0}); err != nil {
+		t.Fatal(err)
+	}
+	score := func() int64 {
+		t.Helper()
+		got, err := f.st.Boards().Get(ctx(t), b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Score
+	}
+	if _, err := f.dev.Ingest(ctx(t), core.IngestRequest{Channel: 70001, WriteKey: strp("0000000000000000"), Points: []core.InPoint{point(1, absent())}, Received: t0}); err != nil {
+		t.Fatal(err)
+	}
+	f.ingest(70001, t0) // accepted, but nothing stored
+	if got := score(); got != 0 {
+		t.Fatalf("score after requests that stored nothing = %d", got)
+	}
+	f.ingest(70001, t0, point(1, absent()))
+	if got := score(); got != t0.Unix() {
+		t.Fatalf("score = %d, want %d", got, t0.Unix())
+	}
+	before := f.st.WriteOps()
+	f.ingest(70001, t0.Add(30*time.Second), point(2, absent()))
+	if got := score(); got != t0.Unix() || f.st.WriteOps()-before != 1 {
+		t.Fatalf("within the interval: score %d, %d writes (want the ingest only)", got, f.st.WriteOps()-before)
+	}
+	later := t0.Add(core.ScoreInterval)
+	f.ingest(70001, later, point(3, absent()))
+	if got := score(); got != later.Unix() {
+		t.Fatalf("score after the interval = %d, want %d", got, later.Unix())
 	}
 }

@@ -112,7 +112,7 @@ type ChannelState struct {
 	Day        string
 	DayCount   int64
 	BadCreated int64            // C9 diagnostics counter
-	Rejected   map[string]int64 // counts by reason: too_fast, daily_cap, bad_key, too_large
+	Rejected   map[string]int64 // counts by reason: too_fast, daily_cap, bad_key, too_large, bad_json
 }
 
 // Hide is the tri-state "hide" flag of a point (SPEC 2.5, R6, C-15).
