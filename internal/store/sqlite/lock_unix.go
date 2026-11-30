@@ -26,6 +26,20 @@ func lockDir(path string) (*os.File, error) {
 		}
 		return nil, fmt.Errorf("sqlite: lock file: %w", err)
 	}
+	// Restore may have exchanged the directory between open and flock.
+	// Only the inode currently at path protects the database we will open.
+	held, err := f.Stat()
+	if err == nil {
+		var current os.FileInfo
+		current, err = os.Stat(path)
+		if err == nil && !os.SameFile(held, current) {
+			err = fmt.Errorf("%w (lock changed at %s)", ErrLocked, path)
+		}
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
 	return f, nil
 }
 

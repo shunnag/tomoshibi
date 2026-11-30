@@ -48,6 +48,21 @@ var ErrClosed = errors.New("sqlite: store closed")
 // ErrLocked means another process holds the data directory.
 var ErrLocked = errors.New("sqlite: data directory is in use by another process")
 
+// LockDataDir takes the server's lock without opening or creating a database.
+// Close the returned file to release the lock.
+func LockDataDir(dir string) (*os.File, error) {
+	f, err := lockDir(filepath.Join(dir, LockName))
+	if err == nil && f == nil {
+		return nil, fmt.Errorf("sqlite: directory locking: %w", errors.ErrUnsupported)
+	}
+	return f, err
+}
+
+func fileURI(path string) string {
+	// Escape the native path before adding SQLite's connection parameters.
+	return "file:" + (&url.URL{Path: path}).EscapedPath()
+}
+
 // Options configure Open.
 type Options struct {
 	// Dir is the data directory; the database is Dir/tomoshibi.db.
@@ -131,7 +146,7 @@ func Open(ctx context.Context, o Options) (*DB, error) {
 		wq.Add("_pragma", p)
 	}
 	wq.Set("_txlock", "immediate")
-	w, err := sql.Open("sqlite", "file:"+path+"?"+wq.Encode())
+	w, err := sql.Open("sqlite", fileURI(path)+"?"+wq.Encode())
 	if err != nil {
 		_ = unlockDir(lock)
 		return nil, err
@@ -169,7 +184,7 @@ func Open(ctx context.Context, o Options) (*DB, error) {
 	} {
 		rq.Add("_pragma", p)
 	}
-	r, err := sql.Open("sqlite", "file:"+path+"?"+rq.Encode())
+	r, err := sql.Open("sqlite", fileURI(path)+"?"+rq.Encode())
 	if err != nil {
 		return fail(err)
 	}

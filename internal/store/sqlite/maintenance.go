@@ -54,7 +54,7 @@ func (m maintenance) Snapshot(ctx context.Context, path string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	db, err := sql.Open("sqlite", "file:"+m.d.path+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", fileURI(m.d.path)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		return err
 	}
