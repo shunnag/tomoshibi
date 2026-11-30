@@ -285,4 +285,3 @@ func (s *PointService) WriteExport(ctx context.Context, c domain.Channel, q Expo
 func (s *PointService) List(context.Context, domain.Actor, PointsQuery) ([]domain.Point, error) {
 	return nil, ErrNotImplemented
 }
-
