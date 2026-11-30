@@ -7,10 +7,15 @@ import { listWindow, ListChart } from "./ListChart";
 import type { ChartData, ChartRow, RowEditor } from "./types";
 
 const t0 = new Date(2026, 10, 30, 10, 0, 0).getTime();
-const rows: ChartRow[] = [
-  { ts: t0, seq: 1, values: { d1: 1.5 }, location: [0.03, 0.02] },
-  { ts: t0 + 60_000, seq: 2, values: { d1: 2 }, comment: "door", hidden: true },
-];
+const row0: ChartRow = { ts: t0, seq: 1, values: { d1: 1.5 }, location: [0.03, 0.02] };
+const row1: ChartRow = {
+  ts: t0 + 60_000,
+  seq: 2,
+  values: { d1: 2 },
+  comment: "door",
+  hidden: true,
+};
+const rows: ChartRow[] = [row0, row1];
 const data = (edit?: RowEditor): ChartData => ({
   series: [{ key: "d1", name: "temp", color: "#000", axis: 0, points: [] }],
   rows,
@@ -50,7 +55,7 @@ describe("ListChart", () => {
       fireEvent.click(flag);
       await Promise.resolve();
     });
-    expect(save).toHaveBeenCalledWith(rows[0], { hidden: true });
+    expect(save).toHaveBeenCalledWith(row0, { hidden: true });
     expect((flag as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "2026/11/30 10:01:00 のコメントを編集" }));
     const input = screen.getByRole("textbox", { name: "2026/11/30 10:01:00 のコメントを編集" });
@@ -60,8 +65,38 @@ describe("ListChart", () => {
       fireEvent.keyDown(input, { key: "Enter" });
       await Promise.resolve();
     });
-    expect(save).toHaveBeenLastCalledWith(rows[1], { comment: "" });
+    expect(save).toHaveBeenLastCalledWith(row1, { comment: "" });
     expect(screen.queryByText("door")).toBeNull();
+    // Focus returns to the row's edit button.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "2026/11/30 10:01:00 のコメントを編集",
+    );
+  });
+
+  it("lets the rows decide again once they carry the edit", async () => {
+    const save = vi.fn(() => Promise.resolve());
+    const view = show(data({ save }));
+    const flag = () =>
+      screen.getByRole<HTMLInputElement>("checkbox", {
+        name: "2026/11/30 10:00:00 のデータをグラフに表示する",
+      });
+    await act(async () => {
+      fireEvent.click(flag());
+      await Promise.resolve();
+    });
+    expect(flag().checked).toBe(false);
+    // The tile reads again: the row is hidden now (the edit was stored).
+    const stored: ChartRow[] = [{ ...row0, hidden: true }, row1];
+    const again = (r: ChartRow[]) => (
+      <I18nProvider locale="ja">
+        <ListChart data={{ ...data({ save }), rows: r }} ariaLabel="list" />
+      </I18nProvider>
+    );
+    view.rerender(again(stored));
+    expect(flag().checked).toBe(false);
+    // Later the row is shown again from elsewhere: the list follows.
+    view.rerender(again([...rows]));
+    expect(flag().checked).toBe(true);
   });
 
   it("puts a failed edit back and says so", async () => {

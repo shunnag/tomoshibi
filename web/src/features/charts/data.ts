@@ -156,7 +156,7 @@ export interface SeriesParams {
  * seriesParams returns what a chart's data read must ask for: the viewer's
  * zone (day reads and aggregation buckets follow it), the stored
  * aggregation, and every field for the types that show whole rows (map
- * popups and heat colours). An aggregated read cannot be polled with
+ * popups and heat colours, scatter tooltips). An aggregated read cannot be polled with
  * after_seq: poll without the aggregation and read the window again when
  * rows arrive.
  */
@@ -167,7 +167,8 @@ export function seriesParams(c: ChartSource, tz: string): SeriesParams {
     out.bucket_min = a.bucketMin as SeriesParams["bucket_min"];
     out.agg = a.agg;
   }
-  if (chartKindOf(c) === "map") {
+  // Map popups and scatter tooltips show every value of a row.
+  if (chartKindOf(c) === "map" || (c.type === "scatter" && !a)) {
     out.fields = "1,2,3,4,5,6,7,8";
   }
   return out;
@@ -249,6 +250,15 @@ export function toChartData(
   switch (kind) {
     case "gauge":
       data.zones = gaugeZones(c.options);
+      break;
+    case "scatter":
+      if (!aggregated) {
+        data.rows = visible;
+        data.fields = Array.from({ length: 8 }, (_, i) => ({
+          name: o.fieldName(i + 1),
+          color: fieldColor(c.fields?.[i]?.color, i + 1, o.theme),
+        }));
+      }
       break;
     case "list":
     case "map":

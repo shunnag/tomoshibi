@@ -11,6 +11,9 @@ import { heatColors, heatFieldOf, located, type Located } from "./heat";
 import { createMap, defaultCenter, dotIcon, L, paint } from "./leaflet";
 import styles from "./Map.module.css";
 
+/** Above this many points the markers are drawn on a canvas. */
+const canvasFrom = 500;
+
 /** popup builds the popup of a point with DOM nodes (never HTML strings). */
 function popup(p: Located, fields: readonly FieldLabel[] | undefined, t: Messages): HTMLElement {
   const root = document.createElement("div");
@@ -95,10 +98,30 @@ export function MapChart({ data, ariaLabel }: { data: ChartData; ariaLabel: stri
     }
     const colors = heatColors(pts, field);
     const icon = dotIcon("tm-dot");
+    // Many points: one canvas instead of a DOM element per marker, so that
+    // panning and zooming stay smooth (keyboard focus per marker is given
+    // up there; the map itself stays keyboard operable).
+    const renderer = pts.length > canvasFrom ? L.canvas({ padding: 0.5 }) : undefined;
     pts.forEach((p, i) => {
       const v = field ? p.values[field] : undefined;
       const title =
         formatDateTime(p.ts) + (v !== undefined ? " " + fieldName + " " + formatValue(v) : "");
+      if (renderer) {
+        // Dense: smaller dots with a thin outline, so that overlapping
+        // dots keep their colours.
+        L.circleMarker([p.location[1], p.location[0]], {
+          renderer,
+          radius: 5,
+          color: "#000000",
+          opacity: 0.35,
+          weight: 0.75,
+          fillColor: colors[i] ?? "#888888",
+          fillOpacity: 0.95,
+        })
+          .bindPopup(() => popup(p, data.fields, t))
+          .addTo(g);
+        return;
+      }
       const mk = L.marker([p.location[1], p.location[0]], {
         icon,
         title,
@@ -114,6 +137,7 @@ export function MapChart({ data, ariaLabel }: { data: ChartData; ariaLabel: stri
       pts.map((p) => [p.location[1], p.location[0]] as [number, number]),
     );
     m.fitBounds(bounds.pad(0.1), { maxZoom: 15, animate: false });
+    el.current?.setAttribute("data-markers", String(pts.length));
   }, [ready, pts, field, fieldName, data.fields, t]);
 
   return (

@@ -338,3 +338,47 @@ export function benchData(tiles: number, points: number, theme: Theme, name: str
     };
   });
 }
+
+/**
+ * benchMapData is the map variant of the speed check: tiles maps of
+ * points located rows each (a random walk around a synthetic place).
+ */
+export function benchMapData(
+  tiles: number,
+  points: number,
+  theme: Theme,
+  name: string,
+): ChartData[] {
+  const end = sampleDay() + 12 * hour;
+  return Array.from({ length: tiles }, (_, k) => {
+    const rnd = random(200 + k);
+    let lat = 0.02;
+    let lng = 0.03;
+    let v = 20;
+    const rows: ChartRow[] = Array.from({ length: points }, (_, i) => {
+      lat += (rnd() - 0.5) * 0.002;
+      lng += (rnd() - 0.5) * 0.002;
+      v += (rnd() - 0.5) * 0.6;
+      return {
+        ts: end - (points - 1 - i) * minute,
+        seq: i + 1,
+        values: { d1: round(v, 2) },
+        location: [round(lng, 5), round(lat, 5)] as const,
+      };
+    });
+    return {
+      series: [
+        {
+          key: "d1",
+          name: name + " " + String(k + 1),
+          color: fieldColor(undefined, 1, theme),
+          axis: 0 as const,
+          points: rows.map((r) => [r.ts, r.values.d1 ?? 0] as [number, number]),
+        },
+      ],
+      rows,
+      fields: [{ name, color: fieldColor(undefined, 1, theme) }],
+      heatField: "d1",
+    };
+  });
+}

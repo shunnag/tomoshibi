@@ -72,9 +72,9 @@ export interface ChartData {
   bucketMin?: number;
   /** Gauge zones in percent of the range. */
   zones?: readonly GaugeZone[];
-  /** Whole rows, oldest first (list, map). */
+  /** Whole rows, oldest first (list, map, scatter tooltips). */
   rows?: readonly ChartRow[];
-  /** Labels of the eight fields d1..d8 (list, map popups). */
+  /** Labels of the eight fields d1..d8 (list, map popups, scatter tooltips). */
   fields?: readonly FieldLabel[];
   /** Map: the field whose value colours the markers ("d3"). */
   heatField?: string;

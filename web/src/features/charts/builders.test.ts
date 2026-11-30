@@ -62,6 +62,20 @@ describe("scatter", () => {
       "2026/11/30 01:02:03\nd3: 10\nd5: 1",
     );
   });
+
+  it("lists every value of the row in the tooltip when the rows are known", () => {
+    const ts = new Date(2026, 10, 30, 1, 2, 3).getTime();
+    const o = buildScatterOption(
+      {
+        ...data,
+        rows: [{ ts, seq: 1, values: { d1: 7, d3: 10, d5: 1 } }],
+        fields: Array.from({ length: 8 }, (_, i) => ({ name: "f" + String(i + 1), color: "#000" })),
+      },
+      theme,
+    );
+    const formatter = (o.tooltip as { formatter: (p: unknown) => string }).formatter;
+    expect(formatter({ value: [10, 1, ts] })).toBe("2026/11/30 01:02:03\nf1: 7\nf3: 10\nf5: 1");
+  });
 });
 
 describe("timeline and state rows", () => {

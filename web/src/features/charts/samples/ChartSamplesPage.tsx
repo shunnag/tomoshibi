@@ -14,7 +14,7 @@ import { stateColor } from "../palette";
 import { isChartKind } from "../registry";
 import type { ChartData, RowEditor } from "../types";
 import photoUrl from "./photo.svg?no-inline";
-import { benchData, makeSamples } from "./samples";
+import { benchData, benchMapData, makeSamples } from "./samples";
 import styles from "./ChartSamplesPage.module.css";
 
 /** Saves list edits in the page only (the samples are not stored anywhere). */
@@ -111,11 +111,24 @@ function parseBench(v: string | null): { tiles: number; points: number } | null 
   return { tiles: Math.min(24, Number(m[1])), points: Math.min(20000, Number(m[2])) };
 }
 
-function Bench({ tiles, points, t }: { tiles: number; points: number; t: Messages }) {
+function Bench({
+  tiles,
+  points,
+  kind,
+  t,
+}: {
+  tiles: number;
+  points: number;
+  kind: "line" | "map";
+  t: Messages;
+}) {
   const theme = useTheme();
   const data = useMemo(
-    () => benchData(tiles, points, theme, t.chartHelp.sample.temperature),
-    [tiles, points, theme, t],
+    () =>
+      kind === "map"
+        ? benchMapData(tiles, points, theme, t.chartHelp.sample.temperature)
+        : benchData(tiles, points, theme, t.chartHelp.sample.temperature),
+    [tiles, points, kind, theme, t],
   );
   return (
     <section aria-label={fmt(t.chartHelp.benchTitle, { tiles, points })}>
@@ -125,10 +138,10 @@ function Bench({ tiles, points, t }: { tiles: number; points: number; t: Message
         {data.map((d, i) => (
           <li key={i} className={styles.benchTile} data-bench={i}>
             <ChartView
-              kind="line"
+              kind={kind}
               data={d}
               ariaLabel={fmt(t.charts.summary, {
-                type: t.chartType.line,
+                type: t.chartType[kind],
                 fields: d.series[0]?.name ?? "",
                 count: points,
               })}
@@ -154,7 +167,8 @@ export function ChartSamplesPage() {
   useDocumentTitle(bench ? fmt(t.chartHelp.benchTitle, bench) : t.chartHelp.title);
   const samples = useMemo(() => makeSamples(t, theme, photoUrl), [t, theme]);
   if (bench) {
-    return <Bench tiles={bench.tiles} points={bench.points} t={t} />;
+    const kind = params.get("kind") === "map" ? "map" : "line";
+    return <Bench tiles={bench.tiles} points={bench.points} kind={kind} t={t} />;
   }
   return (
     <article className={styles.page}>

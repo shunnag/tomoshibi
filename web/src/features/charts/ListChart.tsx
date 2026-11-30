@@ -21,6 +21,13 @@ const overscan = 12;
 
 const rowKey = (r: ChartRow) => String(r.ts) + ":" + String(r.seq);
 
+/** Override is an edit shown before the rows carry it. */
+interface Override {
+  patch: RowPatch;
+  /** The rows (data.rows) the edit was made on. */
+  base: readonly ChartRow[] | undefined;
+}
+
 /** listWindow returns the rows [start, end) to render for a scroll position. */
 export function listWindow(total: number, scrollTop: number, height: number) {
   if (total <= windowFrom) {
@@ -60,9 +67,13 @@ function CommentEditor({
   const [text, setText] = useState(row.comment ?? "");
   const too = Array.from(text).length > 64;
   const key = (e: KeyboardEvent) => {
+    // preventDefault: the key must not also activate the edit button that
+    // takes the focus when the editor closes.
     if (e.key === "Enter" && !too) {
+      e.preventDefault();
       onSave(text);
     } else if (e.key === "Escape") {
+      e.preventDefault();
       onCancel();
     }
   };
@@ -110,12 +121,16 @@ export function ListChart({ data, ariaLabel }: { data: ChartData; ariaLabel: str
   const cols = useMemo(() => columns(data, rows), [data, rows]);
   const hasLoc = rows.some((r) => r.location);
   const edit = data.edit;
-  const [overrides, setOverrides] = useState<ReadonlyMap<string, RowPatch>>(new Map());
+  // Edits show at once, over the rows they were made on; the next read of
+  // the rows (which carries them once stored) decides again.
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, Override>>(new Map());
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const wrap = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
+  // The row whose edit button takes the focus when the comment editor closes.
+  const focusAfter = useRef<string | null>(null);
 
   useEffect(() => {
     const el = wrap.current;
@@ -141,9 +156,17 @@ export function ListChart({ data, ariaLabel }: { data: ChartData; ariaLabel: str
     }
     const k = rowKey(row);
     const before = overrides.get(k);
+    const base = data.rows;
     // Shown at once; put back when the save fails.
-    setOverrides((m) => new Map(m).set(k, { ...m.get(k), ...patch }));
-    setEditing(null);
+    setOverrides((m) => {
+      const prev = m.get(k);
+      const merged = prev !== undefined && prev.base === base ? { ...prev.patch, ...patch } : patch;
+      return new Map(m).set(k, { patch: merged, base });
+    });
+    if (editing === k) {
+      focusAfter.current = k;
+      setEditing(null);
+    }
     setSaving(k);
     setError("");
     try {
@@ -204,7 +227,8 @@ export function ListChart({ data, ariaLabel }: { data: ChartData; ariaLabel: str
           )}
           {shown.map((r, i) => {
             const k = rowKey(r);
-            const o = overrides.get(k);
+            const ov = overrides.get(k);
+            const o = ov !== undefined && ov.base === data.rows ? ov.patch : undefined;
             const hidden = o?.hidden ?? r.hidden === true;
             const comment = o?.comment ?? r.comment ?? "";
             const time = formatDateTime(r.ts);
@@ -245,6 +269,7 @@ export function ListChart({ data, ariaLabel }: { data: ChartData; ariaLabel: str
                       label={fmt(t.charts.editComment, { time })}
                       onSave={(text) => void save(r, { comment: text })}
                       onCancel={() => {
+                        focusAfter.current = k;
                         setEditing(null);
                       }}
                     />
@@ -258,7 +283,12 @@ export function ListChart({ data, ariaLabel }: { data: ChartData; ariaLabel: str
                           type="button"
                           className={["small", styles.iconButton].join(" ")}
                           aria-label={fmt(t.charts.editComment, { time })}
-                          disabled={busy}
+                          ref={(el) => {
+                            if (el && focusAfter.current === k) {
+                              focusAfter.current = null;
+                              el.focus();
+                            }
+                          }}
                           onClick={() => {
                             setEditing(k);
                           }}

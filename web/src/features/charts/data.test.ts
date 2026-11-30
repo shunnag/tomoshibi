@@ -81,6 +81,13 @@ describe("chart options", () => {
       tz: "UTC",
       fields: "1,2,3,4,5,6,7,8",
     });
+    expect(seriesParams({ type: "scatter", options: { d1: "0", d2: "1" } }, "UTC").fields).toBe(
+      "1,2,3,4,5,6,7,8",
+    );
+    // Aggregated scatter charts read only their own fields.
+    expect(
+      seriesParams({ type: "scatter", options: { calc: "sum", calcrange: "10" } }, "UTC").fields,
+    ).toBeUndefined();
   });
 });
 

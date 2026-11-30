@@ -26,14 +26,15 @@ export function scatterPoints(data: ChartData): [number, number, number][] {
 /**
  * buildScatterOption draws a scatter chart (SPEC 4.7): x is the field
  * marked "0", y the field marked "1", v0* bound x and v1* bound y; no
- * legend; the tooltip shows the local time and both values; comments are
- * not shown.
+ * legend; the tooltip shows the local time and every value of the row
+ * (x and y when the rows are not given); comments are not shown.
  */
 export function buildScatterOption(data: ChartData, theme: ChartTheme): ChartOption {
   const xs = data.series.find((s) => s.axis === 0);
   const ys = data.series.find((s) => s.axis === 1);
   const pts = scatterPoints(data);
   const name = (s: typeof xs) => s?.name ?? "";
+  const rowAt = new Map((data.rows ?? []).map((r) => [r.ts, r]));
   const series: ScatterSeriesOption = {
     type: "scatter",
     name: name(ys),
@@ -61,11 +62,16 @@ export function buildScatterOption(data: ChartData, theme: ChartTheme): ChartOpt
           return "";
         }
         const [x, y, t] = v as [number, number, number];
-        return [
-          formatDateTime(t),
-          name(xs) + ": " + formatValue(x),
-          name(ys) + ": " + formatValue(y),
-        ].join("\n");
+        const row = rowAt.get(t);
+        // Every value of the row when the rows are known, else x and y.
+        const values = row
+          ? Array.from({ length: 8 }, (_, i) => {
+              const val = row.values["d" + String(i + 1)];
+              const label = data.fields?.[i]?.name ?? "d" + String(i + 1);
+              return val === undefined ? [] : [label + ": " + formatValue(val)];
+            }).flat()
+          : [name(xs) + ": " + formatValue(x), name(ys) + ": " + formatValue(y)];
+        return [formatDateTime(t), ...values].join("\n");
       },
     },
     xAxis: {

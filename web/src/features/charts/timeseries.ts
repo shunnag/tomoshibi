@@ -86,7 +86,8 @@ export function commentTargets(
  * buildTimeSeriesOption draws line, smooth line, column and stacked column
  * charts on a time axis (SPEC 4.7, DESIGN 12.2): one series per field in
  * its field colour, a right axis only when a series uses it, stored axis
- * bounds and log scales, the legend below for several fields, comment
+ * bounds and log scales, axis titles of the fields on each axis, the
+ * legend below for several fields, comment
  * markers on the lowest-numbered series (not on aggregated data), times
  * in the viewer's zone with the date once the span exceeds a day.
  */
@@ -132,7 +133,8 @@ export function buildTimeSeriesOption(
     color: data.series.map((s) => s.color),
     textStyle: { color: theme.text },
     // The bottom margin holds the time labels, and the legend below them.
-    grid: { left: 8, right: right ? 8 : 16, top: legend ? 26 : 16, bottom: legend ? 56 : 28 },
+    // Axis titles name the fields of each axis (SPEC 4.7).
+    grid: { left: 8, right: right ? 8 : 16, top: 26, bottom: legend ? 56 : 28 },
     legend: {
       show: legend,
       bottom: 0,
@@ -176,16 +178,16 @@ export function buildTimeSeriesOption(
           valueAxis(theme, leftRange, {
             position: "left",
             zeroBased: bars,
-            ...(legend ? { name: names(0) } : {}),
+            name: names(0),
           }),
           valueAxis(theme, rightRange, {
             position: "right",
             zeroBased: bars,
             grid: false,
-            ...(legend ? { name: names(1) } : {}),
+            name: names(1),
           }),
         ]
-      : [valueAxis(theme, leftRange, { position: "left", zeroBased: bars })],
+      : [valueAxis(theme, leftRange, { position: "left", zeroBased: bars, name: names(0) })],
     series: data.series.map((s, i) => {
       const log = logOf(s.axis);
       const pts = points[i] ?? [];
