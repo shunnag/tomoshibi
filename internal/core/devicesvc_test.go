@@ -21,7 +21,7 @@ import (
 const (
 	ownerKey = "0a1b2c3d4e5f607182"
 	otherKey = "9f8e7d6c5b4a392817"
-	adminKey = "1234567890abcdef12"
+	adminKey = "admin-key-70003"
 	writeKey = "a1b2c3d4e5f60718"
 	readKey  = "f0e1d2c3b4a59687"
 )
@@ -451,7 +451,7 @@ func TestReadBoardConditions(t *testing.T) {
 	if _, err := f.st.Boards().CreateChart(ctx(t), store.ChartCreate{BoardID: b.ID, UserID: f.owner.ID, Channel: 70001, InfoType: domain.InfoData, Now: t0}); err != nil {
 		t.Fatal(err)
 	}
-	token := "0123456789abcdef"
+	token := "c3d4e5f607182930"
 	read := func(f *fixture, rk string) core.Outcome {
 		res, err := f.dev.Read(ctx(t), core.ReadRequest{Channel: 70001, Creds: core.Credentials{ReadKey: param(rk)}, Received: t0})
 		if err != nil {

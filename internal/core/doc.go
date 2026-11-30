@@ -5,9 +5,9 @@
 // its limits and day counter, reads and their authorisation, channel shapes,
 // device-key lookup, id allocation rules, default boards and quotas.
 //
-// M0 state: this package defines the service interfaces and the request and
-// result types only (frozen contracts). Implementations arrive in M1 (Device,
-// work package W6) and M2 (Channels, Points, Boards: A3, A4).
+// State: the service interfaces and the request and result types are frozen
+// contracts. DeviceService (devicesvc.go) implements Device (M1, W6);
+// Channels, Points and Boards arrive in M2 (A3, A4).
 //
 // Split of responsibilities with internal/compat (both are pure with
 // respect to the network): compat parses the HTTP-level request (route,
@@ -20,7 +20,8 @@
 //
 // Dependency direction: core imports domain, store (interfaces only), config
 // and the pure leaf package compat/tsparse. It never imports compat itself,
-// wire, api, webui or a concrete store engine.
+// wire, api, webui or a concrete store engine (its external tests use the
+// SQLite engine as a fixture).
 //
 // Owner rules: one implementer per milestone package; changing an interface
 // or a request/result type is an orchestrator decision.

@@ -11,12 +11,14 @@
 // (ordered JSON encoders). They are leaves: pure, no I/O, standard library
 // and domain only.
 //
-// M0 state: the request/response types, the route table and Match, the
-// fixed responses (errors, OPTIONS) and the dispatcher are implemented; the
-// handler bodies return 501 until milestone M1 (work package W7).
+// State (M1, W7): the route table, the dispatcher and every class-K handler
+// are implemented. parse.go reads JSON and form bodies and applies the
+// value rules I8-I13; core.Device applies everything that needs stored
+// state. A Handlers without a Device answers 501.
 //
 // Dependency direction: compat imports core (interfaces and types), domain,
-// config and its sub-packages. It never imports wire, api, webui or a store.
+// config and its sub-packages. It never imports wire, api, webui or a store
+// (its external tests use the SQLite engine as a fixture).
 // Owner rules: one implementer at a time; the vectors under
 // compat-tests/vectors are the acceptance test and are never edited to pass.
 package compat

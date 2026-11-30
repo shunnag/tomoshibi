@@ -189,7 +189,7 @@ func testChannelsUpdate(t *testing.T, open Opener) {
 		got.DailyCap == nil || *got.DailyCap != 0 || !got.Modified.Equal(later) || !got.Created.Equal(now) || got.WriteKey != ch.WriteKey {
 		t.Fatalf("after Update: %+v", got)
 	}
-	reset, wk, bd := int64(-1), "0f1e2d3c4b5a6978", int64(0)
+	reset, wk, bd := int64(-1), "c3d4e5f607182930", int64(0)
 	got, err = s.Channels().Update(ctx(t), ch.ID, store.ChannelPatch{MinIntervalMs: &reset, WriteKey: &wk, DefaultBoard: &bd})
 	if err != nil || got.MinIntervalMs != nil || got.WriteKey != wk || got.DefaultBoard != 0 || !got.Modified.Equal(later) {
 		t.Fatalf("reset override / regenerate key / unlink board: %+v, %v", got, err)
@@ -472,7 +472,7 @@ func testViewToken(t *testing.T, open Opener) {
 	if _, err := s.Boards().CreateChart(ctx(t), chartOn(b.ID, u.ID, 70001)); err != nil {
 		t.Fatal(err)
 	}
-	vis, token := domain.VisibilityPublic, "0123456789abcdef"
+	vis, token := domain.VisibilityPublic, "d2c3b4a596877869"
 	if _, err := s.Boards().Update(ctx(t), b.ID, store.BoardPatch{Visibility: &vis, ViewToken: &token, Now: now}); err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +483,7 @@ func testViewToken(t *testing.T, open Opener) {
 	if _, err := s.Boards().ByViewToken(ctx(t), ""); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("empty token: %v", err)
 	}
-	if _, err := s.Boards().ByViewToken(ctx(t), "ffffffffffffffff"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.Boards().ByViewToken(ctx(t), "0000000000000000"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown token: %v", err)
 	}
 	if ok, err := s.Boards().ChartsChannel(ctx(t), b.ID, 70001); err != nil || !ok {

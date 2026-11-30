@@ -6,11 +6,17 @@
 // driver modernc.org/sqlite, with forward-only migrations embedded from
 // migrations/.
 //
-// M0 state: Open, the migrations, id allocation and the methods exercised
-// by the storetest skeleton are implemented; every other method returns
-// store.ErrNotImplemented. Milestone M1 (work package W5) completes the
-// engine: the single writer goroutine with group commit, the read pool,
-// the lock file, every remaining method, and the full storetest suite.
+// Concurrency (DESIGN 9.1): every mutation is a closure run by one writer
+// goroutine that owns the only writing connection. It takes whatever
+// closures are queued (up to 500 points, never waiting for more), runs each
+// under its own savepoint of one transaction and answers every caller after
+// the commit, so a 200 on ingest means stored. Reads use a pool of
+// query-only connections (Options.Readers, default 4). An OS lock on
+// <data>/tomoshibi.lock keeps a second process out of the directory. Point
+// sequence numbers are instance-wide, persisted in id_alloc as 'point_seq'.
+//
+// Every store method is implemented; storetest passes in full. The quick
+// performance check runs with TOMOSHIBI_PERF=1 (perf_test.go).
 //
 // Owner rules: one implementer at a time; only this package (and other
 // store engines) may contain SQL. A released migration file never changes.

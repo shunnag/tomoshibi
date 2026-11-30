@@ -5,11 +5,11 @@
 // (DESIGN 9.4). An engine's own test calls Run with a function that opens a
 // fresh, empty store.
 //
-// M0 state: the suite is a skeleton. A few tests are real (schema, settings,
-// users, channel creation with id allocation and the default board); the
-// remaining cases are listed with t.Skip and the SPEC rule they will check,
-// to be written in milestone M1 (work package W4) against the SQLite engine
-// on a temporary directory (the in-memory engine is deferred).
+// Every case is written (M1, work package W4); none is skipped. The suite
+// runs against the SQLite engine on a temporary directory (the in-memory
+// engine is deferred). Point cases live in points.go, the other object
+// groups in objects.go; the cases slice in storetest.go names each case
+// with the SPEC rule it checks.
 //
 // Owner rules: the orchestrator owns the list of cases; an implementer fills
 // in skipped cases and may add cases, but never weakens an assertion to make
