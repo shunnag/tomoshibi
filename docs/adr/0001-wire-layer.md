@@ -158,7 +158,7 @@ response-side deviation (Content-Length on 204) concerns browsers only.
 - Not measured here: TLS listeners (the wrapper must sit on the plaintext side, i.e. wrap the
   connections returned by `tls.Listener`), reverse proxies (deferred), Windows and Linux hosts (CI runs
   this test on ubuntu-latest and macOS arm64), behaviour under load. The lingering-close drain is Go's
-  fixed 500 ms, not the 2 s of DESIGN 8.3.
+  fixed 500 ms, not the 2 s of DESIGN 8.3. (M1's `wire.Conn` drains for 2 s itself; see "What M1 built".)
 - `internal/app.App.ServeConn` (the in-process vector path) hands connections straight to
   `http.Server`; W1 must put the head repair into that path as well (wrap the connection), or the
   HTTP/1.0 and Host-less vectors cannot pass in-process. (Done in M1: `ServeConn` wraps the connection

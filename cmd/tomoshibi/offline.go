@@ -63,6 +63,13 @@ func lockedProblem(dir string) *problem {
 		dir)
 }
 
+// permissionProblem is the answer when the data directory belongs to
+// another user (the systemd unit runs the server as user tomoshibi).
+func permissionProblem(dir string) *problem {
+	return newProblem("データディレクトリ %s を使う権限がありません。サーバーと同じユーザーで実行してください（例: sudo -u tomoshibi tomoshibi ...）。",
+		"no permission to use the data directory %s; run the command as the server's user (for example: sudo -u tomoshibi tomoshibi ...)", dir)
+}
+
 // offline is a data directory opened by an offline command.
 type offline struct {
 	db       *sqlite.DB
@@ -81,9 +88,12 @@ func openOffline(ctx context.Context, dir string, create bool) (*offline, error)
 	}
 	if !create {
 		if _, err := os.Stat(filepath.Join(abs, sqlite.FileName)); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
 				return nil, newProblem("%s に Tomoshibi のデータが見つかりません。--data でデータディレクトリを指定してください。",
 					"no Tomoshibi data in %s; name the data directory with --data", abs)
+			case errors.Is(err, fs.ErrPermission):
+				return nil, permissionProblem(abs)
 			}
 			return nil, err
 		}
@@ -93,8 +103,7 @@ func openOffline(ctx context.Context, dir string, create bool) (*offline, error)
 	case errors.Is(err, sqlite.ErrLocked):
 		return nil, lockedProblem(abs)
 	case errors.Is(err, fs.ErrPermission):
-		return nil, newProblem("データディレクトリ %s を使う権限がありません。サーバーと同じユーザーで実行してください（例: sudo -u tomoshibi tomoshibi ...）。",
-			"no permission to use the data directory %s; run the command as the server's user (for example: sudo -u tomoshibi tomoshibi ...)", abs)
+		return nil, permissionProblem(abs)
 	case err != nil:
 		return nil, err
 	}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -562,4 +563,21 @@ func TestLockedDataDir(t *testing.T) {
 	if out := mustCLI(t, "", "channel", "list", "--data", dir); !strings.Contains(out, "no channels yet") {
 		t.Errorf("after the server stopped: %q", out)
 	}
+}
+
+// TestDataDirPermission: a data directory of another user (the systemd
+// unit's state directory without sudo -u tomoshibi) gets the bilingual
+// permission message.
+func TestDataDirPermission(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs Unix permissions and a non-root user")
+	}
+	dir := newData(t)
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	failCLI(t, 1, "", []string{"channel", "list", "--data", dir}, "権限がありません", "no permission to use the data directory", "sudo -u tomoshibi")
+	failCLI(t, 1, password, []string{"user", "create", "--data", filepath.Join(dir, "sub"), "--email", "c@example.invalid", "--name", "C", "--password-stdin"},
+		"no permission to use the data directory")
 }

@@ -68,6 +68,7 @@ docker compose run --rm tomoshibi user create --data /data --email taro@example.
 
 - パスワードを 2 回聞かれます。入力した文字は画面に表示されません。8 文字以上にしてください。
 - `--data /data` は、Docker の中でのデータの保存場所です。このページの Docker のコマンドには、**必ず付けてください**。
+  実行したあとに表示される `data:` の行が `/data` になっていることを確かめてください。
 - `docker compose run --rm` は、止めているサーバーとは別に、コマンド用のコンテナを一時的に動かして、終わったら片づける、という意味です。
 
 今までユーザーキーを使っていた場合は、最後に `--user-key` と今までのユーザーキーを付けます。
@@ -207,11 +208,10 @@ sudo systemctl start tomoshibi
 
 送信先をプログラムの中で Tomoshibi に変えて、書き込み直す（実行し直す）方法です。いちばん確実です。
 
-**Python / MicroPython（公式モジュール）**: `am = ambient.Ambient(...)` の次の行に、送信先を変える 1 行を足します。
+**Python / MicroPython（公式モジュール）**: `am`（Ambient のオブジェクト）を作る行のすぐ後に、送信先を変える 1 行を足します。
 `am.url` に送信先の URL が入っているので、その中の `ambidata.io` を Tomoshibi の IP アドレスに置きかえます。
 
 ```python
-am = ambient.Ambient(70001, "a1b2c3d4e5f60718")
 am.url = am.url.replace("ambidata.io", "192.168.1.10")
 ```
 
@@ -227,7 +227,8 @@ am.host = "192.168.1.10";
 
 https で送る版のライブラリは、Tomoshibi が HTTPS で受けられるようになるまで（準備中）使えません。
 
-**Arduino（ESP32 / ESP8266 の公式ライブラリ）**: Arduino の `libraries` フォルダーにある Ambient のライブラリの中の `Ambient.h` を開き、送信先のホストを決めている行（`ambidata.io`、古い版では `54.65.206.59` と書かれています）の値を、Tomoshibi の IP アドレスに書きかえます。そのあと、スケッチを書き込み直します。
+**Arduino（ESP32 / ESP8266 の公式ライブラリ）**: Arduino の `libraries` フォルダーにある Ambient のライブラリのファイルの中に、送信先のホスト名とポート番号を決めている定義があります。
+ファイルの中から `ambidata.io`（古い版では `54.65.206.59`）を探し、その値を Tomoshibi の IP アドレスに書きかえます。ポート番号は 80 のままにします。そのあと、スケッチを書き込み直します。
 
 - ホストは 17 文字以内にします（IP アドレスなら必ず収まります）。
 - ライブラリのファイルを書きかえると、そのパソコンで作るすべてのスケッチの送信先が変わります。ライブラリを更新すると元に戻るので、そのときはもう一度書きかえます。
