@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# Tomoshibi の Docker Compose 構成 / Docker Compose setup (DESIGN 16.2).
+# 手順 / guide: docs/ja/quickstart-docker.md
+#
+#   cd deploy/compose
+#   docker compose up -d --build    # 起動 (初回はイメージを作成) / start (builds the image the first time)
+#   docker compose ps               # 状態 / status
+#   docker compose down             # 停止 (データは残ります) / stop (the data is kept)
+#
+# 注意 / caution: "docker compose down -v" はデータのボリュームも削除します。
+#                 "docker compose down -v" also deletes the data volume.
+
+name: tomoshibi
+
+services:
+  tomoshibi:
+    # 既定はこのリポジトリから作るローカルイメージ tomoshibi:dev です。
+    # 公開イメージを使うときは .env で TOMOSHIBI_IMAGE を指定します (.env.example 参照)。
+    # Default: the local image tomoshibi:dev built from this repository; set
+    # TOMOSHIBI_IMAGE in .env to use a published image (see .env.example).
+    image: ${TOMOSHIBI_IMAGE:-tomoshibi:dev}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    restart: unless-stopped
+    ports:
+      # パソコンの 80 番ポート -> コンテナの 8080 番。デバイスは 80 番に送信します。
+      # Host port 80 -> container port 8080. Devices send to port 80.
+      - "80:8080"
+    volumes:
+      # データ (データベースなど) はボリューム tomoshibi-data に保存されます。
+      # Data (the database and more) lives in the volume tomoshibi-data.
+      - tomoshibi-data:/data
+    environment:
+      TZ: Asia/Tokyo
+      # 次の設定例は、環境変数からの設定読み込みが実装されると有効になります (準備中)。
+      # Samples below take effect once settings are read from the environment (not yet).
+      # TOMOSHIBI_LOG_LEVEL: debug
+      # TOMOSHIBI_SERVER_PUBLIC_URL: http://192.0.2.10
+    stop_grace_period: 20s
+    logging:
+      # ログが際限なく増えないようにします / keep the container log bounded.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  tomoshibi-data:
+    name: tomoshibi-data

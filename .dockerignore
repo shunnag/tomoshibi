@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# Build context of deploy/docker/Dockerfile ("docker build -f deploy/docker/Dockerfile .").
+# The image builds the web bundle and the binaries itself; local build output,
+# dependency trees, data and secrets stay out.
+.git
+.github
+**/.DS_Store
+**/node_modules
+web/dist
+internal/webui/dist
+bin
+dist
+vendor
+.cache
+data
+tomoshibi-data
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/.env
+**/.env.*
+.research
+*-archive

@@ -1,6 +1,59 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # deploy
 
-Deployment artifacts (DESIGN 16): `docker/Dockerfile` and `compose/compose.yaml` (milestone M1 W11),
-the HTTPS overlay, systemd unit and cloud recipe (M5). Debian packages and the Windows service are
-deferred (docs/ROADMAP.md). Nothing is here yet.
+Deployment artifacts (DESIGN 16). User guides: [docs/ja/quickstart-docker.md](../docs/ja/quickstart-docker.md)
+and [docs/ja/quickstart-raspberrypi.md](../docs/ja/quickstart-raspberrypi.md).
+
+| Path | What it is |
+|---|---|
+| `docker/Dockerfile` | multi-stage image: Node build of `web/`, Go cross-build (`CGO_ENABLED=0`, `time/tzdata` embedded by `cmd/tomoshibi`), distroless static runtime |
+| `docker/healthcheck/` | `tomoshibi-healthcheck`, the image's HEALTHCHECK probe (stand-in for `tomoshibi healthcheck`, DESIGN 4.3) |
+| `compose/compose.yaml` | beginner setup: one service, `80:8080`, named volume `tomoshibi-data`, `restart: unless-stopped`, `TZ=Asia/Tokyo`, bounded logs |
+| `compose/.env.example` | optional `.env`: `TOMOSHIBI_IMAGE` selects a published image instead of the local build |
+| `systemd/tomoshibi.service` | unit for the bare binary: user `tomoshibi`, `StateDirectory=tomoshibi` (`/var/lib/tomoshibi`), `AmbientCapabilities=CAP_NET_BIND_SERVICE`, sandboxing |
+
+Release tooling lives at the repository root: `.goreleaser.yaml` (archives and checksums),
+`.github/workflows/release.yml` (tag `v*`: GoReleaser and the multi-arch image to
+`ghcr.io/shunnag/tomoshibi`), and the `docker` job of `.github/workflows/ci.yml` (build check, no push).
+Planned later (DESIGN 16.2): the HTTPS overlay, proxy references, LAN DNS example, Windows zip
+contents, cloud recipe; `.deb` packages are deferred (docs/ROADMAP.md).
+
+## Image
+
+- Runs as uid/gid 65532 (distroless `nonroot`); `/data` is created with that owner and mode 0700, so an
+  empty named volume takes them over on first mount. A bind mount needs `chown 65532:65532`.
+- Listens on 8080 (plain HTTP, published as host port 80). Port 8443 is exposed for HTTPS, which the
+  server does not serve until TLS lands (M5).
+- `ENTRYPOINT /usr/local/bin/tomoshibi`, `CMD serve --listen :8080 --data /data`. The flags are explicit
+  because the binary reads no environment yet and would otherwise try port 80 first; once bootstrap
+  settings are read from `TOMOSHIBI_*` variables, move these defaults to `ENV` so that they stay
+  overridable (flags outrank the environment, DESIGN 15.1).
+- `HEALTHCHECK`: `tomoshibi-healthcheck http://127.0.0.1:8080/healthz` every 30 s (start period 30 s).
+- The build stages run on the build machine's platform and cross-compile, and the runtime stage has no
+  `RUN`, so `linux/amd64`, `linux/arm64` and `linux/arm/v7` build anywhere without QEMU.
+- Licence files and THIRD_PARTY_NOTICES are copied to `/usr/share/doc/tomoshibi/`.
+
+### Base image pins (multi-arch index digests, read 2026-11-30)
+
+| Stage | Image | Digest |
+|---|---|---|
+| web | `node:26.13.1-trixie-slim` | `sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5` |
+| build | `golang:1.27.4-alpine` (alpine 3.24) | `sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280` |
+| runtime | `gcr.io/distroless/static-debian13:nonroot` | `sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` |
+
+Release actions (pinned by commit in the workflows): goreleaser/goreleaser-action v7.3.0 (GoReleaser
+v2.20.3), docker/setup-buildx-action v4.4.1, docker/login-action v4.8.0, docker/metadata-action v6.2.0,
+docker/build-push-action v7.4.0.
+
+## Commands
+
+```sh
+make docker            # docker build -f deploy/docker/Dockerfile -t tomoshibi:dev .
+make compose-up        # docker compose -f deploy/compose/compose.yaml up -d --build
+make compose-down      # stop; the volume tomoshibi-data is kept ("down -v" deletes it)
+make release-snapshot  # goreleaser release --snapshot --clean: six archives and checksums in dist/
+```
+
+Without `TOMOSHIBI_IMAGE`, the Compose file runs the local image `tomoshibi:dev` and builds it from this
+repository when it is missing. The published image (`ghcr.io/shunnag/tomoshibi:latest`, after the first
+release) is selected with `TOMOSHIBI_IMAGE` in `deploy/compose/.env`.
