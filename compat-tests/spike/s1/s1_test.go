@@ -376,7 +376,7 @@ var knownFailures = map[string]string{
 	"c02-http11-no-host":            "AB",
 	"c21-raw-space-in-target":       "AB",
 	"s1-absolute-form-without-host": "AB",
-	"s1-options-preflight":          "ABC",
+	"s1-options-preflight":          "D", // SPEC T10 amended in M1: a 204 carries no Content-Length; D sends one
 	"s1-servemux-double-slash":      "ABCD",
 	"s1-servemux-dot-segment":       "A",
 	"s1-servemux-bare-prefix":       "A",

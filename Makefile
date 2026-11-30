@@ -98,3 +98,17 @@ notices: web-deps
 clean:
 	rm -rf bin web/dist .cache
 	find internal/webui/dist -mindepth 1 ! -name .gitkeep -exec rm -rf {} +
+
+# --- wire ---
+.PHONY: vectors-transport fuzz-wire
+
+FUZZTIME ?= 60s
+
+## vectors-transport: transport invariants of every vector, in-process (VECTORS_ADDR=host:port: over TCP)
+vectors-transport:
+	$(GO) run ./compat-tests/runner -transport-only $(if $(VECTORS_ADDR),-addr $(VECTORS_ADDR))
+
+## fuzz-wire: fuzz the request-head repair of internal/wire for FUZZTIME
+fuzz-wire:
+	$(GO) test ./internal/wire -run '^$$' -fuzz FuzzRepairHead -fuzztime $(FUZZTIME)
+# --- end wire ---

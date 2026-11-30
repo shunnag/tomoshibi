@@ -30,8 +30,12 @@ type Options struct {
 	// Logger defaults to slog.Default().
 	Logger *slog.Logger
 	// ReadTimeout bounds reading a request head and body (SPEC T17,
-	// http.read_timeout_s; default 60 s).
+	// http.read_timeout_s; default 60 s). The command line enforces the
+	// 30 s minimum; tests may use shorter values.
 	ReadTimeout time.Duration
+	// MaxConnections caps the connections open at a time on the listeners
+	// passed to Serve (http.max_connections; 0 = no cap).
+	MaxConnections int
 }
 
 // App is a running server instance.
@@ -45,6 +49,7 @@ type App struct {
 
 	handler http.Handler
 	srv     *http.Server
+	conns   *wire.Conns
 	pipe    *connListener
 	once    sync.Once
 }
@@ -56,9 +61,6 @@ func New(ctx context.Context, o Options) (*App, error) {
 	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
-	}
-	if o.ReadTimeout == 0 {
-		o.ReadTimeout = 60 * time.Second
 	}
 	db, err := sqlite.Open(ctx, sqlite.Options{Dir: o.DataDir})
 	if err != nil {
@@ -91,20 +93,12 @@ func New(ctx context.Context, o Options) (*App, error) {
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.HandleFunc("/api/t1/", notImplementedProblem)
 	mux.Handle("/", webui.Handler())
-	a.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if compat.IsAPIPath(r.URL.Path) {
-			api.ServeHTTP(w, r)
-			return
-		}
-		mux.ServeHTTP(w, r)
+	a.handler = wire.Dispatch(api, mux)
+	a.srv = wire.NewServer(a.handler, wire.ServerConfig{
+		ReadTimeout: o.ReadTimeout,
+		ErrorLog:    slog.NewLogLogger(o.Logger.Handler(), slog.LevelDebug),
 	})
-	a.srv = &http.Server{
-		Handler:           a.handler,
-		ReadHeaderTimeout: o.ReadTimeout,
-		ReadTimeout:       o.ReadTimeout,
-		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(o.Logger.Handler(), slog.LevelDebug),
-	}
+	a.conns = wire.NewConns(o.MaxConnections)
 	return a, nil
 }
 
@@ -145,9 +139,12 @@ func (a *App) ReloadSettings(ctx context.Context) error {
 	return nil
 }
 
-// Serve accepts connections on l until Shutdown.
+// Serve accepts connections on l until Shutdown, behind the wire layer
+// (head repair, connection cap, lingering close). l is a listener that
+// clients reach directly (SPEC T12a). Serve may run on several listeners at
+// once.
 func (a *App) Serve(l net.Listener) error {
-	err := a.srv.Serve(l)
+	err := a.srv.Serve(a.conns.Listener(l, wire.Options{Direct: true}))
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -155,17 +152,24 @@ func (a *App) Serve(l net.Listener) error {
 }
 
 // ServeConn serves one already-accepted connection (in-process vectors use
-// a pipe). It returns immediately; the connection is closed by the server.
+// a pipe) through the same wire layer as Serve, as a direct listener. It
+// returns immediately; the connection is closed by the server.
 func (a *App) ServeConn(c net.Conn) {
 	a.once.Do(func() {
 		a.pipe = newConnListener()
 		go func() { _ = a.srv.Serve(a.pipe) }()
 	})
-	a.pipe.inject(c)
+	a.pipe.inject(a.conns.Conn(c, wire.Options{Direct: true}))
 }
 
-// Shutdown stops accepting connections and waits for active requests.
-func (a *App) Shutdown(ctx context.Context) error { return a.srv.Shutdown(ctx) }
+// Shutdown stops accepting connections, waits for active requests and
+// then for the lingering closes, all bounded by ctx.
+func (a *App) Shutdown(ctx context.Context) error {
+	if err := a.srv.Shutdown(ctx); err != nil {
+		return err
+	}
+	return a.conns.Wait(ctx)
+}
 
 // Close stops the server and closes the store.
 func (a *App) Close() error {

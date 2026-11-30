@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Copyright (c) 2026 shunnag
 # Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+# SPEC T10 as amended in M1: the 204 preflight carries no Content-Length (RFC 9110 section 8.6).
 format: "tomoshibi-vector/1"
 id: "c12-cors"
 title: "Every /api/v2 response carries Access-Control-Allow-Origin: *; OPTIONS answers 204 with the preflight headers"
@@ -43,8 +44,7 @@ steps:
         Access-Control-Allow-Methods: "GET, POST, PUT, DELETE, OPTIONS"
         Access-Control-Allow-Headers: "Content-Type"
         Access-Control-Max-Age: "86400"
-        Content-Length: "0"
-      absent_headers: ["Access-Control-Allow-Credentials"]
+      absent_headers: ["Access-Control-Allow-Credentials", "Content-Length"]
       body: ""
   - name: "preflight on an unknown path"
     request:
@@ -54,5 +54,5 @@ steps:
       status: 204
       headers:
         Access-Control-Allow-Origin: "*"
-        Content-Length: "0"
+      absent_headers: ["Content-Length"]
       body: ""
