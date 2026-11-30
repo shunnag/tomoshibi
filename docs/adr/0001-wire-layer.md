@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # ADR 0001: Wire layer for /api/v2 (spike S1)
 
-- Status: accepted for M1 (proposed by the M0 implementer; the orchestrator decides)
+- Status: accepted; built in M1 (see "What M1 built"); amended after the M1 gate by SPEC amendments A1, A2 and A5
+  (see "Amendments after the M1 gate")
 - Date: 2026-11-30
 - Context documents: SPEC.md section 1.1 (T1-T18), Appendix B (clients), Appendix C (checklist);
   DESIGN.md section 8 and conflict 1. The orchestrator's M0 override replaces DESIGN conflict 1
@@ -119,7 +120,7 @@ Further observations (configuration B):
 | Raw space in the request target rejected with 400 | T12a (optional) | B.1 official Python/MicroPython module, `start`/`end` reads (inferred, C-36) | **Yes, measured (C)**: percent-encode the spaces between the first and the last token | repair (direct listener only, as T12a says) |
 | `Content-Length: 0` dropped from the `204` preflight | T10 (and the T4 "every response" wording) | B.1 JS library 1.0.x in browsers: preflights are made by the browser, which does not need `Content-Length` on 204 | No (response side). Fixed by D (hijacked writer) | **needs a decision**, see below |
 | `http.ServeMux` answers `/api/v2`, `/api/v2/..././...` and `//api/v2/...` with a 307 redirect | T1 | none observed (`//` is plausible after a user edits a base URL ending in `/`, B.2 source-level options) | Not needed: dispatch `/api/v2` by path prefix before any mux (B) | dispatch by prefix |
-| `//api/v2/...` is not an `/api/v2` path for the prefix dispatch (404 from the UI side) | T16 | none observed | Could collapse a leading `//` in the repair (unmeasured) | left to M1 W1 |
+| `//api/v2/...` is not an `/api/v2` path for the prefix dispatch (404 from the UI side) | T16 | none observed | Could collapse a leading `//` in the repair (unmeasured) | left to M1 W1; done: `wire.IsAPIPath` dispatches it to `/api/v2` |
 
 **No failure maps to an observed client that only a custom responder can satisfy.** The one
 response-side deviation (Content-Length on 204) concerns browsers only.
@@ -148,7 +149,7 @@ response-side deviation (Content-Length on 204) concerns browsers only.
    writer; (c) answer preflights with `200` and `Content-Length: 0`. Vector `c12-cors` currently
    asserts T10 literally and will fail under (a) until the orchestrator edits it; under (a) the
    runner's transport invariants (`vector.CheckTransport`, which demand `Content-Length` on every
-   response) also need an exemption for 204.
+   response) also need an exemption for 204. **Resolved after the M1 gate: SPEC amendment A2 chose (a).**
 
 ## Consequences and limits
 
@@ -160,8 +161,75 @@ response-side deviation (Content-Length on 204) concerns browsers only.
   fixed 500 ms, not the 2 s of DESIGN 8.3.
 - `internal/app.App.ServeConn` (the in-process vector path) hands connections straight to
   `http.Server`; W1 must put the head repair into that path as well (wrap the connection), or the
-  HTTP/1.0 and Host-less vectors cannot pass in-process.
+  HTTP/1.0 and Host-less vectors cannot pass in-process. (Done in M1: `ServeConn` wraps the connection
+  in the same `wire.Conn` as the listeners.)
 - `TestS1` asserts the measured failure pattern inside `go test ./...`; it was measured on
   darwin/arm64 only. A different pattern on Linux would fail the test and must be recorded here.
 - `internal/compat` keeps its `Request`/`Response` contract, so a later switch to configuration D
   touches only `internal/wire`.
+
+## What M1 built
+
+`internal/wire` is the product version of configuration C, with the dispatch of decision 2 and the
+writer of decision 3.
+
+- **Head repair** (`RepairHead`, `head.go`), applied to the first request head of every connection,
+  each repair only when needed (a head that needs none passes byte-identical; kept header lines are
+  copied byte for byte):
+  - empty lines before the request line are dropped;
+  - on direct listeners only, raw spaces inside the target are percent-encoded and spaces around it
+    trimmed (T12a): the method is the first token, the version the last;
+  - for `/api/v2` targets: `HTTP/1.0` becomes `HTTP/1.1` (T3) and every `Expect` is dropped (T18); on
+    HTTP/1.1 an `Expect` without the `100-continue` token is dropped, because `net/http` would answer
+    417 itself; a missing, repeated or malformed `Host` is replaced by one empty `Host` (T2);
+  - for other targets an HTTP/1.1 request without `Host` gets an empty `Host` (RFC 9112 section 3.2).
+
+  `FuzzRepairHead` (`make fuzz-wire`) checks the repair against `net/http`.
+- **Connection wrapper** (`Conn`, `Conns`, `conn.go`): a head over 16 KiB (`MaxHeadBytes`) is answered
+  with a framed `431` (`Content-Length`, `Access-Control-Allow-Origin: *`, `Connection: close`); an
+  incomplete head (read deadline, EOF, reset) is closed silently instead of getting Go's unframed 400;
+  close is a half-close followed by a background drain of at most 2 s (`DefaultLinger`, the value of
+  DESIGN 8.3, replacing Go's 500 ms observed in the spike); the connection cap
+  (`http.max_connections`, default 2048) releases a slot only when the socket is really closed, and
+  shutdown waits for the drains.
+- **Dispatch and adapter** (`adapter.go`): `Dispatch` routes every path that `IsAPIPath` accepts
+  (`/api/v2` and below, also behind a run of leading slashes) before any `http.ServeMux`. `HTTPHandler`
+  reads the whole body before the handler runs (T17): a declared body over `ingest.max_body_bytes` is
+  not read at all and gets 413 without `100 Continue`; a body that cannot be read completely closes the
+  connection without an answer. The handler runs on a context that survives a client half-close (SPEC
+  amendment A4), because simple socket senders shut down their sending side after the request.
+- **Server** (`NewServer`): `ReadHeaderTimeout` and `ReadTimeout` from `http.read_timeout_s` (default
+  60 s; `tomoshibi serve` refuses less than 30 s), `MaxHeaderBytes` 16 KiB for later requests on a
+  kept-alive connection.
+- **In-process path**: `App.ServeConn` puts the same `Conn` in front of `http.Server`, so the vectors
+  run in-process through the repair.
+
+## Amendments after the M1 gate
+
+The SPEC owner added amendments A1-A6 at the top of SPEC.md. Three of them concern this layer.
+
+- **A2 (T10), built in M1.** The `204` preflight carries no `Content-Length` and no body (RFC 9110
+  section 8.6), which is option (a) of decision 5. `WriteHTTP` lets `net/http` remove the header;
+  `vector.CheckTransport` exempts 204 from "`Content-Length` on every response" and instead fails a 204
+  that has `Content-Length` or body bytes; `c12-cors` asserts the absence.
+- **A1 (T8), decided.** While `compat.trailing_newline` is on (default), error bodies (`Forbidden`,
+  `Not Found`, `Payload Too Large`, `Too Many Requests`, `Invalid JSON format`) end with one LF that
+  `Content-Length` counts; with the switch off they have none. The success body `OK` stays without LF.
+  Reason: measured in the client lab, the official Arduino library's `read()` and `getchannel()` wait
+  for their whole stream timeout (30 s by default) on a reply other than 200 that has no LF. In this
+  tree `compat.Text` still writes no LF; the change belongs to `internal/compat` (the wire layer copies
+  the body as it is) and to the error-body vectors.
+- **A5 (write deadline), decided.** Every response gets a write deadline (`http.write_timeout_s`,
+  default 60 s), so that a client that stops reading cannot hold a connection slot indefinitely. In
+  this tree `NewServer` sets no `WriteTimeout` and the setting is not in `internal/config` yet.
+
+## Open items
+
+- A1 and A5 as described above.
+- TLS listeners (M5): the wrapper must wrap the connections returned by `tls.Listener`, on the
+  plaintext side.
+- Reverse proxies: not measured; the proxy test matrix is deferred (docs/ROADMAP.md). The raw-space
+  repair stays on direct listeners only.
+- Only the first request of a connection is repaired (unchanged).
+- `TestS1` asserts the failure pattern measured on darwin/arm64; a different pattern on another
+  platform must be recorded here.

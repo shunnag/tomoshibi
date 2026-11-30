@@ -92,11 +92,19 @@ request.
 
 ## Transport invariants (always checked)
 
-Every `/api/v2` response must start with `HTTP/1.1 `, carry exactly one `Content-Length` equal to
-the body length, `Connection: close` and `Access-Control-Allow-Origin: *`, never
-`Transfer-Encoding`, `Content-Encoding`, `Location`, `Set-Cookie`, `Server`, `X-Powered-By`,
-`Strict-Transport-Security` or `Access-Control-Allow-Credentials`, and the server must close the
-connection (SPEC T3, T4, T5, T9, T15).
+`vector.CheckTransport` applies these to every `/api/v2` response, whatever the request was (SPEC T3,
+T4, T5, T9, T10, T15):
+
+- the status line starts with `HTTP/1.1 `;
+- exactly one `Content-Length`, equal to the number of body bytes received, except on a `204`;
+- **204 rule:** a `204` (the `OPTIONS` preflight) carries **no** `Content-Length` and no body (SPEC
+  T10 as amended by A2; RFC 9110 section 8.6, which `net/http` enforces);
+- `Connection: close` and `Access-Control-Allow-Origin: *`;
+- none of `Transfer-Encoding`, `Content-Encoding`, `Location`, `Set-Cookie`, `Server`, `X-Powered-By`,
+  `Strict-Transport-Security`, `Access-Control-Allow-Credentials`;
+- the server closes the connection after the response.
+
+`skip_transport: true` disables these checks for one step; no vector uses it.
 
 ## Seed set (M0)
 
@@ -105,7 +113,10 @@ connection (SPEC T3, T4, T5, T9, T15).
 methods are stubs); milestone M1 makes them pass. Items 14-20 (proxies, TLS, monitors, URL shapes) and
 the timing checks of items 3, 4 and 15 belong to later layers (device simulators, TCP mode, lab).
 
-Known open point: `c12-cors` asserts `Content-Length: 0` on the 204 preflight as SPEC T10 says;
-`net/http` removes it (ADR 0001). The orchestrator decides between amending T10 and a hijacked writer;
-amending T10 also needs a 204 exemption in `vector.CheckTransport`, which requires `Content-Length` on
-every response.
+The 204 question of ADR 0001 is settled: SPEC amendment A2 dropped `Content-Length: 0` from T10,
+`c12-cors` asserts that the preflight has no `Content-Length`, and `vector.CheckTransport` has the 204
+rule above.
+
+Pending with SPEC amendment A1: while `compat.trailing_newline` is on (default), error bodies end with
+one LF counted in `Content-Length`; `OK` does not. The error-body expectations of the vectors change
+with the implementation of A1 (vectors are owned by the orchestrator).
