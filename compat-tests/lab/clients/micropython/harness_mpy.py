@@ -8,8 +8,8 @@ unmodified on its MicroPython path, which uses urequests from the
 micropython-lib revision bundled with the pinned MicroPython. That path sends
 HTTP/1.0 and puts start/end values into the request target without encoding,
 so read_range exercises SPEC T12a (a raw space in the target), which the SPEC
-makes optional: that row is marked optional and a failure is reported as
-XFAIL. Output: "@@LAB {json}" lines (compat-tests/lab README).
+makes optional: when the server rejects that request the row is marked
+optional and reported as XFAIL; wrong rows after an accepted request FAIL. Output: "@@LAB {json}" lines (compat-tests/lab README).
 """
 
 import json
@@ -217,6 +217,10 @@ def read_date(r):
 
 def read_range(r):
     read_mode(r, "LAB_Q_RANGE_EXPECT", "start, end", start=env("LAB_Q_START"), end=env("LAB_Q_END"))
+    # T12a is optional only in whether the raw-space target is accepted: a
+    # rejected request (an HTTP error) is XFAIL; wrong rows after an accepted
+    # request are a real failure.
+    r.optional = r.http not in (0, 200)
 
 
 def getprop(r):
@@ -254,15 +258,15 @@ def sethide(r):
     annotate(r, "sethide", env("LAB_ANNOTATE_HIDE_AT"), "hide", True)
 
 
-SCENARIOS = (("preflight", preflight, False), ("send", send, False), ("bulk_send", bulk_send, False),
-             ("read_n", read_n, False), ("read_date", read_date, False), ("read_range", read_range, True),
-             ("getprop", getprop, False), ("putcmnt", putcmnt, False), ("sethide", sethide, False))
+SCENARIOS = (("preflight", preflight), ("send", send), ("bulk_send", bulk_send), ("read_n", read_n),
+             ("read_date", read_date), ("read_range", read_range), ("getprop", getprop), ("putcmnt", putcmnt),
+             ("sethide", sethide))
 
 
 def main():
     emit({"plan": [s[0] for s in SCENARIOS]})
-    for name, fn, optional in SCENARIOS:
-        r = Result(name, optional)
+    for name, fn in SCENARIOS:
+        r = Result(name)
         t0 = time.ticks_ms()
         try:
             fn(r)

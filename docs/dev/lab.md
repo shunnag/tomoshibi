@@ -80,7 +80,7 @@ are built and are never committed (CLEANROOM.md rule 5).
 | Client (`LAB_CLIENTS` name) | How it runs | Scenarios |
 |---|---|---|
 | Official Python module, newest commit (`python`) | CPython image; `pip install` of the commit archive; our `harness.py` | `send`, `bulk_send` (= `send(list)`), `read_n`, `read_date`, `read_range`, `getprop`, `putcmnt`, `sethide`, `delete_data` |
-| The same module on the MicroPython unix port v1.29.0 (`micropython`) | MicroPython built from source; `urequests` from the micropython-lib revision it bundles; our `harness_mpy.py` | as `python` minus `delete_data`; `read_range` is optional (XFAIL on failure, see below) |
+| The same module on the MicroPython unix port v1.29.0 (`micropython`) | MicroPython built from source; `urequests` from the micropython-lib revision it bundles; our `harness_mpy.py` | as `python` minus `delete_data`; `read_range` is XFAIL when the server rejects its raw-space target (see below) |
 | npm `ambient-lib` 1.0.4 (`node-lib1`) | Node image; host property set to `http://ambidata.io` | `send`, `bulk_send`, `read_n`, `read_date`, `read_range` |
 | npm `ambient-lib` 0.1.5 (`node-lib0`) | Node image; built-in IP literal | `send`, `bulk_send`, `read_n`, `read_date`, `read_range` |
 | npm `node-red-contrib-ambient` 0.0.4 (`node-red`) | the unmodified node module loaded into a minimal stand-in of the Node-RED runtime API (`createNode`, `registerType`, `input`, `status`, `error`) | `send` |
@@ -99,8 +99,9 @@ Notes on individual clients:
   non-JSON body; the harness reports the module's `r.status_code` in that case.
 - **MicroPython.** The module's MicroPython path sends `HTTP/1.0` through `urequests` and puts the
   `start`/`end` values into the request target unencoded, so `read_range` sends a raw space in the
-  target: SPEC T12a, which the SPEC makes optional (best effort, built-in listener only). That row is
-  marked optional and a failure is reported as `XFAIL`, as optional vectors are. Stock `net/http`
+  target: SPEC T12a, which the SPEC makes optional (best effort, built-in listener only). When the
+  server rejects that request (an HTTP error status) the row is reported as `XFAIL`, as optional
+  vectors are; wrong rows after an accepted request are a real `FAIL`. Stock `net/http`
   answers it with 400 before any handler runs; the request-head repair of ADR 0001 is meant to fix it.
 - **npm 1.0.x** never calls its callback on an HTTP error; it only logs the error. The harness
   captures that log output to obtain the status, and times out after 15 s otherwise.

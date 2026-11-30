@@ -52,5 +52,6 @@ jobs:
           path: |
             .cache/lab/results
             .cache/lab/build
-          if-no-files-found: ignore
+          include-hidden-files: true # .cache/ is a hidden directory
+          if-no-files-found: warn
           retention-days: 14
