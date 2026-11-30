@@ -30,12 +30,10 @@ jobs:
     name: test (${{ matrix.name }})
     strategy:
       fail-fast: false
+      # The self-hosted macOS arm64 runners are registered per repository; set the
+      # repository variable ENABLE_SELF_HOSTED_MACOS=true once one is registered here.
       matrix:
-        include:
-          - name: ubuntu
-            runner: ["ubuntu-latest"]
-          - name: macos-arm64
-            runner: ["self-hosted", "shunnag-arm64"]
+        include: ${{ fromJSON(vars.ENABLE_SELF_HOSTED_MACOS == 'true' && '[{"name":"ubuntu","runner":["ubuntu-latest"]},{"name":"macos-arm64","runner":["self-hosted","shunnag-arm64"]}]' || '[{"name":"ubuntu","runner":["ubuntu-latest"]}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
