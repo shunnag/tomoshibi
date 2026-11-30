@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Copyright (c) 2026 shunnag
-import { useId, useMemo, useState, type CSSProperties } from "react";
+import { useId, useMemo, type CSSProperties } from "react";
 import { useSearchParams } from "react-router";
 import { ErrorBoundary } from "../../../app/ErrorBoundary";
 import { useTheme } from "../../../app/theme";
@@ -153,7 +153,6 @@ export function ChartSamplesPage() {
   const bench = parseBench(params.get("bench"));
   useDocumentTitle(bench ? fmt(t.chartHelp.benchTitle, bench) : t.chartHelp.title);
   const samples = useMemo(() => makeSamples(t, theme, photoUrl), [t, theme]);
-  const [editor] = useState(() => localEditor);
   if (bench) {
     return <Bench tiles={bench.tiles} points={bench.points} t={t} />;
   }
@@ -172,7 +171,7 @@ export function ChartSamplesPage() {
             <Sample
               key={spec.type}
               spec={spec}
-              data={spec.type === "list" ? { ...d, edit: editor } : d}
+              data={spec.type === "list" ? { ...d, edit: localEditor } : d}
               count={samples.counts[spec.type] ?? 0}
               t={t}
             />

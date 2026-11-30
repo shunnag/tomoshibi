@@ -313,8 +313,8 @@ export function makeSamples(t: Messages, theme: Theme, photo: string): Samples {
 }
 
 /**
- * benchSeries is the data of the speed check: tiles x points, one field
- * per tile, one point a minute ending at the sample day's noon.
+ * benchData is the data of the speed check: tiles x points, one field per
+ * tile, one point a minute ending at the sample day's noon.
  */
 export function benchData(tiles: number, points: number, theme: Theme, name: string): ChartData[] {
   const end = sampleDay() + 12 * hour;
