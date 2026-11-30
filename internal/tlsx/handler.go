@@ -15,12 +15,14 @@ const ChallengePrefix = "/.well-known/acme-challenge/"
 
 // Exempt reports whether a request for path is outside the HTTPS rules of
 // the web UI: it is never redirected to https and never gets HSTS. Exempt
-// are the APIs (/api and below, also behind extra leading slashes; devices
-// do not follow redirects, SPEC T1), ACME HTTP-01 challenges (answered on
-// plain HTTP) and /healthz (probes and the container health check).
+// are the device API (/api/v2 and below, also behind extra leading
+// slashes; devices do not follow redirects, SPEC T1), ACME HTTP-01
+// challenges (answered on plain HTTP) and /healthz (probes and the
+// container health check). The native API (/api/t1) is not: its logins
+// would set a session cookie without Secure on plain HTTP.
 func Exempt(path string) bool {
 	p := "/" + strings.TrimLeft(path, "/")
-	return p == "/api" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(path, ChallengePrefix) || p == "/healthz"
+	return p == "/api/v2" || strings.HasPrefix(p, "/api/v2/") || strings.HasPrefix(path, ChallengePrefix) || p == "/healthz"
 }
 
 // RedirectLocation returns the https URL a plain-HTTP request for the web

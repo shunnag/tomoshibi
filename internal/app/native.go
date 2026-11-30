@@ -42,6 +42,12 @@ type nativeServices struct {
 	setupCode string
 
 	defaultsDone sync.Map // channel id -> struct{}: default charts settled
+
+	// --- fix-auth ---
+	// guard holds the cookie rule (Guard.Secure) for requests outside
+	// /api/t1 that read the session cookie (legacy redirects).
+	guard httpx.Guard
+	// --- end fix-auth ---
 }
 
 // newNative builds the native-API services and their handler.
@@ -56,6 +62,7 @@ func (a *App) newNative(o Options) (http.Handler, error) {
 	}
 	n := &a.native
 	n.dataDir = o.DataDir
+	n.guard = guard // --- fix-auth ---
 	n.auth = auth.New(a.Store, a, a.clock, auth.Options{Params: o.PasswordParams, Log: a.log, SetupDone: a.setupDone})
 	n.channels = core.NewChannels(a.Store, a, a.clock, a.log)
 	n.points = core.NewPoints(a.Store, a, a.clock, a.log)

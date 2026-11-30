@@ -80,8 +80,9 @@ type Config struct {
 	// DataDir is the data directory: ACME state goes to <DataDir>/acme,
 	// the self-signed pair to <DataDir>/tls.
 	DataDir string
-	// RedirectUI (tls.redirect_ui): plain-HTTP requests for the web UI are
-	// answered 308 to https (never /api/, the ACME challenge or /healthz).
+	// RedirectUI (tls.redirect_ui): plain-HTTP requests for the web UI and
+	// the native API are answered 308 to https (never /api/v2, the ACME
+	// challenge or /healthz).
 	RedirectUI bool
 	// HSTS (tls.hsts): HTTPS web UI responses carry HSTSValue.
 	HSTS bool

@@ -280,7 +280,7 @@ func (h *Handlers) exchange(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteProblem(w, httpx.NewProblem(http.StatusInternalServerError, httpx.CodeInternal, ""))
 		return
 	}
-	if old := httpx.SessionToken(r); old != "" {
+	if old := httpx.SessionToken(r, h.Guard.Secure(r)); old != "" {
 		_ = h.Sessions.EndSession(r.Context(), old)
 	}
 	httpx.SetSessionCookie(w, token, h.Sessions.Now(), h.Sessions.AbsoluteExpiry(sess), h.Guard.Secure(r))

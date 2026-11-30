@@ -173,7 +173,7 @@ func sessionOf(s domain.Session, u domain.User) sessionJSON {
 // startSession ends the browser's previous session (rotation), starts a
 // new one and sets its cookie.
 func (h *Handlers) startSession(w http.ResponseWriter, r *http.Request, u domain.User) (domain.Session, error) {
-	if old := httpx.SessionToken(r); old != "" {
+	if old := httpx.SessionToken(r, h.Guard.Secure(r)); old != "" {
 		_ = h.Auth.EndSession(r.Context(), old)
 	}
 	token, sess, err := h.Auth.StartSession(r.Context(), u.ID, httpx.Source(r), r.UserAgent())

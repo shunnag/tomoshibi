@@ -57,7 +57,7 @@ func WithClientAddr(resolve func(*http.Request) string, next http.Handler) http.
 func WithSession(res SessionResolver, guard Guard, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := Principal{}
-		if token := sessionToken(r); token != "" {
+		if token := SessionToken(r, guard.Secure(r)); token != "" {
 			sess, u, err := res.Resolve(r.Context(), token)
 			switch {
 			case err == nil:
@@ -91,18 +91,23 @@ func RequireUser(w http.ResponseWriter, r *http.Request) (Principal, bool) {
 	return p, true
 }
 
-// sessionToken returns the session cookie value (the __Host- form first).
-func sessionToken(r *http.Request) string {
-	for _, name := range []string{SecureCookieName, CookieName} {
+// SessionToken returns the session cookie value of r, or "". secure is
+// Guard.Secure(r), the rule that names the cookie when it is set: then
+// only the __Host- form is read, because a plain-HTTP response for the
+// same host can plant the un-prefixed cookie (an attacker's session) in
+// the browser; otherwise the __Host- form first, then the plain one.
+func SessionToken(r *http.Request, secure bool) string {
+	names := []string{SecureCookieName, CookieName}
+	if secure {
+		names = names[:1]
+	}
+	for _, name := range names {
 		if c, err := r.Cookie(name); err == nil && c.Value != "" {
 			return c.Value
 		}
 	}
 	return ""
 }
-
-// SessionToken returns the session cookie value of r, or "".
-func SessionToken(r *http.Request) string { return sessionToken(r) }
 
 // SetSessionCookie sends the session cookie: HttpOnly, SameSite=Lax, path
 // "/", expiring at expires (the session's absolute end; the idle limit is

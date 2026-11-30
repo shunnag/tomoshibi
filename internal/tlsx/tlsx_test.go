@@ -147,7 +147,7 @@ func TestRedirectRules(t *testing.T) {
 		{"device read", on, "", "GET", "/api/v2/channels/70001/data?readKey=k&n=1", "a.example.org", false, 418, "", false},
 		{"device read behind extra slashes", on, "", "GET", "//api/v2/channels/70001/data", "a.example.org", false, 418, "", false},
 		{"bare /api/v2", on, "", "GET", "/api/v2", "", false, 418, "", false},
-		{"native API", on, "", "POST", "/api/t1/session", "a.example.org", false, 418, "", false},
+		{"native API is redirected", on, "", "POST", "/api/t1/session", "a.example.org", false, 308, "https://a.example.org/api/t1/session", false},
 		{"ACME challenge", on, "", "GET", "/.well-known/acme-challenge/token", "a.example.org", false, 418, "", false},
 		{"health check", on, "", "GET", "/healthz", "127.0.0.1:8080", false, 418, "", false},
 		{"UI root", on, "", "GET", "/", "a.example.org", false, 308, "https://a.example.org/", false},
@@ -182,8 +182,9 @@ func TestRedirectRules(t *testing.T) {
 
 func TestExempt(t *testing.T) {
 	for path, want := range map[string]bool{
-		"/api/v2/channels/1/data": true, "//api/v2/channels/1/data": true, "/api/v2": true, "/api": true, "/api/t1/me": true,
+		"/api/v2/channels/1/data": true, "//api/v2/channels/1/data": true, "/api/v2": true,
 		"/.well-known/acme-challenge/x": true, "/healthz": true,
+		"/api": false, "/api/t1/me": false, "//api/t1/session": false, "/api/v2x": false,
 		"/": false, "/apis": false, "/boards/1": false, "/.well-known/security.txt": false, "/healthz/x": false, "/setup": false,
 	} {
 		if Exempt(path) != want {

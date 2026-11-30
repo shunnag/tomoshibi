@@ -99,7 +99,7 @@ func (d *monitoredDevice) Ingest(ctx context.Context, r core.IngestRequest) (cor
 // actorOf resolves the session cookie of a request outside /api/t1 (the
 // legacy redirects); anonymous when there is none or it is not valid.
 func (a *App) actorOf(r *http.Request) domain.Actor {
-	token := httpx.SessionToken(r)
+	token := httpx.SessionToken(r, a.native.guard.Secure(r)) // --- fix-auth: the cookie rule of /api/t1 ---
 	if token == "" {
 		return domain.Actor{}
 	}

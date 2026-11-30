@@ -121,9 +121,9 @@ func TestDeviceAPIOverTLS(t *testing.T) {
 	}
 }
 
-// TestHTTPSRules: plain-HTTP UI requests get 308 to https, /healthz and
-// the APIs do not; HTTPS UI responses carry HSTS when enabled; the session
-// cookie is Secure (with the __Host- name) on HTTPS only.
+// TestHTTPSRules: plain-HTTP UI and native-API requests get 308 to https,
+// /healthz and the device API do not; HTTPS UI responses carry HSTS when
+// enabled; the session cookie is Secure (with the __Host- name).
 func TestHTTPSRules(t *testing.T) {
 	_, plain, secure := tlsTestApp(t)
 	client := &http.Client{
@@ -153,7 +153,7 @@ func TestHTTPSRules(t *testing.T) {
 	if r := do("GET", "http://"+plain+"/boards/1?x=2", ""); r.StatusCode != http.StatusPermanentRedirect || r.Header.Get("Location") != "https://127.0.0.1/boards/1?x=2" {
 		t.Errorf("plain UI: %d %q", r.StatusCode, r.Header.Get("Location"))
 	}
-	for _, path := range []string{"/healthz", "/api/t1/me"} {
+	for _, path := range []string{"/healthz", "/api/v2/channels/70001/data?n=1"} {
 		if r := do("GET", "http://"+plain+path, ""); r.StatusCode == http.StatusPermanentRedirect || r.Header.Get("Strict-Transport-Security") != "" {
 			t.Errorf("plain %s: %d HSTS %q", path, r.StatusCode, r.Header.Get("Strict-Transport-Security"))
 		}
@@ -165,19 +165,11 @@ func TestHTTPSRules(t *testing.T) {
 		t.Errorf("HTTPS /healthz: %d HSTS %q", r.StatusCode, r.Header.Get("Strict-Transport-Security"))
 	}
 	login := `{"email":"owner70001@example.invalid","password":"correct horse battery"}`
-	for _, tt := range []struct {
-		url, cookie string
-		secure      bool
-	}{
-		{"http://" + plain, "tomoshibi_session", false},
-		{"https://" + secure, "__Host-tomoshibi_session", true},
-	} {
-		r := do("POST", tt.url+"/api/t1/session", login)
-		cookies := r.Cookies()
-		if r.StatusCode != 200 || len(cookies) != 1 || cookies[0].Name != tt.cookie || cookies[0].Secure != tt.secure {
-			t.Errorf("login at %s: %d %v", tt.url, r.StatusCode, cookies)
-		}
+	r := do("POST", "https://"+secure+"/api/t1/session", login)
+	if cookies := r.Cookies(); r.StatusCode != 200 || len(cookies) != 1 || cookies[0].Name != "__Host-tomoshibi_session" || !cookies[0].Secure {
+		t.Errorf("login over HTTPS: %d %v", r.StatusCode, cookies)
 	}
+	// Plain-HTTP logins are redirected (TestTLSSessionRules).
 }
 
 // TestServeConnTLS: the in-process path takes a TLS connection too
