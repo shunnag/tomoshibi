@@ -9,8 +9,8 @@ and [docs/ja/quickstart-raspberrypi.md](../docs/ja/quickstart-raspberrypi.md).
 | `docker/Dockerfile` | multi-stage image: Node build of `web/`, Go cross-build (`CGO_ENABLED=0`, `time/tzdata` embedded by `cmd/tomoshibi`), distroless static runtime |
 | `docker/healthcheck/` | `tomoshibi-healthcheck`, the image's HEALTHCHECK probe (stand-in for `tomoshibi healthcheck`, DESIGN 4.3) |
 | `compose/compose.yaml` | beginner setup: one service, `80:8080`, named volume `tomoshibi-data`, `restart: unless-stopped`, `TZ=Asia/Tokyo`, bounded logs |
-| `compose/compose.https.yaml` | HTTPS overlay: adds `443:8443` and runs `serve` with `--tls-mode acme --tls-domain ${TOMOSHIBI_DOMAIN} --tls-email ${TOMOSHIBI_EMAIL}` (Let's Encrypt); `80:8080` stays for devices and the HTTP-01 challenge |
-| `compose/.env.example` | optional `.env`: `TOMOSHIBI_IMAGE` selects a published image instead of the local build; `TOMOSHIBI_DOMAIN`, `TOMOSHIBI_EMAIL` and `COMPOSE_FILE` for the HTTPS overlay |
+| `compose/compose.https.yaml` | HTTPS overlay: adds `443:8443` and the environment `TOMOSHIBI_TLS_MODE=acme`, `TOMOSHIBI_TLS_DOMAINS=${TOMOSHIBI_DOMAIN}`, `TOMOSHIBI_TLS_EMAIL=${TOMOSHIBI_EMAIL}` (Let's Encrypt); `80:8080` stays for devices and the HTTP-01 challenge |
+| `compose/.env.example` | optional `.env` (read by Compose, not passed to the server): `TOMOSHIBI_IMAGE` selects a published image instead of the local build; `TOMOSHIBI_DOMAIN`, `TOMOSHIBI_EMAIL` and `COMPOSE_FILE` for the HTTPS overlay |
 | `systemd/tomoshibi.service` | unit for the bare binary: user `tomoshibi`, `StateDirectory=tomoshibi` (`/var/lib/tomoshibi`), `AmbientCapabilities=CAP_NET_BIND_SERVICE`, sandboxing |
 
 Release tooling lives at the repository root: `.goreleaser.yaml` (archives and checksums),
@@ -25,11 +25,12 @@ packages are deferred (docs/ROADMAP.md). The cloud recipe is the Japanese guide
 - Runs as uid/gid 65532 (distroless `nonroot`); `/data` is created with that owner and mode 0700, so an
   empty named volume takes them over on first mount. A bind mount needs `chown 65532:65532`.
 - Listens on 8080 (plain HTTP, published as host port 80). Port 8443 is exposed for HTTPS, served
-  when the command adds `--tls-listen :8443` and a `--tls-mode` (the HTTPS overlay below).
-- `ENTRYPOINT /usr/local/bin/tomoshibi`, `CMD serve --listen :8080 --data /data`. The flags are explicit
-  because the binary reads no environment yet and would otherwise try port 80 first; once bootstrap
-  settings are read from `TOMOSHIBI_*` variables, move these defaults to `ENV` so that they stay
-  overridable (flags outrank the environment, DESIGN 15.1).
+  while `tls.mode` is not `off` (`TOMOSHIBI_TLS_MODE`, the HTTPS overlay below).
+- `ENTRYPOINT /usr/local/bin/tomoshibi`, `CMD serve`, with `ENV TOMOSHIBI_HTTP_LISTEN=:8080`,
+  `TOMOSHIBI_HTTP_TLS_LISTEN=:8443` and `TOMOSHIBI_STORAGE_DATA_DIR=/data` (without them the binary would
+  try port 80 first). They stay overridable: `environment:` in the Compose file, or flags in
+  `command:`, which outrank the environment (DESIGN 15.1). The offline commands find `/data` through the
+  same variable, so `--data /data` may be left out of `docker compose run --rm tomoshibi ...`.
 - `HEALTHCHECK`: `tomoshibi-healthcheck http://127.0.0.1:8080/healthz` every 30 s (start period 30 s).
 - The build stages run on the build machine's platform and cross-compile, and the runtime stage has no
   `RUN`, so `linux/amd64`, `linux/arm64` and `linux/arm/v7` build anywhere without QEMU.
@@ -56,6 +57,16 @@ make compose-down      # stop; the volume tomoshibi-data is kept ("down -v" dele
 make release-snapshot  # goreleaser release --snapshot --clean: six archives and checksums in dist/
 ```
 
+## Settings
+
+Every setting can be given as an environment variable `TOMOSHIBI_<KEY>`: the key upper-cased with `.`
+replaced by `_` (`server.public_url` is `TOMOSHIBI_SERVER_PUBLIC_URL`; lists such as `tls.domains` are
+comma-separated). Put them in the `environment:` section of `compose/compose.yaml` (samples are there)
+or of a `compose.override.yaml`; `.env` is read by Compose only. A file `/data/tomoshibi.toml` in the
+volume is read too. Settings of the admin settings page given this way are pinned (applied, shown
+read-only). `docker compose exec tomoshibi /usr/local/bin/tomoshibi config show` prints the effective
+values and where each comes from (secrets redacted). Reference: [docs/dev/settings.md](../docs/dev/settings.md).
+
 ## HTTPS overlay
 
 `compose/compose.https.yaml` turns on the built-in HTTPS listener with certificates from Let's Encrypt
@@ -71,9 +82,10 @@ docker compose -f compose.yaml -f compose.https.yaml up -d --build
 - Ports: `80:8080` from `compose.yaml` stays (devices send plain HTTP to port 80, `/api/v2` is never
   redirected, and the HTTP-01 challenge arrives there); the overlay adds `443:8443` (HTTPS and the
   TLS-ALPN-01 challenge). Both must be reachable from the internet.
-- The overlay replaces the image's `CMD` with the full `serve` command line. Plain-HTTP requests for
-  the web UI are redirected to `https://${TOMOSHIBI_DOMAIN}/` (`server.public_url` defaults to it); HSTS
-  stays off.
+- The overlay adds the TLS settings to the environment (`TOMOSHIBI_TLS_MODE=acme`,
+  `TOMOSHIBI_TLS_DOMAINS`, `TOMOSHIBI_TLS_EMAIL`, `TOMOSHIBI_HTTP_TLS_LISTEN=:8443`); the image's `CMD` stays.
+  Plain-HTTP requests for the web UI are redirected to `https://${TOMOSHIBI_DOMAIN}/` (`server.public_url`
+  defaults to it); HSTS stays off.
 - The ACME account key and the certificates are kept in the data volume (`/data/acme`, mode 0700), so
   restarts do not request new certificates; backups of the volume contain these private keys.
 - An unset `TOMOSHIBI_DOMAIN` makes Compose warn and the server stop with "tls mode acme needs at least

@@ -1773,7 +1773,7 @@ export interface components {
         SettingView: {
             key: string;
             /**
-             * @description runtime: editable here; bootstrap: set at start-up (flags, environment, tomoshibi.toml), read-only
+             * @description runtime: editable here unless pinned; bootstrap: set at start-up (flags, environment, tomoshibi.toml), read-only
              * @enum {string}
              */
             tier: "runtime" | "bootstrap";
@@ -1792,7 +1792,7 @@ export interface components {
              * @enum {string}
              */
             scope?: "channel" | "user";
-            /** @description Set in tomoshibi.toml or the environment; read-only */
+            /** @description Set at start-up (tomoshibi.toml, the environment or a flag); read-only. Always true for bootstrap values */
             pinned: boolean;
             /** @description Never shown after being set; stored encrypted */
             secret?: boolean;
@@ -1801,6 +1801,19 @@ export interface components {
             strict?: boolean | number | string | null;
             doc?: string;
             spec?: string;
+            source?: components["schemas"]["SettingSource"];
+        };
+        /** @description Where the value of a setting came from */
+        SettingSource: {
+            /**
+             * @description default; database: stored from this page; file: tomoshibi.toml; env: environment variable; flag: command-line flag
+             * @enum {string}
+             */
+            kind: "default" | "database" | "file" | "env" | "flag";
+            /** @description file: its path; env: the variable (TOMOSHIBI_...); flag: the flag (--...) */
+            name?: string;
+            /** @description file: the line of the key */
+            line?: number;
         };
         AdminChannelPage: {
             page: number;

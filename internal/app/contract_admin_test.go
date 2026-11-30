@@ -129,6 +129,12 @@ var cheap = auth.Params{MemoryKiB: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen:
 
 func newAdminEnv(t *testing.T) *adminEnv {
 	t.Helper()
+	return newAdminEnvWith(t, nil)
+}
+
+// newAdminEnvWith is newAdminEnv with options changed by opt (nil: none).
+func newAdminEnvWith(t *testing.T, opt func(*Options)) *adminEnv {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -137,8 +143,12 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	e := &adminEnv{t: t, base: base, mail: &mailbox{},
 		clock: core.NewFakeClock(time.Date(2026, 11, 30, 3, 0, 0, 0, time.UTC))}
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	e.a, err = New(t.Context(), Options{DataDir: t.TempDir(), Clock: e.clock, Logger: quiet, Version: "test",
-		PasswordParams: cheap, PublicURL: base, Mailer: e.mail})
+	o := Options{DataDir: t.TempDir(), Clock: e.clock, Logger: quiet, Version: "test",
+		PasswordParams: cheap, PublicURL: base, Mailer: e.mail}
+	if opt != nil {
+		opt(&o)
+	}
+	e.a, err = New(t.Context(), o)
 	if err != nil {
 		t.Fatal(err)
 	}

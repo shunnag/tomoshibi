@@ -63,16 +63,20 @@ COPY --from=build --chown=65532:65532 /out/rootfs/ /
 COPY LICENSE-MIT LICENSE-APACHE NOTICE THIRD_PARTY_NOTICES /usr/share/doc/tomoshibi/
 USER 65532:65532
 VOLUME ["/data"]
-# 8080: plain HTTP (published as host port 80); 8443: HTTPS with --tls-listen :8443
-# (published as host port 443; deploy/compose/compose.https.yaml).
+# 8080: plain HTTP (published as host port 80); 8443: HTTPS while tls.mode is
+# not off (published as host port 443; deploy/compose/compose.https.yaml).
 EXPOSE 8080 8443
 # The probe stands in for "tomoshibi healthcheck" (DESIGN 4.3) until the
 # server has that subcommand; see deploy/docker/healthcheck.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/usr/local/bin/tomoshibi-healthcheck", "http://127.0.0.1:8080/healthz"]
+# The container's addresses and data directory as environment variables
+# (docs/dev/settings.md): without them the binary would try port 80 first.
+# They stay overridable: environment in the Compose file, or flags, which
+# outrank the environment. The offline commands (user create, ...) find
+# /data through TOMOSHIBI_STORAGE_DATA_DIR as well.
+ENV TOMOSHIBI_HTTP_LISTEN=:8080 \
+    TOMOSHIBI_HTTP_TLS_LISTEN=:8443 \
+    TOMOSHIBI_STORAGE_DATA_DIR=/data
 ENTRYPOINT ["/usr/local/bin/tomoshibi"]
-# Explicit flags: without them the binary would try port 80 first. Once
-# bootstrap settings are read from the environment (TOMOSHIBI_HTTP_LISTEN,
-# TOMOSHIBI_STORAGE_DATA_DIR), these can move to ENV so that they stay
-# overridable.
-CMD ["serve", "--listen", ":8080", "--data", "/data"]
+CMD ["serve"]

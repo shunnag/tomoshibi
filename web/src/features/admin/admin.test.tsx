@@ -41,6 +41,55 @@ function user(role: string) {
   };
 }
 
+const settingsList = [
+  {
+    key: "read.max_rows",
+    tier: "runtime",
+    value: 5000,
+    default: 3000,
+    kind: "int",
+    min: 1,
+    pinned: true,
+    stored: false,
+    strict: 3000,
+    source: { kind: "env", name: "TOMOSHIBI_READ_MAX_ROWS" },
+  },
+  {
+    key: "quota.max_ch",
+    tier: "runtime",
+    value: 100,
+    default: 100,
+    kind: "int",
+    min: 0,
+    pinned: false,
+    stored: false,
+    strict: 8,
+    source: { kind: "default" },
+  },
+  {
+    key: "notify.allow_private",
+    tier: "runtime",
+    value: false,
+    default: false,
+    kind: "bool",
+    pinned: false,
+    stored: false,
+    strict: null,
+    source: { kind: "default" },
+  },
+  {
+    key: "http.read_timeout_s",
+    tier: "bootstrap",
+    value: 60,
+    default: 60,
+    kind: "int",
+    pinned: true,
+    stored: true,
+    strict: null,
+    source: { kind: "file", name: "/data/tomoshibi.toml", line: 3 },
+  },
+];
+
 function server(role: string) {
   return vi.fn((url: string) => {
     if (url === "/api/t1/meta") {
@@ -48,6 +97,9 @@ function server(role: string) {
     }
     if (url === "/api/t1/session") {
       return Promise.resolve(json(200, user(role)));
+    }
+    if (url === "/api/t1/admin/settings") {
+      return Promise.resolve(json(200, settingsList));
     }
     if (url.startsWith("/api/t1/admin/users")) {
       return Promise.resolve(
@@ -101,6 +153,25 @@ describe("admin pages", () => {
     expect(await screen.findByRole("heading", { name: ja.admin.usersTitle })).toBeTruthy();
     expect(await screen.findByText("a@example.invalid")).toBeTruthy();
     expect(screen.getByRole("link", { name: ja.admin.nav })).toBeTruthy();
+  });
+
+  it("shows pinned settings read-only with their source", async () => {
+    vi.stubGlobal("fetch", server("admin"));
+    renderAt("/admin/settings");
+    const note = await screen.findByTestId("pinned-read.max_rows");
+    expect(note.textContent).toContain("環境変数 TOMOSHIBI_READ_MAX_ROWS");
+    const pinned = document.getElementById("setting-read-max_rows") as HTMLInputElement;
+    const editable = document.getElementById("setting-quota-max_ch") as HTMLInputElement;
+    expect(pinned.disabled).toBe(true);
+    expect(pinned.value).toBe("5000");
+    expect(editable.disabled).toBe(false);
+    expect(screen.queryByTestId("pinned-quota.max_ch")).toBeNull();
+    expect(screen.getByText("設定元: 設定ファイル /data/tomoshibi.toml の 3 行目")).toBeTruthy();
+    // The private-target switch explains what it opens.
+    const toggle = document.getElementById("setting-notify-allow_private") as HTMLInputElement;
+    expect(toggle.type).toBe("checkbox");
+    expect(toggle.checked).toBe(false);
+    expect(screen.getByText(/Node-RED/).textContent).toContain("メタデータ");
   });
 
   it("refuses members and hides the admin menu entry", async () => {

@@ -4,16 +4,79 @@
 Tomoshibi has two tiers of settings (DESIGN 15, `internal/config`):
 
 - **Bootstrap settings** are needed before the database opens: listeners, TLS, timeouts, connection
-  limits, the data directory. Precedence: flag > environment `TOMOSHIBI_<SECTION>_<KEY>` > `<data>/tomoshibi.toml` >
-  default. Today only the flags are read; the file and the environment follow (docs/ROADMAP.md). They are
-  defined in `internal/config/bootstrap.go` (`DefaultBootstrap`).
-- **Runtime settings** are stored in the database (table `settings`) and take effect on the next request
-  without a restart. They are defined, with kind, default, range and documentation, in the registry
-  `internal/config/registry.go`.
+  limits, the data directory, logging. They take effect at start. They are defined in
+  `internal/config/bootstrap.go` (`DefaultBootstrap`).
+- **Runtime settings** are stored in the database (table `settings`), edited in the admin settings page
+  and take effect on the next request without a restart. They are defined, with kind, default, range and
+  documentation, in the registry `internal/config/registry.go`.
 
 `tomoshibi config defaults` prints every setting of both tiers with its default; the registry is the
-source of truth for runtime keys. This page explains the settings that protect the device path
-(`/api/v2`) from overload and abuse (security review M1, hardening before internet exposure).
+source of truth for runtime keys. `tomoshibi config show` prints the effective configuration (below).
+
+## Where settings come from
+
+Precedence, highest first: **flag > environment variable > file > default** (`internal/config/load.go`).
+
+- **Flags** of `tomoshibi serve` (table below; `tomoshibi serve -h`). Bootstrap settings only.
+- **Environment variables** `TOMOSHIBI_<KEY>`: the key upper-cased with `.` replaced by `_`, for example
+  `TOMOSHIBI_SERVER_PUBLIC_URL`, `TOMOSHIBI_HTTP_LISTEN`, `TOMOSHIBI_TLS_MODE`,
+  `TOMOSHIBI_NOTIFY_ALLOW_PRIVATE`. Lists (`http.listen`, `http.trusted_proxies`, `tls.domains`) are
+  comma-separated: `TOMOSHIBI_TLS_DOMAINS=a.example.org,b.example.org`. Booleans are `true`/`false`
+  (also `1`/`0`, `yes`/`no`, `on`/`off`). **An empty variable counts as unset**, so that an unset
+  `${VAR}` in a Compose file falls back to the file or the default.
+- **The file** `tomoshibi.toml` (TOML): the one named with `--config FILE` (it must exist), or else
+  `<data>/tomoshibi.toml` when it exists, where `<data>` is the data directory of `--data`,
+  `TOMOSHIBI_STORAGE_DATA_DIR` or the default. Sections and keys are those of `tomoshibi config defaults`
+  (`[http]` `listen = [":8080"]`, `[ingest]` `max_body_bytes = 4194304`); a list key also takes a single
+  string. The file in the data directory cannot set `storage.data_dir` to another directory (it was found
+  through it); use `--data`, the variable or `--config`. Relative paths are relative to the working
+  directory.
+- **Defaults** of a bare binary. The container image sets `TOMOSHIBI_HTTP_LISTEN=:8080`,
+  `TOMOSHIBI_HTTP_TLS_LISTEN=:8443` and `TOMOSHIBI_STORAGE_DATA_DIR=/data` (deploy/README.md).
+
+**Pinned runtime settings.** A runtime setting given in the file or the environment (flags exist for
+bootstrap settings only) is *pinned*: it overrides a value stored in the database (which is kept and
+applies again once the pin is removed), the admin settings page shows it read-only with its source, and
+`PATCH /admin/settings` answers `409` for it. A pinned `smtp.password` is kept in memory as given
+(only values saved in the admin page are encrypted at rest); it is never shown. The offline commands
+(`user create`, `channel ...`, `device-key add`, `export csv`) apply the pins of the environment and of
+`<data>/tomoshibi.toml` too, and find the data directory through `TOMOSHIBI_STORAGE_DATA_DIR` when
+`--data` is not given.
+
+**Errors and warnings.** Every value is parsed for its type (integer, boolean, list, enum, range of the
+registry) and the bootstrap settings are checked together (minimum timeouts, `host:port` addresses,
+CIDR prefixes, `tls.mode`, `server.public_url`, `log.*`). Any error stops the start (exit status 2)
+with one message per problem in Japanese and English that names the key, the value as given and its
+source: the file and line, the environment variable or the flag, for example
+`http.read_timeout_s = "10" (environment variable TOMOSHIBI_HTTP_READ_TIMEOUT_S): must be at least 30`.
+Secret values are never quoted. **Unknown keys** in the file (with their line) and unknown `TOMOSHIBI_`
+variables are logged as warnings and ignored; the variables of the Compose files (`TOMOSHIBI_IMAGE`,
+`TOMOSHIBI_DOMAIN`, `TOMOSHIBI_EMAIL`) and of the tests (`TOMOSHIBI_BIN`, `TOMOSHIBI_PERF`,
+`TOMOSHIBI_TEST_LOOPBACK_TARGETS`) are not settings and are not reported. Settings without effect in this
+version (`admin.listen`, `log.access`, `setup.admin_email`, `setup.admin_password_file`) warn when set.
+An address of `http.listen` or `http.tls_listen` given by flag, variable or file is explicit: when it
+cannot be bound the server stops instead of falling back to `:8080` or `:8443`.
+
+**`tomoshibi config show [--config FILE] [serve flags]`** prints the effective configuration as a TOML
+document with the source of every value in a comment (`# environment variable TOMOSHIBI_HTTP_LISTEN`,
+`# /data/tomoshibi.toml line 3`, `# flag --listen`, `# default`; pinned runtime settings say
+`(pinned)`). Secrets are printed as `"(redacted)"`. It does not open the database, so it works while
+the server runs; runtime settings that are not pinned show their default, and the admin settings page
+shows the stored values. In a container: `docker compose exec tomoshibi /usr/local/bin/tomoshibi config show`.
+
+## Logging and storage
+
+| Key | Flag | Default | Meaning |
+|---|---|---|---|
+| `log.level` | `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
+| `log.format` | `--log-format` | `text` | `text` (key=value) or `json` (one object per line). |
+| `storage.data_dir` | `--data` | `./tomoshibi-data` | Data directory (database, `secrets.key`, backups, certificates). |
+| `storage.sqlite_synchronous` | none | `normal` | SQLite `synchronous` mode: `normal` or `full` (slower, survives power loss of the last commits). |
+| `storage.sqlite_readers` | none | 4 | Read-only SQLite connections. |
+| `storage.engine` | none | `sqlite` | Only `sqlite` exists (PostgreSQL is deferred, docs/ROADMAP.md). |
+
+This page also explains the settings that protect the device path (`/api/v2`) from overload and abuse
+(security review M1, hardening before internet exposure).
 
 ## Bootstrap settings of the device path
 

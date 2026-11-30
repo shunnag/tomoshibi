@@ -21,24 +21,39 @@ import (
 )
 
 // settingJSON is components/schemas/SettingView: one runtime setting
-// (editable) or one bootstrap value (read-only, pinned). The value of a
-// secret setting is never sent; stored says whether one is set.
+// (editable unless pinned) or one bootstrap value (read-only, pinned). The
+// value of a secret setting is never sent; stored says whether one is set.
 type settingJSON struct {
-	Key     string   `json:"key"`
-	Tier    string   `json:"tier"`
-	Value   any      `json:"value"`
-	Default any      `json:"default"`
-	Kind    string   `json:"kind"`
-	Enum    []string `json:"enum,omitempty"`
-	Min     *int64   `json:"min,omitempty"`
-	Max     *int64   `json:"max,omitempty"`
-	Scope   string   `json:"scope,omitempty"`
-	Pinned  bool     `json:"pinned"`
-	Secret  bool     `json:"secret,omitempty"`
-	Stored  bool     `json:"stored"`
-	Strict  any      `json:"strict"`
-	Doc     string   `json:"doc,omitempty"`
-	Spec    string   `json:"spec,omitempty"`
+	Key     string     `json:"key"`
+	Tier    string     `json:"tier"`
+	Value   any        `json:"value"`
+	Default any        `json:"default"`
+	Kind    string     `json:"kind"`
+	Enum    []string   `json:"enum,omitempty"`
+	Min     *int64     `json:"min,omitempty"`
+	Max     *int64     `json:"max,omitempty"`
+	Scope   string     `json:"scope,omitempty"`
+	Pinned  bool       `json:"pinned"`
+	Secret  bool       `json:"secret,omitempty"`
+	Stored  bool       `json:"stored"`
+	Strict  any        `json:"strict"`
+	Doc     string     `json:"doc,omitempty"`
+	Spec    string     `json:"spec,omitempty"`
+	Source  sourceJSON `json:"source"`
+}
+
+// sourceJSON is components/schemas/SettingSource: where a value came from.
+type sourceJSON struct {
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+	Line int    `json:"line,omitempty"`
+}
+
+func sourceOf(s config.Source) sourceJSON {
+	if s.Kind == "" {
+		s.Kind = config.SourceDefault
+	}
+	return sourceJSON{Kind: string(s.Kind), Name: s.Name, Line: s.Line}
 }
 
 func (h *Handlers) settingViews(ctx context.Context) ([]settingJSON, error) {
@@ -55,14 +70,20 @@ func (h *Handlers) settingViews(ctx context.Context) ([]settingJSON, error) {
 	for _, s := range config.Registry {
 		v := settingJSON{Key: s.Key, Tier: "runtime", Value: snap.Value(s.Key), Default: s.Default, Kind: string(s.Kind),
 			Enum: s.Enum, Min: s.Min, Max: s.Max, Scope: string(s.Scope), Secret: s.Secret, Stored: stored[s.Key],
-			Strict: s.Strict, Doc: s.Doc, Spec: s.Spec}
+			Strict: s.Strict, Doc: s.Doc, Spec: s.Spec, Source: sourceOf(config.Source{})}
+		switch src, pinned := h.Pinned[s.Key]; {
+		case pinned:
+			v.Pinned, v.Source = true, sourceOf(src)
+		case v.Stored:
+			v.Source = sourceOf(config.Source{Kind: config.SourceDatabase})
+		}
 		if s.Secret {
 			v.Value = ""
 		}
 		out = append(out, v)
 	}
 	for _, b := range h.Bootstrap {
-		v := settingJSON{Key: b.Key, Tier: "bootstrap", Pinned: true, Stored: true, Doc: b.Doc}
+		v := settingJSON{Key: b.Key, Tier: "bootstrap", Pinned: true, Stored: true, Doc: b.Doc, Source: sourceOf(b.Source)}
 		switch x := b.Value.(type) {
 		case bool:
 			v.Kind, v.Value, v.Default = string(config.KindBool), x, x
@@ -89,7 +110,12 @@ func (h *Handlers) getSettings(w http.ResponseWriter, r *http.Request, _ httpx.P
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-func (h *Handlers) bootstrapKey(key string) bool {
+// readOnly reports whether key is set at start-up: a bootstrap value or a
+// runtime setting pinned in tomoshibi.toml or the environment.
+func (h *Handlers) readOnly(key string) bool {
+	if _, ok := h.Pinned[key]; ok {
+		return true
+	}
 	for _, b := range h.Bootstrap {
 		if b.Key == key {
 			return true
@@ -107,7 +133,8 @@ type change struct {
 
 // patchSettings stores runtime settings: a value is validated against the
 // registry, null restores the default. Every member is checked before
-// anything is written; the new values take effect at once.
+// anything is written; the new values take effect at once. Bootstrap and
+// pinned settings are read-only (409).
 func (h *Handlers) patchSettings(w http.ResponseWriter, r *http.Request, p httpx.Principal) {
 	var in map[string]any
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
@@ -126,7 +153,7 @@ func (h *Handlers) patchSettings(w http.ResponseWriter, r *http.Request, p httpx
 	for _, k := range keys {
 		def, ok := config.Lookup(k)
 		switch {
-		case h.bootstrapKey(k):
+		case h.readOnly(k):
 			pinned = append(pinned, k)
 			continue
 		case !ok:

@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
@@ -98,6 +99,9 @@ func openOffline(ctx context.Context, dir string, create bool) (*offline, error)
 		return nil, err
 	}
 	s, err := loadSettings(ctx, db)
+	if err == nil {
+		s, err = applyPins(s, abs)
+	}
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -128,6 +132,22 @@ func loadSettings(ctx context.Context, db *sqlite.DB) (config.Snapshot, error) {
 	return s, nil
 }
 
+// applyPins applies the runtime settings pinned in the environment or in
+// the data directory's tomoshibi.toml, as the server does.
+func applyPins(s config.Snapshot, dir string) (config.Snapshot, error) {
+	l, err := config.Load(config.LoadOptions{Environ: environ(),
+		Flags: []config.FlagValue{{Key: config.KeyStorageDataDir, Flag: "--data", Values: []string{dir}}}})
+	if err != nil {
+		return s, err
+	}
+	for key, p := range l.Pinned {
+		if s, err = s.With(key, p.Value); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
+}
+
 // newFlagSet returns a flag set that reports errors to stderr.
 func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
@@ -135,9 +155,17 @@ func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
 	return fs
 }
 
-// dataFlag adds --data with the server's default.
+// dataFlag adds --data with the server's default: TOMOSHIBI_STORAGE_DATA_DIR
+// when it is set, else ./tomoshibi-data.
 func dataFlag(fs *flag.FlagSet) *string {
-	return fs.String("data", config.DefaultBootstrap().Storage.DataDir, "data directory (the same as the server's --data)")
+	def := config.DefaultBootstrap().Storage.DataDir
+	name := config.EnvName(config.KeyStorageDataDir)
+	for _, kv := range environ() {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok && v != "" {
+			def = v
+		}
+	}
+	return fs.String("data", def, "data directory (the same as the server's --data; default "+name+" when set)")
 }
 
 // parseArgs parses flags placed before, between or after positional

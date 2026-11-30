@@ -80,7 +80,11 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 	s.imports = &importer.DataImports{Store: a.Store, Settings: a.Settings, Dir: filepath.Join(o.DataDir, ImportsDir),
 		Now: a.clock.Now, Log: a.log}
 	proxies := append([]string{}, o.TrustedProxies...)
-	s.admin = &admin.Handlers{Store: a.Store, Auth: n.auth, Settings: a, Reload: a.ReloadSettings, Seal: a.sealSetting,
+	pinned := make(map[string]config.Source, len(o.Pinned))
+	for k, p := range o.Pinned {
+		pinned[k] = p.Source
+	}
+	s.admin = &admin.Handlers{Store: a.Store, Auth: n.auth, Settings: a, Reload: a.ReloadSettings, Seal: a.sealSetting, Pinned: pinned,
 		Mailer: s.mailer, Backups: s.backups, DataDir: o.DataDir, FreeBytes: freeBytes, Version: o.Version,
 		Started: a.clock.Now(), Clock: a.clock, Log: a.log,
 		Bootstrap: []admin.BootstrapValue{
@@ -94,6 +98,11 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 			{Key: "http.max_connections_per_ip", Value: int64(o.MaxConnectionsPerIP), Doc: "Connections per client address; 0 = no limit."},
 			{Key: "http.trusted_proxies", Value: proxies, Doc: "Reverse proxies whose X-Forwarded-For is trusted."},
 		}}
+	for i, b := range s.admin.Bootstrap {
+		if src, ok := o.Sources[b.Key]; ok {
+			s.admin.Bootstrap[i].Source = src
+		}
+	}
 	return s
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
 	"github.com/shunnag/tomoshibi/internal/auth"
 	"github.com/shunnag/tomoshibi/internal/backup"
+	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/core"
 	"github.com/shunnag/tomoshibi/internal/domain"
 	"github.com/shunnag/tomoshibi/internal/mailer"
@@ -26,6 +27,8 @@ type BootstrapValue struct {
 	Key   string
 	Value any // bool, int64, string or []string
 	Doc   string
+	// Source is where the value came from; the zero value is the default.
+	Source config.Source
 }
 
 // Handlers serves the administrator endpoints. Every route requires a
@@ -39,7 +42,10 @@ type Handlers struct {
 	Reload func(context.Context) error
 	// Seal encrypts the value of a setting marked Secret before it is
 	// stored (DESIGN 11.4).
-	Seal      func(plain string) (string, error)
+	Seal func(plain string) (string, error)
+	// Pinned are the runtime settings given in tomoshibi.toml or the
+	// environment, with their source: they cannot be changed here.
+	Pinned    map[string]config.Source
 	Mailer    mailer.Mailer
 	Backups   *backup.Manager
 	Bootstrap []BootstrapValue

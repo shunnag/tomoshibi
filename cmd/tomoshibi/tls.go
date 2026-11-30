@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,15 +23,6 @@ import (
 // bound (port 443 needs privileges on many systems), as :8080 does for 80.
 const fallbackTLSListen = ":8443"
 
-// tlsFlags are the serve flags of the HTTPS listener: http.tls_listen and
-// the [tls] section (docs/dev/settings.md).
-type tlsFlags struct {
-	mode, email, cert, key, listen, acmeDirectory *string
-	redirectUI, hsts                              *bool
-	domains                                       domainFlag
-	listenSet                                     bool
-}
-
 // domainFlag collects repeated --tls-domain flags; empty values are
 // ignored, so that an unset variable in a Compose file ends in the clear
 // "needs at least one domain" error instead of a flag syntax error.
@@ -47,60 +37,51 @@ func (d *domainFlag) Set(s string) error {
 	return nil
 }
 
-func addTLSFlags(fs *flag.FlagSet, def config.Bootstrap) *tlsFlags {
-	f := &tlsFlags{domains: append(domainFlag(nil), def.TLS.Domains...)}
-	f.mode = fs.String("tls-mode", def.TLS.Mode,
-		"HTTPS listener: off, acme (Let's Encrypt), files (--tls-cert and --tls-key, re-read on SIGHUP) or selfsigned (LAN; browsers warn)")
-	fs.Var(&f.domains, "tls-domain",
-		"domain of the certificate; repeat for several (acme: DNS names, the first is the main one; selfsigned: names or IP addresses)")
-	f.email = fs.String("tls-email", def.TLS.Email, "contact e-mail address of the ACME account (optional)")
-	f.cert = fs.String("tls-cert", def.TLS.Cert, "PEM certificate chain file (--tls-mode files)")
-	f.key = fs.String("tls-key", def.TLS.Key, "PEM private key file (--tls-mode files)")
-	f.listen = fs.String("tls-listen", def.HTTP.TLSListen,
-		"HTTPS listen address while --tls-mode is not off (the default falls back to "+fallbackTLSListen+" when it cannot be bound)")
-	f.acmeDirectory = fs.String("acme-directory", def.TLS.ACMEDirectory,
-		"ACME directory URL (default: Let's Encrypt production; e.g. its staging directory for trials)")
-	f.redirectUI = fs.Bool("tls-redirect-ui", def.TLS.RedirectUI,
-		"answer plain-HTTP web UI requests with a 308 redirect to https; /api/, ACME challenges and /healthz never are")
-	f.hsts = fs.Bool("tls-hsts", def.TLS.HSTS,
-		"send HSTS on HTTPS web UI responses (browsers then refuse plain HTTP to this host, also for browser-based senders)")
-	return f
-}
+// tlsKeys are the settings that decide the TLS mode's configuration.
+var tlsKeys = []string{"tls.mode", "tls.domains", "tls.cert", "tls.key", "tls.acme_directory"}
 
-// config returns the tlsx configuration of the parsed flags; call it after
-// fs.Parse.
-func (f *tlsFlags) config(fs *flag.FlagSet, dataDir string, logger *slog.Logger) (tlsx.Config, error) {
-	fs.Visit(func(fl *flag.Flag) {
-		if fl.Name == "tls-listen" {
-			f.listenSet = true
-		}
-	})
-	mode, err := tlsx.ParseMode(*f.mode)
+// tlsConfig returns the tlsx configuration of the [tls] settings.
+func tlsConfig(cfg *config.Loaded, dataDir string, logger *slog.Logger) (tlsx.Config, error) {
+	t := cfg.Bootstrap.TLS
+	mode, err := tlsx.ParseMode(t.Mode)
 	if err != nil {
-		return tlsx.Config{}, fmt.Errorf("--tls-mode: %w", err)
+		return tlsx.Config{}, config.Errors{cfg.Invalid("tls.mode", err.Error(), "TLS の方式が正しくありません: "+err.Error())}
 	}
-	c := tlsx.Config{Mode: mode, Domains: f.domains, Email: *f.email, CertFile: *f.cert, KeyFile: *f.key,
-		ACMEDirectory: *f.acmeDirectory, DataDir: dataDir, RedirectUI: *f.redirectUI, HSTS: *f.hsts, Log: logger}
+	c := tlsx.Config{Mode: mode, Domains: t.Domains, Email: t.Email, CertFile: t.Cert, KeyFile: t.Key,
+		ACMEDirectory: t.ACMEDirectory, DataDir: dataDir, RedirectUI: t.RedirectUI, HSTS: t.HSTS, Log: logger}
 	if err := c.Validate(); err != nil {
-		return c, err
+		// Name where the TLS settings came from.
+		var en, ja []string
+		for _, k := range tlsKeys[1:] {
+			if cfg.Explicit(k) {
+				en = append(en, k+": "+cfg.Source(k).String())
+				ja = append(ja, k+": "+cfg.Source(k).Japanese())
+			}
+		}
+		e, j := err.Error(), "TLS の設定が正しくありません: "+err.Error()
+		if len(en) > 0 {
+			e += " (" + strings.Join(en, "; ") + ")"
+			j += "（" + strings.Join(ja, "、") + "）"
+		}
+		return c, config.Errors{cfg.Invalid("tls.mode", e, j)}
 	}
-	if mode == tlsx.ModeOff && (len(f.domains) > 0 || *f.cert != "" || *f.key != "" || f.listenSet) {
-		logger.Warn("TLS options are ignored while --tls-mode is off (tls.mode)")
+	if mode == tlsx.ModeOff && (len(t.Domains) > 0 || t.Cert != "" || t.Key != "" || cfg.Explicit(config.KeyHTTPTLSListen)) {
+		logger.Warn("TLS settings are ignored while tls.mode is off")
 	}
 	return c, nil
 }
 
 // openTLSListener binds the HTTPS address. The default address falls back
-// to fallbackTLSListen with a warning; an explicit one that cannot be
-// bound is an error.
-func (f *tlsFlags) openTLSListener(stderr io.Writer) (net.Listener, error) {
-	ln, err := net.Listen("tcp", *f.listen)
-	if err == nil || f.listenSet {
+// to fallbackTLSListen with a warning; an explicit one (flag, environment
+// or file) that cannot be bound is an error.
+func openTLSListener(addr string, explicit bool, stderr io.Writer) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err == nil || explicit {
 		return ln, err
 	}
-	fmt.Fprintf(stderr, "\n*** ポート %s を使えません (%v)。HTTPS は代わりに %s で待ち受けます。\n", *f.listen, err, fallbackTLSListen)
+	fmt.Fprintf(stderr, "\n*** ポート %s を使えません (%v)。HTTPS は代わりに %s で待ち受けます。\n", addr, err, fallbackTLSListen)
 	fmt.Fprintf(stderr, "*** 画面の https への転送先はポート 443 のままです。--public-url https://<ホスト名>%s を指定するか、--tls-redirect-ui=false にしてください。\n", fallbackTLSListen)
-	fmt.Fprintf(stderr, "*** Cannot listen on %s (%v); HTTPS uses %s instead.\n", *f.listen, err, fallbackTLSListen)
+	fmt.Fprintf(stderr, "*** Cannot listen on %s (%v); HTTPS uses %s instead.\n", addr, err, fallbackTLSListen)
 	fmt.Fprintf(stderr, "*** Web UI redirects still go to port 443: set --public-url https://<host>%s or --tls-redirect-ui=false.\n\n", fallbackTLSListen)
 	return net.Listen("tcp", fallbackTLSListen)
 }

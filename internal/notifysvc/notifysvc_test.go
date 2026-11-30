@@ -179,12 +179,14 @@ func TestOutboxGivesUpAndCapsPerTarget(t *testing.T) {
 }
 
 func TestTestDeliveryAndPolicy(t *testing.T) {
-	f := newFixture(t, key, map[string]any{"notify.allow_private_targets": false})
+	f := newFixture(t, key, nil)
 	ctx := t.Context()
-	// Literal private addresses are refused at creation when the admin
-	// switched private targets off.
-	if _, err := f.svc.Create(ctx, f.owner, notifysvc.Input{Service: str("webhook"), Param: str("http://10.0.0.5/hook")}); err == nil {
-		t.Fatal("private literal accepted")
+	// Literal private addresses are refused at creation by default
+	// (notify.allow_private is off).
+	for _, u := range []string{"http://10.0.0.5/hook", "http://100.64.1.2/hook", "http://[fd12::1]/hook", "http://[::ffff:192.168.1.2]/hook"} {
+		if _, err := f.svc.Create(ctx, f.owner, notifysvc.Input{Service: str("webhook"), Param: str(u)}); err == nil {
+			t.Fatalf("private literal %s accepted", u)
+		}
 	}
 	v := f.create(notifysvc.Input{Name: str("Team"), Service: str("webhook"), Preset: str("discord"), Param: str("https://chat.example.invalid/api/webhooks/1/secret")})
 	if v.Masked != "https://chat.example.invalid/…cret" || !v.Usable {
@@ -221,6 +223,25 @@ func TestTestDeliveryAndPolicy(t *testing.T) {
 	res, err = f.svc.Test(ctx, f.owner, v.Target.ID)
 	if err != nil || res.OK || !strings.Contains(res.Detail, "disallowed") {
 		t.Fatalf("private resolution %+v %v", res, err)
+	}
+}
+
+// TestAllowPrivateTargets: with notify.allow_private on, LAN targets are
+// accepted; loopback, link-local and metadata addresses still are not.
+func TestAllowPrivateTargets(t *testing.T) {
+	f := newFixture(t, key, map[string]any{config.KeyNotifyAllowPrivate: true})
+	ctx := t.Context()
+	for _, u := range []string{"http://10.0.0.5:1880/hook", "http://192.168.1.20/node-red", "http://100.64.1.2/hook", "http://[fd12::1]/hook"} {
+		if _, err := f.svc.Create(ctx, f.owner, notifysvc.Input{Service: str("webhook"), Param: str(u)}); err != nil {
+			t.Errorf("LAN target %s refused: %v", u, err)
+		}
+	}
+	for _, u := range []string{"http://127.0.0.1/hook", "http://[::1]/hook", "http://169.254.169.254/latest/meta-data/",
+		"http://[fe80::1]/hook", "http://100.100.100.200/", "http://[fd00:ec2::254]/", "http://0.0.0.0/", "http://224.0.0.1/",
+		"http://[::ffff:169.254.169.254]/", "http://metadata.google.internal/", "http://localhost/hook"} {
+		if _, err := f.svc.Create(ctx, f.owner, notifysvc.Input{Service: str("webhook"), Param: str(u)}); err == nil {
+			t.Errorf("%s accepted", u)
+		}
 	}
 }
 

@@ -4,17 +4,23 @@
 // Command tomoshibi is the single Tomoshibi binary: a self-hosted server
 // compatible with the device API of the former Ambient service.
 //
-//	tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--write-timeout-s N]
-//	                 [--max-connections N]            run the server (default)
+//	tomoshibi [serve] [--config FILE] [--listen ADDR]... [--data DIR] [--read-timeout-s N] ...
+//	                                                  run the server (default)
 //	tomoshibi version                                 print the version
 //	tomoshibi config defaults                         print every setting with its default
+//	tomoshibi config show [--config FILE] [flags]     print the effective settings and their sources
 //	tomoshibi user create ...                         offline commands, see below
 //	tomoshibi channel create|import|list ...
 //	tomoshibi device-key add ...
 //	tomoshibi export csv ...
 //
-// serve binds every --listen address (the flag may repeat); without one it
-// binds :80 and falls back to :8080 with a loud warning when that fails.
+// Settings come from flags, environment variables TOMOSHIBI_<KEY>, the
+// file tomoshibi.toml (--config, or else <data>/tomoshibi.toml) and the
+// defaults, in this order (internal/config, docs/dev/settings.md).
+//
+// serve binds every address of http.listen (--listen may repeat); without
+// one it binds :80 and falls back to :8080 with a loud warning when that
+// fails.
 // SIGINT or SIGTERM starts a graceful shutdown (10 s); a second signal ends
 // the process at once.
 //
