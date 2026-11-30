@@ -1,0 +1,175 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+ * Copyright (c) 2026 shunnag */
+/* Gauges: one meter per field in a grid that follows the tile's shape. */
+.gauges {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-auto-rows: minmax(8rem, 1fr);
+  gap: 0.25rem;
+}
+
+.gaugeCell {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+/* Numbers: large latest values; the text scales with the tile. */
+.numbers {
+  flex: 1;
+  height: 100%;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.5rem;
+  container-type: size;
+}
+
+.number {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 0.25rem;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  text-align: center;
+}
+
+.numberName {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swatch {
+  flex: none;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: var(--swatch, var(--text-muted));
+}
+
+.numberValue {
+  font-size: clamp(1.6rem, 22cqmin, 6rem);
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.numbers[data-count="1"] .numberValue {
+  font-size: clamp(2rem, 45cqmin, 9rem);
+}
+
+.numberTime {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* List: a scrolling table with a sticky header. */
+.listWrap {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  border-radius: var(--radius);
+}
+
+.listWrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.list th,
+.list td {
+  height: var(--row-h, 2rem);
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.list th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-raised);
+  font-weight: 600;
+  text-align: center;
+}
+
+.list td.text {
+  text-align: left;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list tr.hiddenRow td {
+  color: var(--text-muted);
+  background: var(--surface-sunken);
+}
+
+.list td.flag {
+  text-align: center;
+}
+
+.spacer td {
+  padding: 0;
+  border: 0;
+  height: auto;
+}
+
+.commentCell {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.commentText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.commentCell input {
+  flex: 1;
+  min-width: 8rem;
+  padding: 0.05rem 0.3rem;
+  font-size: 0.85rem;
+}
+
+.iconButton {
+  padding: 0 0.35rem;
+  line-height: 1.4;
+  font-size: 0.8rem;
+}
+
+.listError {
+  margin: 0.25rem 0;
+  color: var(--danger);
+  font-size: 0.85rem;
+}

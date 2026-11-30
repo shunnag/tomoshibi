@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" role="img" aria-label="sample">
+  <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+  <!-- Copyright (c) 2026 shunnag. A made-up scene for the chart samples page. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7cb8e8"/>
+      <stop offset="1" stop-color="#d8ecf7"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#sky)"/>
+  <circle cx="520" cy="80" r="36" fill="#ffd45a"/>
+  <path d="M0 260 Q160 190 320 250 T640 230 V400 H0 Z" fill="#7fb069"/>
+  <path d="M0 300 Q200 250 380 300 T640 290 V400 H0 Z" fill="#5a8f4e"/>
+  <g transform="translate(150 190)">
+    <path d="M0 70 L80 10 L160 70 Z" fill="#e8eef2" stroke="#9bb1bf" stroke-width="3"/>
+    <rect x="10" y="70" width="140" height="70" fill="#f4f8fa" stroke="#9bb1bf" stroke-width="3"/>
+    <path d="M40 70 V140 M80 70 V140 M120 70 V140" stroke="#9bb1bf" stroke-width="2"/>
+  </g>
+  <g transform="translate(400 200)">
+    <rect x="-3" y="0" width="6" height="110" fill="#6b6b6b"/>
+    <rect x="-22" y="-8" width="44" height="30" rx="4" fill="#fafafa" stroke="#555" stroke-width="2"/>
+    <circle cx="12" cy="7" r="4" fill="#3aa55d"/>
+  </g>
+</svg>
