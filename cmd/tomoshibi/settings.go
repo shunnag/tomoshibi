@@ -93,7 +93,7 @@ func addServeFlags(fs *flag.FlagSet) *serveFlags {
 	fs.String("acme-directory", def.TLS.ACMEDirectory,
 		"ACME directory URL (default: Let's Encrypt production; e.g. its staging directory for trials)")
 	fs.Bool("tls-redirect-ui", def.TLS.RedirectUI,
-		"answer plain-HTTP web UI requests with a 308 redirect to https; /api/, ACME challenges and /healthz never are")
+		"answer plain-HTTP web UI and /api/t1 requests with a 308 redirect to https; /api/v2, ACME challenges and /healthz never are")
 	fs.Bool("tls-hsts", def.TLS.HSTS,
 		"send HSTS on HTTPS web UI responses (browsers then refuse plain HTTP to this host, also for browser-based senders)")
 	fs.String("log-level", def.Log.Level, "log level: debug, info, warn or error")

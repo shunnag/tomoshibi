@@ -55,6 +55,14 @@ For connections whose peer is a trusted proxy:
 
 A peer that is not trusted is always the client: its `X-Forwarded-For` is ignored.
 
+<!-- fix-auth: web throttles and public_url behind a proxy -->
+The same client address keys the web throttles (logins, setup codes, sign-up and reset mail, kiosk
+link exchanges) and is shown in the session list, so the clients of one proxy do not share a bucket.
+Set `server.public_url` to the URL people open through the proxy: while it is unset the Origin check
+trusts the Host header, the admin system page shows a warning, and the first-run setup is accepted only
+at an IP address literal, `localhost` or the host of `server.public_url`.
+<!-- end fix-auth -->
+
 Only the first request of a connection is repaired. `/api/v2` replies always close the connection, so a
 proxy that keeps upstream connections open (keep-alive pools) reuses them only for web UI requests,
 which need no repair.

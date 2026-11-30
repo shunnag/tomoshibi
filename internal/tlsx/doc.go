@@ -22,9 +22,9 @@
 //
 // The plain listener always serves everything, /api/v2 included. Handler
 // adds the optional HTTPS rules of the web UI: a 308 to https for
-// plain-HTTP UI requests (tls.redirect_ui, default on; never /api/, ACME
-// challenges or /healthz) and HSTS on HTTPS UI responses (tls.hsts,
-// default off, SPEC S-08).
+// plain-HTTP UI and native-API requests (tls.redirect_ui, default on;
+// never /api/v2, ACME challenges or /healthz) and HSTS on those HTTPS
+// responses (tls.hsts, default off, SPEC S-08).
 //
 // Dependency direction: imports golang.org/x/crypto and golang.org/x/net
 // and the standard library only.
