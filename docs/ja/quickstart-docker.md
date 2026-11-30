@@ -279,13 +279,25 @@ docker compose up -d --build
 
 Tomoshibi のデータは、Docker の「ボリューム」`tomoshibi-data` に保存されています。
 
-- バックアップは、管理画面の「管理」→「バックアップ」→「今すぐバックアップ」で作り、「ダウンロード」でパソコンに保存します。
-- 復元（バックアップから戻す）の手順は、[運用ガイドの「復元」](operations.md#docker-の場合) にあります。
+- バックアップは、管理画面の「管理」→「バックアップ」→「今すぐバックアップ」で作り、「ダウンロード」でパソコンに保存します。ダウンロードしたファイルには、データベースと、このサーバーの鍵のファイル `secrets.key` が入っています（[`secrets.key` について](operations.md#secretskey-について)）。
+- 復元（バックアップから戻す）の手順は、[運用ガイドの「復元」](operations.md#docker-の場合) にあります。今のボリュームはそのままにして、新しいボリュームに戻してから切りかえるので、途中でうまくいかなくても今のデータは消えません。
+- `docker compose down -v` でボリュームを消してから戻す、という手順は使わないでください。バックアップのファイルが壊れていたときに、データがなくなります。
 
 ## うまくいかないとき
 
 - **`port is already allocated` や `address already in use` と表示される**: ほかのソフト（Web サーバーなど）が 80 番ポートを使っています。そのソフトを止めてから、もう一度起動してください（[困ったとき](faq.md#80-番ポートが使えない)）。
-  画面を試しに見るだけなら、`compose.yaml` の `"80:8080"` を `"8080:8080"` に変えると、<http://localhost:8080/> で開けます。ただし、デバイスからの受信には 80 番ポートが必要です。
+  画面を試しに見るだけなら、80 番の代わりに 8080 番を使えます。`compose.yaml` は書きかえずに（`git pull` のときにぶつかるため）、同じフォルダーに `compose.override.yaml` を作って次のように書き、`docker compose up -d` を実行すると、<http://localhost:8080/> で開けます。ただし、デバイスからの受信には 80 番ポートが必要です。
+
+  ```yaml
+  services:
+    tomoshibi:
+      ports: !override
+        - "8080:8080"
+  ```
+
+  - `!override` は、`compose.yaml` の `"80:8080"` をこの行で置きかえる、という意味です。付けないと、80 番も使おうとして同じエラーになります。Docker Compose 2.24 以降で使えます（`docker compose version` で確かめます）。
+  - すでに `compose.override.yaml` に `ports:` があるとき（「LAN の中で HTTPS を使う」の設定など）は、その `ports:` を `ports: !override` に変えて、`- "8080:8080"` の行を足します（`"443:8443"` の行は残します）。
+  - 80 番に戻すときは、この `ports:` の部分を消して、`docker compose up -d` を実行します。
 - **`docker compose ps` で `unhealthy` と表示される**: `docker compose logs --tail 50` でエラーの内容を確かめてください。
 - **Linux で `permission denied`（`docker.sock`）と表示される**: 次のコマンドで自分のユーザーを docker グループに入れ、いったんログアウトしてからログインし直します。
 
@@ -302,6 +314,8 @@ Tomoshibi のコンテナ、イメージ、データをすべて消します。*
 ```sh
 docker compose down -v --rmi all
 ```
+
+復元で新しいボリュームに切りかえていた場合、そのボリュームと古いボリュームは `down -v` では消えません。`docker volume rm tomoshibi-data-restored tomoshibi-data` で消します。
 
 ## 関連する手引き
 

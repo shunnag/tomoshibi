@@ -29,7 +29,7 @@ Tomoshibi のデータは、すべて 1 つのフォルダー（データディ�
 | 名前 | 中身 |
 |---|---|
 | `tomoshibi.db`（と `tomoshibi.db-wal`、`tomoshibi.db-shm`） | データベース。ユーザー、チャネル、データ、ボード、通知先など |
-| `secrets.key` | このサーバーの鍵。通知先の設定やメールのパスワードは、この鍵で暗号化して保存しています |
+| `secrets.key` | このサーバーだけの鍵のファイル。通知先の設定やメールのパスワードは、この鍵で暗号化して保存しています（[下の説明](#secretskey-について)） |
 | `tomoshibi.toml` | 設定ファイル（作った場合だけ。[4 節](#4-設定を変える環境変数設定ファイル)） |
 | `backups` | バックアップ（管理画面で作ったものと自動で作ったもの） |
 | `acme`、`tls` | HTTPS の証明書と鍵（HTTPS を使っている場合だけ） |
@@ -51,7 +51,7 @@ Tomoshibi のデータは、すべて 1 つのフォルダー（データディ�
 バックアップのファイル（`.tar.gz`）に入っているもの:
 
 - データベース（`tomoshibi.db`）
-- `secrets.key`（通知先の設定を読み出すのに必要です）
+- `secrets.key`（通知先の設定を読み出すのに必要です。[下の説明](#secretskey-について)）
 - `tomoshibi.toml`（ある場合だけ）
 
 入っていないもの: `backups` フォルダー（ほかのバックアップ）、HTTPS の証明書（`acme`、`tls`）、ログ。証明書は、復元したあとに Tomoshibi が作り直したり取り直したりします。
@@ -59,6 +59,16 @@ Tomoshibi のデータは、すべて 1 つのフォルダー（データディ�
 > **大事:** バックアップには、パスワードの元になる情報やキー、`secrets.key` が入っています。人に渡したり、誰でも見られる場所に置いたりしないでください。
 
 - サーバーの中のバックアップは、データディレクトリの `backups` フォルダーに置かれます（画面の「保存場所」に表示されます）。手動で作ったバックアップは自動では消えません。ディスクがいっぱいにならないよう、古いものは「削除」で消してください。
+
+### secrets.key について
+
+`secrets.key` は、このサーバーだけの「鍵」のファイルです。最初に起動したときに Tomoshibi が作ります。
+
+- 通知先の大事な設定（Webhook の URL、LINE のトークンなど）とメール送信のパスワードは、この鍵でかぎをかけて（暗号化して）データベースに入れています。
+- データベースを戻しても、同じ `secrets.key` がないと、かぎをかけた設定だけは読み出せません。通知先が「使えません」になり、URL やトークン、メールのパスワードを入れ直すことになります（[復元したあとに確かめること](#復元したあとに確かめること)）。ログイン、チャネルとキー、データ、ボードは、鍵がなくても使えます。
+- データベース（`tomoshibi.db`）だけをコピーして戻すと、鍵がないので、Tomoshibi は新しい鍵を作ります。新しい鍵では、前の設定は読み出せません。
+- 管理画面のバックアップ（`.tar.gz`）には、`secrets.key` もいっしょに入っています。バックアップのファイルを丸ごと保管していれば、別に保存する必要はありません。
+- 鍵とデータベースがそろうと、通知先の設定を読み出せます。バックアップのファイルは、人に渡さないでください。
 
 ### 自動バックアップ
 
@@ -80,9 +90,16 @@ Tomoshibi は、はじめから毎日、自動でバックアップを作りま�
 
 ```sh
 docker compose stop
-docker run --rm -v tomoshibi-data:/data:ro -v "${PWD}:/backup" alpine:3 tar czf /backup/tomoshibi-full.tar.gz -C /data .
+docker run --name tomoshibi-copy -v tomoshibi-data:/data:ro alpine:3 tar czf /tmp/tomoshibi-full.tar.gz -C /data .
+docker cp tomoshibi-copy:/tmp/tomoshibi-full.tar.gz tomoshibi-full.tar.gz
+docker rm tomoshibi-copy
 docker compose start
+tar tzf tomoshibi-full.tar.gz
 ```
+
+- 2 行目でコンテナの中にコピーを作り、3 行目の `docker cp` で今いるフォルダーに取り出します。
+- 最後の行で、ファイルの一覧（`./tomoshibi.db` など）が表示されれば、読めるファイルができています。
+- [復元](#docker-の場合) でボリュームを切りかえたあとは、2 行目の `tomoshibi-data` を、今使っているボリュームの名前（`tomoshibi-data-restored` など）に置きかえます。
 
 **プログラム単体（systemd）**（ホームフォルダーに `tomoshibi-full.tar.gz` ができます）:
 
@@ -104,6 +121,8 @@ sudo systemctl start tomoshibi
 2. 復元のコマンド `tomoshibi backup restore` で、バックアップをデータディレクトリに戻す
 3. サーバーを起動する
 
+Docker では、サーバーを止めずに新しいボリュームへ戻してから切りかえます（[Docker の場合](#docker-の場合)）。
+
 > **注意:** 復元すると、データはバックアップを作った時点に戻ります。バックアップのあとに届いたデータや、あとで変えた設定は戻りません。
 > 今のデータは、別の名前のフォルダーにして残します（下の説明）。大事なデータが残っていないか、先に確かめてください。
 
@@ -118,29 +137,115 @@ tomoshibi backup restore --from <バックアップ> --data <データディレ�
 - `--from` には、管理画面や自動バックアップの `.tar.gz` のファイル、データベースのファイル（`tomoshibi.db`）、または `tomoshibi.db` が入ったフォルダー（展開したバックアップなど。`secrets.key` と `tomoshibi.toml` が同じフォルダーにあれば、いっしょに戻します）を指定します。
 - コマンドは、戻す前にバックアップを読んで確かめます（壊れたファイルや、データベースでないファイルは戻しません）。古いバージョンのバックアップは、今のバージョンの形に書きかえて戻します。
 - `--data` のデータディレクトリがないか空のときは、そこに戻します。今のデータが入っているときは、`--force` を付けたときだけ入れかえます。そのとき、**今のデータは消さずに、同じ場所の `.tomoshibi-restore-`（Windows では `.tomoshibi-previous-`）で始まる名前のフォルダーに残し**、その場所を「復元前のデータ / Previous data:」の行に表示します。うまく動いたことを確かめてから消してください。
+- `--force` で入れかえるときは、今までのバックアップ（`backups` フォルダー。バックアップのファイルには入っていません）と設定（設定ファイル `tomoshibi.toml`。バックアップのファイルに入っていないとき）を、復元したデータディレクトリに引き継ぎます。
 - サーバーが動いているあいだは、「データディレクトリ … は使用中です」と表示して何もしません。先にサーバーを止めます。
-- バックアップには `backups` フォルダー（ほかのバックアップ）は入っていません。今までのバックアップは、残した復元前のデータのフォルダーの中にあります。
-- 「サーバーを止めて丸ごとコピーする」方法で作った `tomoshibi-full.tar.gz` は、このコマンドでは戻せません（証明書などのファイルも入っているため）。下の「手作業で戻す」の手順で戻します。
+- 「サーバーを止めて丸ごとコピーする」方法で作った `tomoshibi-full.tar.gz` は、このコマンドでは戻せません（証明書などのファイルも入っているため）。下の「手作業で戻す」の手順（Docker では「丸ごとコピー（`tomoshibi-full.tar.gz`）を戻すとき」）で戻します。
 
-Docker では、データディレクトリがボリュームそのものなので、このコマンドでは入れかえられません。下の「Docker の場合」の手順で戻します。
+Docker では、データディレクトリがボリュームそのものなので、このコマンドでボリュームを入れかえることはできません。下の「Docker の場合」の手順で、このコマンドを使って新しいボリュームに戻してから切りかえます。
 
 ### Docker の場合
 
-Docker では、ボリュームの中身を手作業で入れかえます。`tomoshibi-backup.tar.gz`（または `tomoshibi-full.tar.gz`）を `deploy/compose` フォルダーに置き、そのフォルダーで次のコマンドを順に実行します。
+Docker では、**今のデータのボリューム（`tomoshibi-data`）には手を触れずに**、バックアップを新しいボリューム `tomoshibi-data-restored` に戻します。新しいボリュームで正しく起動することを確かめてから切りかえ、古いボリュームは、消してよいと決めるまで残しておきます。途中でうまくいかなくても、今のデータはそのまま残ります。
+
+`tomoshibi-backup.tar.gz` を `deploy/compose` フォルダーに置き、そのフォルダーで、次の 1〜6 を順に実行します。コマンドは、Mac・Linux のターミナルでも、Windows の PowerShell でも同じです（違うところは書いてあります）。
+
+#### 1. バックアップのファイルを確かめる
 
 ```sh
-docker compose down -v
-docker compose up --no-start
-docker run --rm -v tomoshibi-data:/data -v "${PWD}:/backup:ro" alpine:3 sh -c "tar xzf /backup/tomoshibi-backup.tar.gz -C /data && chown -R 65532:65532 /data && chmod 700 /data"
-docker compose start
+tar tzf tomoshibi-backup.tar.gz
 ```
 
-1. 1 行目で、コンテナと**今のデータ（ボリューム）を消します**。
-2. 2 行目で、空のボリュームとコンテナを作ります（まだ起動しません）。
-3. 3 行目で、バックアップを展開します。`chown` は、ファイルの持ち主を Tomoshibi のコンテナのユーザー（番号 65532）にする設定です。**省略しないでください。** 省略すると、Tomoshibi がデータベースを読めずに起動できません。
-4. 4 行目で起動します。
+`tomoshibi.db` と `secrets.key`（設定ファイルがあれば `tomoshibi.toml` も）が表示されれば、ファイルは読めます。
+エラー（`Unexpected EOF`、`Truncated input file`、`not in gzip format` など）が出たときや、何も表示されないときは、ファイルが壊れているか、別のファイルです。**ここで止めて**、管理画面からもう一度ダウンロードしてください。
+ファイルの大きさは、Mac・Linux では `ls -l tomoshibi-backup.tar.gz`、Windows では `dir tomoshibi-backup.tar.gz` で見られます。`tar` は Windows 10 以降に入っています。
 
-Windows では PowerShell で実行します（コマンドプロンプトでは `${PWD}` が使えません）。
+#### 2. 新しいボリュームを作り、ファイルを入れる
+
+```sh
+docker volume create tomoshibi-data-restored
+docker create --name tomoshibi-restore -v tomoshibi-data-restored:/restore alpine:3 sh -c "chown -R 65532:65532 /restore && chmod 700 /restore"
+docker cp tomoshibi-backup.tar.gz tomoshibi-restore:/restore/backup.tar.gz
+docker start -a tomoshibi-restore
+docker rm tomoshibi-restore
+```
+
+- 1 行目で、新しい空のボリュームを作ります。今のボリューム `tomoshibi-data` は変わりません。
+- 2〜5 行目で、バックアップのファイルを新しいボリュームにコピーし、持ち主を Tomoshibi のコンテナのユーザー（番号 65532）にします。ボリュームの名前、コンテナの番号と名前だけが表示され、エラーが出なければ成功です。
+- `docker cp` は、パソコンのファイルを Docker に直接送ります。`-v "${PWD}:/backup"` のようにフォルダーをコンテナと共有する方法は、Docker がそのフォルダーを見られないとき（Mac の Colima や、共有するフォルダーを決めている Docker Desktop など）、エラーにならずに空のフォルダーになるので、ここでは使いません。
+
+#### 3. 復元のコマンドで戻す
+
+```sh
+docker compose run --rm --no-deps -v tomoshibi-data-restored:/restore tomoshibi backup restore --from /restore/backup.tar.gz --data /restore/data
+```
+
+- 復元のコマンド（[上の説明](#復元のコマンド)）を、Tomoshibi のイメージで動かします。動いている Tomoshibi は止めなくてかまいません。
+- `復元先 / Restored directory: /restore/data` と表示されれば成功です。
+- `エラー / error:` と表示されたときは、ここで止めます。今のボリュームは変わっていません。
+
+#### 4. 戻したファイルを新しいボリュームのいちばん上に移す
+
+```sh
+docker run --rm -v tomoshibi-data-restored:/restore alpine:3 sh -c "mv /restore/data/* /restore/ && rmdir /restore/data && rm /restore/backup.tar.gz && ls -l /restore"
+```
+
+最後に `secrets.key` と `tomoshibi.db`（と `tomoshibi.toml`）が表示されれば成功です。
+
+続けて、今のボリュームにある今までのバックアップ（`backups`）と HTTPS の証明書（`acme`、`tls`）を、新しいボリュームにコピーしておきます（バックアップのファイルには入っていないためです）。ないものは飛ばします。証明書をコピーしておくと、証明書を取り直したり作り直したりせずにすみます。
+
+```sh
+docker run --rm -v tomoshibi-data:/old:ro -v tomoshibi-data-restored:/new alpine:3 sh -c 'cd /old && for d in backups acme tls; do if [ -d $d ]; then cp -a $d /new/; fi; done; ls -l /new'
+```
+
+#### 5. 新しいボリュームに切りかえる
+
+`deploy/compose` フォルダーの `compose.override.yaml` に、次の 4 行を書きます。ファイルがないときは新しく作り、あるとき（ポート番号や HTTPS の設定など）は、いちばん下に書き足します。`volumes:` は、行の先頭から書きます（`services:` の中には入れません）。
+
+```yaml
+volumes:
+  tomoshibi-data:
+    name: tomoshibi-data-restored
+    external: true
+```
+
+Windows ではメモ帳で編集し、「ファイルの種類」を「すべてのファイル」にしてから `compose.override.yaml` という名前で保存します。
+`.env` に `COMPOSE_FILE` を書いている場合（HTTPS の設定）は、`compose.override.yaml` が自動では読み込まれません。`COMPOSE_FILE` の行の最後に `:compose.override.yaml`（Windows では `;compose.override.yaml`）を足してください。
+
+切りかえて、起動したことを確かめます。
+
+```sh
+docker compose up -d
+docker compose ps
+```
+
+- `docker compose up -d` で、Tomoshibi が新しいボリュームで起動し直します。`volume "tomoshibi-data" carries the compose label ... it is left untouched` という注意が出ることがあります。古いボリュームには手を付けずに残した、という意味なので、気にしなくてかまいません。
+- `STATUS` の欄が `Up ... (healthy)` になれば正常です（30 秒ほどかかります）。
+
+#### 6. 確かめて、古いボリュームをどうするか決める
+
+[復元したあとに確かめること](#復元したあとに確かめること) を確かめます。
+
+- **うまくいかないとき:** `compose.override.yaml` から 5 で書いた 4 行を消して `docker compose up -d` を実行すると、今までのボリューム（`tomoshibi-data`）のデータで起動します。
+- **うまくいったとき:** `compose.override.yaml` の 4 行は、そのまま残します。消すと、Tomoshibi は古いボリュームで起動します。
+- 古いボリューム `tomoshibi-data` は残っています。しばらく様子を見て、いらないと決めたら、次のコマンドで消します。**消したボリュームは元に戻せません。**
+
+  ```sh
+  docker volume rm tomoshibi-data
+  ```
+
+- もう一度復元するときは、新しいボリュームに別の名前（例: `tomoshibi-data-restored2`）を使います。手順の中の `tomoshibi-data-restored` をその名前に、4 の `tomoshibi-data:/old:ro` の `tomoshibi-data` を今使っているボリュームの名前（`tomoshibi-data-restored`）に置きかえます。
+
+#### 丸ごとコピー（`tomoshibi-full.tar.gz`）を戻すとき
+
+[サーバーを止めて丸ごとコピーする](#サーバーを止めて丸ごとコピーする) で作ったファイルは、復元のコマンドでは戻せません。1 の代わりに `tar tzf tomoshibi-full.tar.gz` で確かめ（`./tomoshibi.db` と `./secrets.key` が表示されれば読めます）、2〜4 の代わりに次のコマンドで新しいボリュームに展開してから、5 と 6 を同じように行います。今までのバックアップや証明書もファイルに入っているので、4 のコピーはいりません。
+
+```sh
+docker volume create tomoshibi-data-restored
+docker create --name tomoshibi-restore -v tomoshibi-data-restored:/restore alpine:3 sh -c "tar xzf /restore/full.tar.gz -C /restore && rm /restore/full.tar.gz && chown -R 65532:65532 /restore && chmod 700 /restore && ls -l /restore"
+docker cp tomoshibi-full.tar.gz tomoshibi-restore:/restore/full.tar.gz
+docker start -a tomoshibi-restore
+docker rm tomoshibi-restore
+```
 
 ### プログラム単体（systemd）の場合
 
@@ -157,7 +262,7 @@ sudo systemctl start tomoshibi
 1. 2 行目で復元します。今のデータは `/var/lib/.tomoshibi-restore-123456789` のような名前のフォルダーに残り、その名前が「復元前のデータ / Previous data:」の行に表示されます。
 2. 3 行目と 4 行目で、ファイルの持ち主を Tomoshibi のユーザー（`tomoshibi`）にします。**省略しないでください。** 省略すると、Tomoshibi がデータベースを読めずに起動できません。
 
-うまく動いたことを確かめたら、表示された復元前のデータのフォルダーを消せます（名前は表示されたものに置きかえます）。
+うまく動いたことを確かめたら、表示された復元前のデータのフォルダーを消せます。消す前に、今までのバックアップが引き継がれていることを `sudo ls /var/lib/tomoshibi/backups` で確かめます。フォルダーの名前は、表示されたものに置きかえます。
 
 ```sh
 sudo rm -r /var/lib/.tomoshibi-restore-123456789
@@ -193,7 +298,7 @@ Tomoshibi のウィンドウで `Ctrl` + `C` を押して止めます。
 .\tomoshibi.exe serve --data .\tomoshibi-data
 ```
 
-今のデータは、同じフォルダーの `.tomoshibi-previous-` で始まる名前のフォルダーに残ります（名前は「復元前のデータ / Previous data:」の行に表示されます）。うまく動いたことを確かめたら、エクスプローラーで消せます。Mac や Linux でプログラムを直接起動している（systemd を使わない）場合も、`.\tomoshibi.exe` を `./tomoshibi` にして、同じコマンドで戻せます（今のデータは `.tomoshibi-restore-` で始まる名前のフォルダーに残ります）。
+今のデータは、同じフォルダーの `.tomoshibi-previous-` で始まる名前のフォルダーに残ります（名前は「復元前のデータ / Previous data:」の行に表示されます）。うまく動いたことと、`tomoshibi-data` の `backups` フォルダーに今までのバックアップがあることを確かめたら、エクスプローラーで消せます。Mac や Linux でプログラムを直接起動している（systemd を使わない）場合も、`.\tomoshibi.exe` を `./tomoshibi` にして、同じコマンドで戻せます（今のデータは `.tomoshibi-restore-` で始まる名前のフォルダーに残ります）。
 
 #### 手作業で戻す
 
@@ -369,7 +474,7 @@ services:
 作ったら `docker compose up -d` で反映します。この例では、画面の左上に表示されるサーバーの名前が変わり、「管理」→「設定」の「サーバーの名前」は読み取り専用になります。
 
 - `compose.yaml` の `environment:` にも、よく使う設定の例が `#` 付きで書かれています。
-- コンテナの中で待ち受けるポート（8080 と 8443）とデータの場所（`/data`）は、イメージの中の環境変数で決まっています。これらは変えないでください。パソコン側のポートを変えるときは、`ports:` の左側の番号を変えます。
+- コンテナの中で待ち受けるポート（8080 と 8443）とデータの場所（`/data`）は、イメージの中の環境変数で決まっています。これらは変えないでください。パソコン側のポートを変えるときは、`compose.override.yaml` に `ports: !override` を書きます（[Docker で始める](quickstart-docker.md#うまくいかないとき)）。
 - HTTPS の追加設定（`compose.https.yaml`）は、`.env` の `TOMOSHIBI_DOMAIN` などを、`TOMOSHIBI_TLS_DOMAINS` などの環境変数にして渡します。`.env` に書いた変数は、そのままでは Tomoshibi に渡りません。
 - すでに `compose.override.yaml` があるときは、同じファイルの `tomoshibi:` の下に `environment:` を書き足します。
 
