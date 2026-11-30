@@ -58,6 +58,22 @@ export function DataMonitorsPage() {
     return x ? targetLabel(x, t) : t.monitorForm.noTarget;
   };
   const error = save.error ?? del.error;
+  // A switch shows the requested state at once, until the change is saved.
+  const [requested, setRequested] = useState<Record<string, boolean>>({});
+  const switching = (ch: number, index: number): boolean | undefined =>
+    requested[String(ch) + "/" + String(index)];
+  const toggle = (ch: number, index: number, active: boolean) => {
+    const key = String(ch) + "/" + String(index);
+    setRequested((r) => ({ ...r, [key]: active }));
+    save.mutate(
+      { ch, index, body: { active } },
+      {
+        onSettled: () => {
+          setRequested((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== key)));
+        },
+      },
+    );
+  };
 
   return (
     <section>
@@ -115,16 +131,12 @@ export function DataMonitorsPage() {
                             <input
                               type="checkbox"
                               role="switch"
-                              checked={r.active}
-                              aria-checked={r.active}
+                              checked={switching(c.channel, r.index) ?? r.active}
+                              aria-checked={switching(c.channel, r.index) ?? r.active}
                               aria-label={fmt(t.dataMonitors.switchLabel, { name, n })}
                               disabled={save.isPending}
                               onChange={(e) => {
-                                save.mutate({
-                                  ch: c.channel,
-                                  index: r.index,
-                                  body: { active: e.target.checked },
-                                });
+                                toggle(c.channel, r.index, e.target.checked);
                               }}
                             />
                             <span className={r.active && r.notified ? styles.warn : styles.badge}>

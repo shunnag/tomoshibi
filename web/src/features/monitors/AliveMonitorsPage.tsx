@@ -40,6 +40,22 @@ export function AliveMonitorsPage() {
     return x ? targetLabel(x, t) : t.monitorForm.noTarget;
   };
   const error = put.error ?? del.error;
+  // The switch shows the requested state at once, until the change is saved.
+  const [requested, setRequested] = useState<Record<number, boolean>>({});
+  const switching = (ch: number): boolean | undefined => requested[ch];
+  const toggle = (ch: number, active: boolean) => {
+    setRequested((r) => ({ ...r, [ch]: active }));
+    put.mutate(
+      { ch, body: { active } },
+      {
+        onSettled: () => {
+          setRequested((r) =>
+            Object.fromEntries(Object.entries(r).filter(([k]) => k !== String(ch))),
+          );
+        },
+      },
+    );
+  };
 
   return (
     <section>
@@ -94,12 +110,12 @@ export function AliveMonitorsPage() {
                         <input
                           type="checkbox"
                           role="switch"
-                          checked={a.active}
-                          aria-checked={a.active}
+                          checked={switching(c.channel) ?? a.active}
+                          aria-checked={switching(c.channel) ?? a.active}
                           aria-label={fmt(t.aliveMonitors.switchLabel, { name })}
                           disabled={put.isPending}
                           onChange={(e) => {
-                            put.mutate({ ch: c.channel, body: { active: e.target.checked } });
+                            toggle(c.channel, e.target.checked);
                           }}
                         />
                         {a.notified && (
