@@ -146,7 +146,7 @@ test("chart samples: every chart type in the light and the dark theme", async ({
       throw new Error("no box");
     }
     // 08:00 of 24 hours, where the sample has a comment.
-    await page.mouse.move(b.x + 40 + (b.width - 76) * (8 / 24), b.y + b.height / 2);
+    await page.mouse.move(b.x + 34 + (b.width - 76) * (8 / 24), b.y + b.height / 2);
     await page.waitForTimeout(300);
     await box.screenshot({ path: path.join(shots, "23-line-tooltip.png") });
   });
