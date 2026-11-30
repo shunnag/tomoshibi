@@ -359,7 +359,10 @@ func TestCloseWriteDuringStalledWrite(t *testing.T) {
 	start := time.Now()
 	_ = c.(*Conn).CloseWrite()
 	select {
-	case <-wrote:
+	case err := <-wrote:
+		if err == nil {
+			t.Error("the stalled write succeeded")
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("stalled write not ended by CloseWrite")
 	}
