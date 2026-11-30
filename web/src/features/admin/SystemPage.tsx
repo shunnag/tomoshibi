@@ -29,6 +29,7 @@ export function SystemPage() {
     <AdminPage title={t.admin.systemTitle} lead={t.admin.systemLead}>
       {sys.isPending && <Loading />}
       {sys.isError && <Alert>{errorMessage(t, sys.error)}</Alert>}
+      {s?.publicUrlWarning && <Alert>{t.admin.publicUrlWarning}</Alert>}
       {s && (
         <dl className={styles.facts}>
           <dt>{t.admin.sysVersion}</dt>

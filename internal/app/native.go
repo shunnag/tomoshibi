@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shunnag/tomoshibi/internal/api"
@@ -47,6 +50,11 @@ type nativeServices struct {
 	// guard holds the cookie rule (Guard.Secure) for requests outside
 	// /api/t1 that read the session cookie (legacy redirects).
 	guard httpx.Guard
+	// publicURL is server.public_url ("" while unset); exposed records
+	// that a listener other hosts can reach is served without it.
+	publicURL  string
+	exposed    atomic.Bool
+	exposeWarn sync.Once
 	// --- end fix-auth ---
 }
 
@@ -62,7 +70,7 @@ func (a *App) newNative(o Options) (http.Handler, error) {
 	}
 	n := &a.native
 	n.dataDir = o.DataDir
-	n.guard = guard // --- fix-auth ---
+	n.guard, n.publicURL = guard, o.PublicURL // --- fix-auth ---
 	n.auth = auth.New(a.Store, a, a.clock, auth.Options{Params: o.PasswordParams, Log: a.log, SetupDone: a.setupDone})
 	n.channels = core.NewChannels(a.Store, a, a.clock, a.log)
 	n.points = core.NewPoints(a.Store, a, a.clock, a.log)
@@ -94,6 +102,43 @@ func (a *App) newNative(o Options) (http.Handler, error) {
 	// --- end fix-auth ---
 	return api.New(deps), nil
 }
+
+// --- fix-auth: public_url warning ---
+
+// noteListener records a listener passed to Serve. While server.public_url
+// is unset the origin rule compares Origin with the request's own Host, so
+// a page on a DNS-rebinding domain is same-origin with the instance: when
+// other hosts can reach a listener, a warning is logged once and the admin
+// system page shows it (publicUrlWarning).
+func (a *App) noteListener(addr net.Addr) {
+	n := &a.native
+	if n.publicURL != "" || addr == nil || !reachable(addr) {
+		return
+	}
+	n.exposed.Store(true)
+	n.exposeWarn.Do(func() {
+		a.log.Warn("server.public_url is not set although other hosts can reach this server; set it to the URL people "+
+			"open (until then the origin rule trusts the Host header, and the setup is accepted only at an IP address or localhost)",
+			"listen", addr.String())
+	})
+}
+
+// reachable reports whether a listener on addr can be reached from other
+// hosts: any address but a loopback one (an unspecified address listens
+// on every interface).
+func reachable(addr net.Addr) bool {
+	if t, ok := addr.(*net.TCPAddr); ok {
+		return !t.IP.IsLoopback()
+	}
+	ap, err := netip.ParseAddrPort(addr.String())
+	return err == nil && !ap.Addr().IsLoopback()
+}
+
+// publicURLWarning reports whether the admin system page warns that
+// server.public_url is unset on a listener other hosts can reach.
+func (a *App) publicURLWarning() bool { return a.native.exposed.Load() }
+
+// --- end fix-auth ---
 
 // SetupCode returns the one-time setup code while the instance has no
 // active administrator (needed = true), and arms it for POST /setup. The

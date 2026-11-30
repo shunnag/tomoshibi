@@ -35,6 +35,9 @@ type systemJSON struct {
 	LastBackup    *string `json:"lastBackup"`
 	Started       string  `json:"started"`
 	UptimeSeconds int64   `json:"uptimeSeconds"`
+	// --- fix-auth ---
+	PublicURLWarning bool `json:"publicUrlWarning"`
+	// --- end fix-auth ---
 }
 
 // dirBytes sums the sizes of the regular files below dir.
@@ -75,6 +78,9 @@ func (h *Handlers) system(w http.ResponseWriter, r *http.Request, _ httpx.Princi
 			f := int64(min(free, uint64(1<<63-1)))
 			out.FreeBytes = &f
 		}
+	}
+	if h.PublicURLWarning != nil { // --- fix-auth ---
+		out.PublicURLWarning = h.PublicURLWarning()
 	}
 	if h.Backups != nil {
 		out.BackupDir = h.Backups.Dir()

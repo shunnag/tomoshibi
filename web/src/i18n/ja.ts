@@ -78,6 +78,8 @@ export const ja = {
     submitting: "作成中…",
     wrongCode: "セットアップコードが正しくありません。",
     alreadyDone: "セットアップはすでに完了しています。ログインしてください。",
+    wrongHost:
+      "このアドレスではセットアップできません。サーバーの IP アドレス（例: http://192.168.1.10/setup）か localhost でこのページを開くか、server.public_url を設定してください。",
   },
   login: {
     title: "ログイン",
@@ -838,6 +840,8 @@ export const ja = {
     resultRejected: "取り込めません",
     systemTitle: "システム",
     systemLead: "バージョンや、データの量と保存場所を確認できます。",
+    publicUrlWarning:
+      "server.public_url が設定されていません。このサーバーはほかの機器からも接続できるため、利用者が開く URL（例: http://tomoshibi.example.invalid）を server.public_url に設定してください。設定するまでは、ブラウザが送るホスト名をそのまま信用します。",
     sysVersion: "バージョン",
     sysUptime: "起動からの時間",
     uptimeValue: "{d} 日 {h} 時間 {m} 分",

@@ -60,6 +60,11 @@ type Handlers struct {
 	Started   time.Time
 	Clock     core.Clock
 	Log       *slog.Logger
+	// --- fix-auth ---
+	// PublicURLWarning reports that server.public_url is unset while a
+	// listener other hosts can reach is served (nil = never).
+	PublicURLWarning func() bool
+	// --- end fix-auth ---
 }
 
 // Register adds the routes to r.

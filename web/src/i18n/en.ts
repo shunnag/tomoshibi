@@ -77,6 +77,8 @@ export const en: Messages = {
     submitting: "Creating…",
     wrongCode: "The setup code is not correct.",
     alreadyDone: "The setup is already complete. Please log in.",
+    wrongHost:
+      "The setup cannot be completed at this address. Open this page at the server's IP address (for example http://192.168.1.10/setup) or at localhost, or set server.public_url.",
   },
   login: {
     title: "Log in",
@@ -837,6 +839,8 @@ export const en: Messages = {
     resultRejected: "Not imported",
     systemTitle: "System",
     systemLead: "Version, amount of data and where it is stored.",
+    publicUrlWarning:
+      "server.public_url is not set although other devices can reach this server. Set it to the URL people open (for example http://tomoshibi.example.invalid); until then the server trusts the host name the browser sends.",
     sysVersion: "Version",
     sysUptime: "Running for",
     uptimeValue: "{d} d {h} h {m} min",

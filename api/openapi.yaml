@@ -4596,6 +4596,9 @@ components:
             - type: "null"
         clockSkewWarning:
           type: "boolean"
+        publicUrlWarning:
+          type: "boolean"
+          description: "server.public_url is unset while the server listens on an address other hosts can reach"
       required: ["version", "schema"]
       additionalProperties: false
     Backup:

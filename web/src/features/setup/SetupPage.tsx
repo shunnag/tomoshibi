@@ -64,6 +64,8 @@ export function SetupPage() {
     alert = t.setup.wrongCode;
   } else if (setup.error instanceof ApiError && setup.error.code === "setup_done") {
     alert = t.setup.alreadyDone;
+  } else if (setup.error instanceof ApiError && setup.error.code === "setup_host") {
+    alert = t.setup.wrongHost;
   } else if (setup.error) {
     alert = errorMessage(t, setup.error);
   }

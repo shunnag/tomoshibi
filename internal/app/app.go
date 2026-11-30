@@ -284,6 +284,7 @@ func (a *App) ReloadSettings(ctx context.Context) error {
 // connections of trusted proxies. Serve may run on several listeners at
 // once.
 func (a *App) Serve(l net.Listener) error {
+	a.noteListener(l.Addr()) // --- fix-auth: public_url warning ---
 	err := a.srv.Serve(a.conns.Listener(l, wire.Options{Direct: true}))
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil

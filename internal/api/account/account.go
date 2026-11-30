@@ -6,7 +6,10 @@ package account
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
+	"strings"
 
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
 	"github.com/shunnag/tomoshibi/internal/auth"
@@ -207,7 +210,46 @@ func required(members map[string]*string) error {
 	return nil
 }
 
+// --- fix-auth: setup host ---
+
+// CodeSetupHost is the problem code of a setup refused for its Host.
+const CodeSetupHost = "setup_host"
+
+// setupHostAllowed reports whether the first-run setup may be completed at
+// the host r names: an IP address literal, localhost (or a name below
+// .localhost) or the host of server.public_url. While public_url is unset
+// the origin rule compares Origin with the request's own Host, so a page
+// on a DNS-rebinding domain would be same-origin with this instance; such
+// a name is none of these. Together with the guard (Origin or
+// Sec-Fetch-Site, when sent, must be same-origin) the setup is same-origin
+// with a known host.
+func (h *Handlers) setupHostAllowed(r *http.Request) bool {
+	host := r.Host
+	if hp, _, err := net.SplitHostPort(host); err == nil {
+		host = hp
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")), ".")
+	switch {
+	case host == "":
+		return false
+	case host == "localhost" || strings.HasSuffix(host, ".localhost"):
+		return true
+	case h.Guard.PublicURL != nil && strings.EqualFold(h.Guard.PublicURL.Hostname(), host):
+		return true
+	}
+	_, err := netip.ParseAddr(host)
+	return err == nil
+}
+
+// --- end fix-auth ---
+
 func (h *Handlers) setup(w http.ResponseWriter, r *http.Request) {
+	if !h.setupHostAllowed(r) { // --- fix-auth ---
+		httpx.WriteProblem(w, httpx.NewProblem(http.StatusForbidden, CodeSetupHost,
+			"complete the setup at the server's IP address (for example http://192.0.2.10/setup), at localhost, "+
+				"or at the host of server.public_url"))
+		return
+	}
 	var in setupRequest
 	if err := httpx.DecodeJSON(w, r, &in); err != nil {
 		httpx.WriteError(w, r, err)

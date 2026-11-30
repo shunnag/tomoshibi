@@ -1932,6 +1932,8 @@ export interface components {
             tls?: string;
             lastBackup?: string | null;
             clockSkewWarning?: boolean;
+            /** @description server.public_url is unset while the server listens on an address other hosts can reach */
+            publicUrlWarning?: boolean;
         };
         Backup: {
             name: string;
