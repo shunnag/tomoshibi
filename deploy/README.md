@@ -51,6 +51,7 @@ docker/build-push-action v7.4.0.
 
 ```sh
 make docker            # docker build -f deploy/docker/Dockerfile -t tomoshibi:dev .
+make container-smoke   # smoke test of tomoshibi:dev: /healthz, transport vectors, seeded vectors over TCP
 make compose-up        # docker compose -f deploy/compose/compose.yaml up -d --build
 make compose-down      # stop; the volume tomoshibi-data is kept ("down -v" deletes it)
 make release-snapshot  # goreleaser release --snapshot --clean: six archives and checksums in dist/
