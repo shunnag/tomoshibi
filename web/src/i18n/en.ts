@@ -889,6 +889,8 @@ export const en: Messages = {
     duplicate:
       "This file is already imported into this channel. Undo that import first to import it again.",
     tooLarge: "The file is too large (64 MiB at most).",
+    noRoom:
+      "Too many files are waiting to be imported, or the server is short of free disk space. Commit or discard the imports you are reviewing, then try again.",
     unreadable: "The file cannot be read: {detail}",
   },
   // --- end m3-admin ---

@@ -56,14 +56,28 @@ func IsUpload(r *http.Request) bool {
 // maxZoneBytes bounds the zone member of the upload form.
 const maxZoneBytes = 64
 
+// codeInsufficientStorage is the problem code of a refused upload when
+// the import directory or its volume has no room (507).
+const codeInsufficientStorage = "insufficient_storage"
+
+// busyRetryAfter is the Retry-After of a busy answer (429), in seconds.
+const busyRetryAfter = "5"
+
 func problem(w http.ResponseWriter, r *http.Request, err error) {
 	var tl *importer.TooLargeError
 	var ce *importer.ConflictError
+	var se *importer.SpaceError
 	switch {
 	case errors.Is(err, importer.ErrNotFound):
 		httpx.WriteError(w, r, core.ErrNotFound)
 	case errors.Is(err, importer.ErrForbidden):
 		httpx.WriteError(w, r, core.ErrForbidden)
+	case errors.Is(err, importer.ErrBusy):
+		w.Header().Set("Retry-After", busyRetryAfter)
+		httpx.WriteProblem(w, httpx.NewProblem(http.StatusTooManyRequests, httpx.CodeRateLimited,
+			"another import of this account is in progress, or the server is busy with imports; try again shortly"))
+	case errors.As(err, &se):
+		httpx.WriteProblem(w, httpx.NewProblem(http.StatusInsufficientStorage, codeInsufficientStorage, se.Reason))
 	case errors.As(err, &tl):
 		httpx.WriteProblem(w, httpx.NewProblem(http.StatusRequestEntityTooLarge, httpx.CodeTooLarge,
 			fmt.Sprintf("the file is larger than %d MiB", tl.Max>>20)))
@@ -150,7 +164,8 @@ func batchID(r *http.Request) (int64, error) {
 }
 
 // upload reads the multipart form (members file and zone, in any order),
-// stages the file and answers its preview.
+// stages the file and answers its preview. The account's import slot is
+// taken, and the room for the file checked, before the body is read.
 func (h *Handlers) upload(w http.ResponseWriter, r *http.Request) {
 	p, ok := httpx.RequireUser(w, r)
 	if !ok {
@@ -169,6 +184,12 @@ func (h *Handlers) upload(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteProblem(w, httpx.NewProblem(http.StatusUnsupportedMediaType, httpx.CodeUnsupportedMediaType, "send the file as multipart/form-data"))
 		return
 	}
+	end, err := h.Imports.Begin(p.Actor, true)
+	if err != nil {
+		problem(w, r, err)
+		return
+	}
+	defer end()
 	r.Body = http.MaxBytesReader(w, r.Body, importer.MaxUploadBytes+1<<20)
 	mr, err := r.MultipartReader()
 	if err != nil {

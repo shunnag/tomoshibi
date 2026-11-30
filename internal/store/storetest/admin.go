@@ -94,4 +94,32 @@ func testImportBatchLifecycle(t *testing.T, open Opener) {
 	if err := s.Imports().DeleteBatch(ctx(t), b.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("DeleteBatch twice: %v", err)
 	}
+	// PreviewBatches lists the previews only; deleting the channel removes
+	// every batch of it.
+	p, err := s.Imports().CreateBatch(ctx(t), domain.ImportBatch{UserID: ch.UserID, Channel: ch.ID, SHA256: []byte("preview"), Filename: "p.csv", Created: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Imports().CreateBatch(ctx(t), domain.ImportBatch{UserID: ch.UserID, Channel: ch.ID, SHA256: []byte("committed"), Filename: "c.csv", Created: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Imports().Commit(ctx(t), c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.Imports().PreviewBatches(ctx(t)); err != nil || len(list) != 1 || list[0].ID != p.ID || list[0].UserID != ch.UserID ||
+		!list[0].Created.Equal(now) || list[0].State != domain.ImportPreview {
+		t.Fatalf("PreviewBatches = %+v, %v", list, err)
+	}
+	if err := s.Channels().Delete(ctx(t), ch.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{p.ID, c.ID} {
+		if _, err := s.Imports().Batch(ctx(t), id); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("batch %d of the deleted channel: %v", id, err)
+		}
+	}
+	if list, err := s.Imports().PreviewBatches(ctx(t)); err != nil || len(list) != 0 {
+		t.Fatalf("PreviewBatches after the channel was deleted = %+v, %v", list, err)
+	}
 }

@@ -365,6 +365,9 @@ func (c channels) Delete(ctx context.Context, id int64) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM points WHERE ch = ?", id); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM import_batches WHERE ch = ?", id); err != nil {
+			return err
+		}
 		return mustAffect(tx.ExecContext(ctx, "DELETE FROM channels WHERE id = ?", id))
 	})
 }

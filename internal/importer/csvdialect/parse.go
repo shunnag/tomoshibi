@@ -52,14 +52,43 @@ type RowError struct {
 	Msg  string
 }
 
-// Parse reads records incrementally. Invalid data records are reported in
-// Errors. A bad header, an I/O error or an exceeded row limit fails the import.
+// Parse reads records incrementally and collects them. Invalid data
+// records are reported in Errors. A bad header, an I/O error or an exceeded
+// row limit fails the import.
 func Parse(r io.Reader, opt Options) (*Result, error) {
+	var result Result
+	h, err := Scan(r, opt, func(row Row) error {
+		result.Rows = append(result.Rows, row)
+		return nil
+	}, func(e RowError) error {
+		result.Errors = append(result.Errors, e)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	result.Dialect, result.Fields = h.Dialect, h.Fields
+	return &result, nil
+}
+
+// Header is what Scan read from the header record.
+type Header struct {
+	Dialect string
+	Fields  []string
+}
+
+// Scan reads records incrementally like Parse, but hands each data row to
+// row and each rejected record to bad in file order instead of collecting
+// them, so that a caller can read a large file in constant memory. An
+// error returned by either callback stops the scan and is returned. A bad
+// header, an I/O error or an exceeded row limit (rows and rejected records
+// together) fail the scan.
+func Scan(r io.Reader, opt Options, row func(Row) error, bad func(RowError) error) (Header, error) {
 	if r == nil {
-		return nil, errors.New("CSV input is nil")
+		return Header{}, errors.New("CSV input is nil")
 	}
 	if opt.MaxRows < 0 {
-		return nil, errors.New("MaxRows must be nonnegative")
+		return Header{}, errors.New("MaxRows must be nonnegative")
 	}
 	if opt.MaxRows == 0 {
 		opt.MaxRows = 100_000
@@ -73,7 +102,7 @@ func Parse(r io.Reader, opt Options) (*Result, error) {
 	const bom = "\xef\xbb\xbf"
 	prefix, err := in.Peek(len(bom))
 	if err != nil && err != io.EOF {
-		return nil, err
+		return Header{}, err
 	}
 	if string(prefix) == bom {
 		_, _ = in.Discard(len(bom))
@@ -83,41 +112,49 @@ func Parse(r io.Reader, opt Options) (*Result, error) {
 	reader.FieldsPerRecord = -1 // the original exporter omitted empty comments
 	header, err := reader.Read()
 	if err != nil {
-		return nil, fmt.Errorf("reading CSV header: %w", err)
+		return Header{}, fmt.Errorf("reading CSV header: %w", err)
 	}
 	layout, err := parseHeader(header)
 	if err != nil {
-		return nil, err
+		return Header{}, err
 	}
-	result := &Result{Dialect: layout.dialect, Fields: layout.fields}
+	h := Header{Dialect: layout.dialect, Fields: layout.fields}
 	if layout.comment {
 		lines.commentColumn = layout.fixed
 	}
 	reader.ReuseRecord = true
+	records := 0
 	for {
 		lines.first = true
 		record, err := reader.Read()
 		if err == io.EOF {
-			return result, nil
+			return h, nil
 		}
 		var csvErr *csv.ParseError
 		if err != nil && !errors.As(err, &csvErr) {
-			return nil, err
+			return Header{}, err
 		}
-		if len(result.Rows)+len(result.Errors) == opt.MaxRows {
-			return nil, fmt.Errorf("CSV exceeds MaxRows (%d)", opt.MaxRows)
+		if records == opt.MaxRows {
+			return Header{}, fmt.Errorf("CSV exceeds MaxRows (%d)", opt.MaxRows)
 		}
+		records++
 		if csvErr != nil {
-			result.Errors = append(result.Errors, RowError{Line: csvErr.StartLine, Msg: csvErr.Error()})
+			if err := bad(RowError{Line: csvErr.StartLine, Msg: csvErr.Error()}); err != nil {
+				return Header{}, err
+			}
 			continue
 		}
-		row, err := layout.parseRow(record, rules)
+		parsed, err := layout.parseRow(record, rules)
 		if err != nil {
 			line, _ := reader.FieldPos(0)
-			result.Errors = append(result.Errors, RowError{Line: line, Msg: err.Error()})
+			if err := bad(RowError{Line: line, Msg: err.Error()}); err != nil {
+				return Header{}, err
+			}
 			continue
 		}
-		result.Rows = append(result.Rows, row)
+		if err := row(parsed); err != nil {
+			return Header{}, err
+		}
 	}
 }
 
