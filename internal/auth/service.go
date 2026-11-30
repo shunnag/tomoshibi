@@ -100,8 +100,11 @@ type Service struct {
 	failedNames *Throttle
 	known       knownClients
 	// Kiosk-link exchanges (kiosk.go): per link and per source prefix.
+	// kioskMu serialises the checks, the new session and the counts, so
+	// that exchanges sent at once cannot all pass the checks.
 	kioskLinks   *rate
 	kioskSources *rate
+	kioskMu      sync.Mutex
 	// --- end last-auth ---
 
 	dummyOnce sync.Once
@@ -165,6 +168,23 @@ func (s *Service) accountCounter(u domain.User, lower string) (*Throttle, string
 	return s.failedNames, "name:" + lower
 }
 
+// loginGate refuses a login while the account-wide count holds and the
+// client prefix is not known to the account (*ThrottledError).
+func (s *Service) loginGate(ctx context.Context, counter *Throttle, key string, userID int64, prefix string) error {
+	wait := counter.Wait(key)
+	if wait <= 0 {
+		return nil
+	}
+	known, err := s.knownClient(ctx, userID, prefix)
+	if err != nil {
+		return err
+	}
+	if !known {
+		return &ThrottledError{RetryAfter: wait}
+	}
+	return nil
+}
+
 // knownClient reports whether the client prefix started a session of the
 // account before: remembered in memory (knownClients), or the address of
 // one of the account's live sessions. An address without an account
@@ -216,16 +236,21 @@ func (s *Service) verify(ctx context.Context, phc, password string) (bool, error
 		return false, err
 	}
 	defer s.release()
+	return s.verifyHeld(phc, password), nil
+}
+
+// verifyHeld is verify for a caller that holds a hashing slot.
+func (s *Service) verifyHeld(phc, password string) bool {
 	if phc != "" {
 		ok, err := VerifyPassword(phc, password)
 		if err == nil {
-			return ok, nil
+			return ok
 		}
 		s.log.Warn("unreadable password hash in the database", "err", err)
 	}
 	s.dummyOnce.Do(func() { s.dummy = HashPassword("tomoshibi dummy password", s.params) })
 	_, _ = VerifyPassword(s.dummy, password)
-	return false, nil
+	return false
 }
 
 // HashPassword hashes password with the service's parameters (for
@@ -280,22 +305,29 @@ func (s *Service) Login(ctx context.Context, email, password, source string) (do
 		return domain.User{}, err
 	}
 	// --- last-auth: account-wide throttle, before the verification ---
+	// The throttles are checked again, and the failure counted, while a
+	// hashing slot is held: attempts sent at once cannot all pass the
+	// checks before the first failures are counted (at most the slots
+	// overshoot a limit).
 	counter, key := s.accountCounter(u, lower)
-	if wait := counter.Wait(key); wait > 0 {
-		known, kerr := s.knownClient(ctx, u.ID, prefix)
-		if kerr != nil {
-			return domain.User{}, kerr
-		}
-		if !known {
-			return domain.User{}, &ThrottledError{RetryAfter: wait}
-		}
+	if err := s.loginGate(ctx, counter, key, u.ID, prefix); err != nil {
+		return domain.User{}, err
 	}
+	if err := s.acquire(ctx); err != nil {
+		return domain.User{}, err
+	}
+	gerr := throttled(s.accounts, acct, s.sources, src)
+	if gerr == nil {
+		gerr = s.loginGate(ctx, counter, key, u.ID, prefix)
+	}
+	if gerr != nil {
+		s.release()
+		return domain.User{}, gerr
+	}
+	ok := s.verifyHeld(u.PasswordHash, password)
 	// --- end last-auth ---
-	ok, verr := s.verify(ctx, u.PasswordHash, password)
-	if verr != nil {
-		return domain.User{}, verr
-	}
 	if err != nil || !ok || u.State != domain.UserActive {
+		defer s.release() // --- last-auth ---
 		s.accounts.Fail(acct)
 		s.sources.Fail(src)
 		if n := counter.Fail(key); u.ID != 0 && n%failedLoginReport == 0 {
@@ -308,6 +340,7 @@ func (s *Service) Login(ctx context.Context, email, password, source string) (do
 		return domain.User{}, ErrInvalidCredentials
 	}
 	s.accounts.Reset(acct)
+	s.release() // --- last-auth ---
 	now := s.clock.Now()
 	s.known.remember(u.ID, prefix, now) // --- last-auth ---
 	if u2, err := s.store.Users().Update(ctx, u.ID, store.UserPatch{LastLogin: &now}); err == nil {

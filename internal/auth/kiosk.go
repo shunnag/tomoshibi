@@ -121,8 +121,10 @@ func (s *Service) ExchangeKioskToken(ctx context.Context, token, source string) 
 		return fail()
 	}
 	// --- last-auth ---
+	s.kioskMu.Lock()
+	defer s.kioskMu.Unlock()
 	linkKey := strconv.FormatInt(link.ID, 10)
-	if wait := s.kioskLinks.Wait(linkKey); wait > 0 {
+	if wait := max(s.kioskSources.Wait(key), s.kioskLinks.Wait(linkKey)); wait > 0 {
 		return "", domain.Session{}, &ThrottledError{RetryAfter: wait}
 	}
 	if err := s.kioskRoom(ctx, link.BoardID, kioskLinkMark+linkKey, sourcePrefix(source), now); err != nil {
