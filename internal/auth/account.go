@@ -154,13 +154,15 @@ func (s *Service) Signup(ctx context.Context, email, password, locale, source st
 	if err := s.mailThrottled(source, email); err != nil {
 		return Issued{}, err
 	}
+	// Hash first, also for a registered address, so that the time taken
+	// does not tell whether the address exists (S-05).
+	hash, err := s.hash(ctx, password)
+	if err != nil {
+		return Issued{}, err
+	}
 	if _, err := s.store.Users().ByEmail(ctx, email); err == nil {
 		return Issued{}, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
-		return Issued{}, err
-	}
-	hash, err := s.hash(ctx, password)
-	if err != nil {
 		return Issued{}, err
 	}
 	if locale != "en" {

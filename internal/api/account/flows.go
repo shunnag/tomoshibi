@@ -39,14 +39,18 @@ func (h *Handlers) mailLink(path string) string {
 	return u.Scheme + "://" + u.Host + path
 }
 
-// send mails text in the background of the request; a failure is logged
-// and does not change the answer (identical answers, S-05).
+// send mails text after the answer, so that neither the time taken nor a
+// delivery failure tells whether an address is registered (S-05); a
+// failure is logged.
 func (h *Handlers) send(ctx context.Context, to, subject, text string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	if err := h.Mailer.Send(ctx, mailer.Message{To: []string{to}, Subject: subject, Text: text}); err != nil {
-		h.log().Warn("account e-mail not sent", "subject", subject, "err", err)
-	}
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := h.Mailer.Send(ctx, mailer.Message{To: []string{to}, Subject: subject, Text: text}); err != nil {
+			h.log().Warn("account e-mail not sent", "subject", subject, "err", err)
+		}
+	}()
 }
 
 // requireAll reports every member that is missing (sorted by name).

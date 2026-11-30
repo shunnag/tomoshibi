@@ -91,19 +91,23 @@ func (m *mailbox) count() int {
 	return len(m.msgs)
 }
 
-// token returns the link token of the last message to to for path.
+// token returns the link token of the last message to to for path,
+// waiting a little: account e-mail is sent after the answer.
 func (m *mailbox) token(t *testing.T, to, path string) string {
 	t.Helper()
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	re := regexp.MustCompile(regexp.QuoteMeta(path) + `\?t=([0-9a-f]{64})`)
-	for i := len(m.msgs) - 1; i >= 0; i-- {
-		if m.msgs[i].To[0] != to {
-			continue
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		m.mu.Lock()
+		for i := len(m.msgs) - 1; i >= 0; i-- {
+			if m.msgs[i].To[0] != to {
+				continue
+			}
+			if mm := re.FindStringSubmatch(m.msgs[i].Text); mm != nil {
+				m.mu.Unlock()
+				return mm[1]
+			}
 		}
-		if mm := re.FindStringSubmatch(m.msgs[i].Text); mm != nil {
-			return mm[1]
-		}
+		m.mu.Unlock()
 	}
 	t.Fatalf("no %s link mailed to %s", path, to)
 	return ""
