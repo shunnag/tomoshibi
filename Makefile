@@ -209,9 +209,9 @@ release-snapshot:
 # e2e tour (web/e2e/screenshots/tour, written by "make e2e") into
 # docs/images/, scaled down.
 DOCS_MD := README.md CONTRIBUTING.md CLEANROOM.md SECURITY.md docs deploy clients compat-tests
-DOCS_IMAGES := 01-setup 10-channels 12-channel-settings 14-import-dialog 15-device-keys 21-board \
-	22-board-edit 24-chart-wizard-step2 26-share 30-board-390 31-menu-390 41-monitors-data 42-notify \
-	62-admin-import 64-admin-backups 85-kiosk
+DOCS_IMAGES := 01-setup 10-channels 14-import-dialog 15-device-keys 21-board 22-board-edit \
+	23-chart-wizard-step1 24-chart-settings 26-share 31-menu-390 41-monitors-data 42-notify \
+	62-admin-import 64-admin-backups
 
 .PHONY: docs-links restore-proof docs-images
 

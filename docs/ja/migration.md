@@ -1,124 +1,91 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # Ambient からの移行
 
-> **下書き（プレビュー版向け）です。** 「（準備中）」と書いた手順は、まだできあがっていない機能に関わるもので、今は使えません。
-
 今まで Ambient にデータを送っていたデバイスやプログラムを、自分で動かす Tomoshibi に送るようにする手順です。
 今までのチャネル番号とキー（ライトキー、リードキーなど）を Tomoshibi に取り込めば、多くのデバイスはプログラムを書きかえずに、そのまま使い続けられます。
+
+> Tomoshibi は Ambient の運営会社とは関係のない、非公式のプロジェクトです。
 
 コマンドは、そのままコピーして貼り付けて使えます。
 例に出てくるチャネル番号 `70001`、キー、メールアドレス `taro@example.com`、IP アドレス `192.168.1.10` は説明用の値です。自分の値に置きかえてください。
 
 手順の流れ:
 
-1. [Tomoshibi を起動する](#1-tomoshibi-を起動する)
-2. [ユーザーを作り、チャネルを取り込む](#2-ユーザーを作りチャネルを取り込む)
-3. [デバイスの送信先を Tomoshibi に向ける](#3-デバイスの送信先を-tomoshibi-に向ける)
-4. [データが届いているか確かめる](#4-データが届いているか確かめる)
-5. [データを CSV ファイルに書き出す](#5-データを-csv-ファイルに書き出す)
+1. [Tomoshibi を起動して管理者を作る](#1-tomoshibi-を起動して管理者を作る)
+2. [今までのチャネルの情報を集める](#2-今までのチャネルの情報を集める)
+3. [管理画面で、同じ番号とキーで取り込む](#3-管理画面で同じ番号とキーで取り込む)
+4. [デバイスの送信先を Tomoshibi に向ける](#4-デバイスの送信先を-tomoshibi-に向ける)
+5. [データが届いているか確かめる](#5-データが届いているか確かめる)
+6. [過去のデータを取り込む（CSV がある場合）](#6-過去のデータを取り込むcsv-がある場合)
 
-## 用意するもの
+画面を使わずに、コマンドで取り込むこともできます（[別の方法: コマンドで取り込む](#別の方法-コマンドで取り込む)）。
 
-- 今まで使っていたチャネルの情報。デバイスのプログラム（Arduino のスケッチなど）や手元のメモに書いてあります。
-  - チャネル番号（チャネル ID）
-  - ライトキー（データを送るときのキー）
-  - リードキー（データを読むときのキー。わからなければ空のままでかまいません。新しく作られます）
-  - ユーザーキー（使っていた場合だけ。デバイスキーでチャネルを探す機能や、デバイスからのデータ削除に使います）
-  - デバイスキー（使っていた場合だけ。MAC アドレスなど、デバイスごとの文字列です）
-- Tomoshibi を動かすパソコンか Raspberry Pi。IP アドレスを固定しておきます（[Raspberry Pi の手引き](quickstart-raspberrypi.md#はじめに-ip-アドレスを固定する) を参照）。
+## 1. Tomoshibi を起動して管理者を作る
 
-## 1. Tomoshibi を起動する
-
-まだ Tomoshibi を動かしていなければ、次のどちらかの手引きで起動します。
+まだ Tomoshibi を動かしていなければ、次のどれかの手引きで起動し、「最初のログイン」の手順で管理者を作ります。
 
 - [Docker で Tomoshibi を始める](quickstart-docker.md)
+- [Windows で Tomoshibi を動かす](quickstart-windows.md)
 - [Raspberry Pi で Tomoshibi を動かす](quickstart-raspberrypi.md)
+- [VPS/クラウドで動かす（独自ドメイン＋HTTPS）](quickstart-vps.md)
 
-ブラウザーで `http://<Tomoshibi の IP アドレス>/healthz` を開いて `ok` と表示されれば、準備ができています。
+Tomoshibi を動かすパソコンや Raspberry Pi は、IP アドレスを固定しておきます（[Raspberry Pi の手引き](quickstart-raspberrypi.md#はじめに-ip-アドレスを固定する) を参照）。
 
-## 2. ユーザーを作り、チャネルを取り込む
+## 2. 今までのチャネルの情報を集める
 
-ユーザーの作成やチャネルの取り込みは、`tomoshibi` のコマンドで行います。
+デバイスのプログラム（Arduino のスケッチ、Python のスクリプトなど）や手元のメモから、次の情報を書き出しておきます。
 
-> **大事:** これらのコマンドは、**Tomoshibi のサーバーを止めている間だけ**使えます。
-> サーバーが動いている間は、データの保存場所をサーバーが使っているので、コマンドは次のようなエラーを表示して何もしません。
->
-> ```text
-> エラー: データディレクトリ /data は、動いている Tomoshibi サーバーが使っています。このコマンドは、サーバーを止めてから実行してください（例: docker compose stop、sudo systemctl stop tomoshibi）。…
-> ```
->
-> そのときは、サーバーを止めてから、もう一度実行してください。
-> （準備中）サーバーを動かしたままで同じことができる画面（Web の管理画面）は、これからのバージョンで用意します。
+| 情報 | 説明 | 必要かどうか |
+|---|---|---|
+| チャネル番号（チャネル ID） | 数字 | 必要 |
+| ライトキー | データを送るときのキー | 必要 |
+| リードキー | データを読むときのキー | わからなければ空欄で OK（新しく作られます） |
+| ユーザーキー | デバイスキーでチャネルを探す機能や、デバイスからのデータ削除に使っていた場合だけ | 使っていた場合 |
+| デバイスキー | MAC アドレスなど、デバイスごとの文字列（1 チャネルに 4 個まで） | 使っていた場合 |
+| データの名前 | d1〜d8 に付けていた名前（「温度」など） | なくても OK |
 
-### Docker で動かしている場合
+## 3. 管理画面で、同じ番号とキーで取り込む
 
-コマンドは、`compose.yaml` がある `deploy/compose` フォルダーの中で実行します。
+管理者でログインし、画面上の「管理」を押して、「チャネルの取り込み」を開きます。
+今まで使っていたチャネルを、同じ番号とキーのまま取り込む画面です。
 
-**1. サーバーを止めます。**
+![チャネルの取り込みの画面](../images/62-admin-import.png)
 
-```sh
-docker compose stop
-```
+### チャネルの持ち主を決める
 
-**2. 最初のユーザー（管理者）を作ります。**
+取り込んだチャネルは、誰か 1 人のアカウントのものになります（持ち主）。
 
-```sh
-docker compose run --rm tomoshibi user create --data /data --email taro@example.com --name 太郎 --password-stdin --admin
-```
+- **自分（管理者）が持ち主になる**: 自分のメールアドレスを「持ち主のメールアドレス」に入れます。
+- **ほかの人が持ち主になる**: その人のメールアドレスを入れます。アカウントがまだないときは、パスワードなしのアカウントが自動で作られます。あとで「管理」→「ユーザー」で、その人の「再設定リンク」を作って渡すと、本人がパスワードを決めてログインできます。
 
-- パスワードを 2 回聞かれます。入力した文字は画面に表示されません。8 文字以上にしてください。
-- `--data /data` は、Docker の中でのデータの保存場所です。このページの Docker のコマンドには、**必ず付けてください**。
-  実行したあとに表示される `data:` の行が `/data` になっていることを確かめてください。
-- `docker compose run --rm` は、止めているサーバーとは別に、コマンド用のコンテナを一時的に動かして、終わったら片づける、という意味です。
+先にアカウントを作っておくこともできます。「管理」→「ユーザー」→「ユーザーを追加」で、メールアドレス、パスワード（任意）、権限を入れます。今までのユーザーキーを引き継ぐときは、「ユーザーキー（任意）」に入れます。
 
-今までユーザーキーを使っていた場合は、最後に `--user-key` と今までのユーザーキーを付けます。
+### 1 件ずつ取り込む
 
-```sh
-docker compose run --rm tomoshibi user create --data /data --email taro@example.com --name 太郎 --password-stdin --admin --user-key 0a1b2c3d4e5f607182
-```
+「1 件ずつ取り込む」の欄に入力して、「取り込む」を押します。
 
-**3. チャネルを取り込みます。** 今までのチャネル番号とキーをそのまま使います。
-
-```sh
-docker compose run --rm tomoshibi channel create --data /data --owner taro@example.com --id 70001 --write-key a1b2c3d4e5f60718 --read-key b2c3d4e5f6071829 --name 温室 --field d1=温度 --field d2=湿度
-```
-
-| 指定 | 意味 |
+| 欄 | 入れるもの |
 |---|---|
-| `--owner` | チャネルの持ち主（手順 2 で作ったユーザーのメールアドレス） |
-| `--id` | 今までのチャネル番号 |
-| `--write-key` | 今までのライトキー |
-| `--read-key` | 今までのリードキー（省略すると新しく作られます） |
-| `--name` | チャネルの名前（省略できます） |
-| `--field` | データの名前。`d1=温度` のように書きます。いくつでも付けられます（省略できます） |
+| チャネル番号 | 今まで使っていた番号 |
+| 持ち主のメールアドレス | チャネルの持ち主のメールアドレス |
+| ライトキー | 今までのライトキー |
+| リードキー（任意） | 今までのリードキー。空欄なら新しく作ります |
+| チャネル名（任意） | 一覧に表示する名前 |
+| デバイスキー（任意） | 今までのデバイスキー。空白かカンマで区切って 4 つまで |
+| ユーザーキー（任意） | 持ち主が使っていたユーザーキー（使っていた場合だけ） |
+| データの名前（任意） | d1〜d8 の名前 |
 
-すでに使われているチャネル番号には取り込めません。番号を勝手に変えることもしません（エラーになります）。
-新しいチャネルを作るときは、`--id` と `--write-key` と `--read-key` を付けずに実行すると、番号とキーが新しく作られます。
+画面の下に「取り込みの結果」が表示されます。
 
-デバイスキーを使っていた場合は、チャネルごとに登録します（1 つのチャネルに 4 個まで）。
+- 「結果」が「作成」なら、取り込めています。
+- 「取り込めません」のときは、「説明」に理由が書かれています（すでに使われている番号、キーの形が正しくない、など）。直してから、もう一度「取り込む」を押します。
+- 「16 文字の 16 進数ではありません。元のキーをそのまま使うときは問題ありません。」と出ることがあります。今までのキーをそのまま入れたのなら、気にしなくてかまいません。
 
-```sh
-docker compose run --rm tomoshibi device-key add --data /data --channel 70001 AA:BB:CC:DD:EE:01
-```
+チャネル番号を Tomoshibi が勝手に変えることはありません。同じ番号のチャネルがすでにあるときは、取り込めません。
 
-**4. 取り込めたか確かめます。**
+### ファイルでまとめて取り込む
 
-```sh
-docker compose run --rm tomoshibi channel list --data /data
-```
-
-チャネル番号、持ち主、名前、ライトキー、リードキー、デバイスキーが一覧で表示されます。
-
-**5. サーバーを動かします。**
-
-```sh
-docker compose start
-```
-
-### チャネルがたくさんあるとき（CSV ファイルでまとめて取り込む）
-
-チャネルの一覧を CSV ファイルに書いて、まとめて取り込めます。
-`deploy/compose` フォルダーに `channels.csv` という名前で、次のようなファイルを作ります。
+チャネルがたくさんあるときは、一覧を CSV ファイルに書いて、まとめて取り込めます。
 1 行目は見出しで、2 行目からが 1 行に 1 チャネルです。
 
 ```csv
@@ -130,7 +97,7 @@ ch,owner,writeKey,readKey,name,d1,d2,devkeys
 | 見出し | 意味 |
 |---|---|
 | `ch` | 今までのチャネル番号（必須） |
-| `owner` | 持ち主のメールアドレス（必須。先に `user create` で作っておきます） |
+| `owner` | 持ち主のメールアドレス（必須） |
 | `writeKey` | 今までのライトキー（必須） |
 | `readKey` | 今までのリードキー（空なら新しく作られます） |
 | `name` | チャネルの名前 |
@@ -139,60 +106,17 @@ ch,owner,writeKey,readKey,name,d1,d2,devkeys
 
 - 文字コードは UTF-8 で保存します。Excel で作るときは「CSV UTF-8（コンマ区切り）」を選びます。
 - 使わない列（たとえば `devkeys`）は、見出しごと消してもかまいません。
+- ファイルは 60 KiB までです。大きいときは、いくつかに分けます。
 
-まず `--dry-run` を付けて、取り込める内容か確かめます。このときは何も変更しません。
+「ファイルでまとめて取り込む」の「取り込むファイル」でファイルを選び、「<ファイル名> を取り込む」を押します。
+チャネルは 1 件ずつ取り込まれます。問題のある行のチャネルだけが「取り込めません」になり、ほかのチャネルは取り込まれます。結果を見て、取り込めなかったものだけを直して取り込み直してください。
 
-```sh
-docker compose stop
-docker compose run --rm -T tomoshibi channel import --data /data --file - --dry-run < channels.csv
-```
+### 取り込めたか確かめる
 
-問題がなければ、`--dry-run` を外して取り込み、サーバーを動かします。
+持ち主のアカウントでログインし、「チャネル」を開きます。取り込んだチャネルが、同じ ID で一覧に表示されます。
+キーは「表示」を押すと確かめられます。デバイスキーは、ユーザーメニュー（画面右上の名前）の「デバイスキー」で確かめられます。
 
-```sh
-docker compose run --rm -T tomoshibi channel import --data /data --file - < channels.csv
-docker compose start
-```
-
-- `--file -` と `< channels.csv` で、ファイルの中身をコマンドに渡します。`-T` は、そのために必要な指定です。
-- Windows の PowerShell では `<` が使えないので、代わりに次のように実行します（`--dry-run` を外すときも同じ形です）。
-
-  ```sh
-  cmd /c "docker compose run --rm -T tomoshibi channel import --data /data --file - --dry-run < channels.csv"
-  ```
-
-- ファイルの中に 1 つでも問題があると、何行目のどこが問題かを表示して、**1 件も取り込みません**。直してから、もう一度実行してください。
-  途中まで取り込まれて中途半端になることはありません。
-
-### プログラム単体（systemd）で動かしている場合
-
-[Raspberry Pi の手引きの方法 B](quickstart-raspberrypi.md#方法-b-プログラム単体で動かす準備中) で動かしている場合です。
-データの保存場所は `/var/lib/tomoshibi` です。
-コマンドは、サーバーと同じユーザー `tomoshibi` で実行します（`sudo -u tomoshibi` を付けます）。
-付けずに実行すると、権限がないというエラーになるか、サーバーがデータを読めなくなることがあります。
-
-```sh
-sudo systemctl stop tomoshibi
-sudo -u tomoshibi tomoshibi user create --data /var/lib/tomoshibi --email taro@example.com --name 太郎 --password-stdin --admin
-sudo -u tomoshibi tomoshibi channel create --data /var/lib/tomoshibi --owner taro@example.com --id 70001 --write-key a1b2c3d4e5f60718 --read-key b2c3d4e5f6071829 --name 温室 --field d1=温度
-sudo -u tomoshibi tomoshibi channel list --data /var/lib/tomoshibi
-sudo systemctl start tomoshibi
-```
-
-CSV ファイルでまとめて取り込むときは、ファイルを `<` で渡します（`--file -` は「ファイルの中身を `<` で受け取る」という意味です）。
-
-```sh
-sudo systemctl stop tomoshibi
-sudo -u tomoshibi tomoshibi channel import --data /var/lib/tomoshibi --file - --dry-run < channels.csv
-sudo -u tomoshibi tomoshibi channel import --data /var/lib/tomoshibi --file - < channels.csv
-sudo systemctl start tomoshibi
-```
-
-ユーザーキーとデバイスキーの付け方は、Docker の場合と同じです（`--user-key`、`device-key add`）。
-
-自分のパソコンで `tomoshibi serve` を直接動かしている場合は、Ctrl+C でサーバーを止め、`serve` と同じ `--data` を付けてコマンドを実行します。
-
-## 3. デバイスの送信先を Tomoshibi に向ける
+## 4. デバイスの送信先を Tomoshibi に向ける
 
 デバイスに Tomoshibi へデータを送らせる方法は 3 つあります。デバイスの種類によって、使える方法が変わります。
 
@@ -203,6 +127,7 @@ sudo systemctl start tomoshibi
 | [方法 3: ルーターで古い IP アドレスを Tomoshibi に向ける](#方法-3-ルーターで古い-ip-アドレスを-tomoshibi-に向ける) | 不要 | IP アドレス `54.65.206.59` に送る古いもの（2019 年までの Arduino 公式ライブラリ、Node-RED のノードなど） |
 
 どの方法でも、Tomoshibi は **80 番ポート**で受けている必要があります（Docker の手引きどおりなら、そうなっています）。
+Windows でプログラムを直接動かしていて 8080 番ポートで動いている場合は、[Windows の手引き](quickstart-windows.md#3-80-番ポートと-8080-番ポート) を見てください。
 
 ### 方法 1: ライブラリの 1 行を変える
 
@@ -215,7 +140,8 @@ sudo systemctl start tomoshibi
 am.url = am.url.replace("ambidata.io", "192.168.1.10")
 ```
 
-`print(am.url)` で、置きかわったことを確かめられます。https で送る設定（`ssl=True`）は使わないでください。Tomoshibi はまだ HTTPS で受けられません（準備中）。
+`print(am.url)` で、置きかわったことを確かめられます。
+https で送る設定（`ssl=True`）は、Tomoshibi を独自ドメインと正式な証明書で HTTPS にしている場合（[VPS の手引き](quickstart-vps.md)）だけ使えます。その場合は、IP アドレスの代わりにドメイン名を書きます。LAN の中の Tomoshibi には、http で送ってください。
 
 **Node.js（公式ライブラリ）**: 送信先は `am.host` に入っています。
 先に `console.log(am.host)` で今の値を確かめ、同じ形のまま `ambidata.io` の部分を Tomoshibi の IP アドレスに変えます。
@@ -225,7 +151,7 @@ console.log(am.host);
 am.host = "192.168.1.10";
 ```
 
-https で送る版のライブラリは、Tomoshibi が HTTPS で受けられるようになるまで（準備中）使えません。
+https で送る版のライブラリは、Tomoshibi を独自ドメインと正式な証明書で HTTPS にしている場合だけ使えます（ホストにはドメイン名を書きます）。
 
 **Arduino（ESP32 / ESP8266 の公式ライブラリ）**: Arduino の `libraries` フォルダーにある Ambient のライブラリのファイルの中に、送信先のホスト名とポート番号を決めている定義があります。
 ファイルの中から `ambidata.io`（古い版では `54.65.206.59`）を探し、その値を Tomoshibi の IP アドレスに書きかえます。ポート番号は 80 のままにします。そのあと、スケッチを書き込み直します。
@@ -235,7 +161,7 @@ https で送る版のライブラリは、Tomoshibi が HTTPS で受けられる
 
 **Go のクライアント**: クライアントの設定で、スキームを `http`、ホストを Tomoshibi の IP アドレスにします。設定のしかたは、そのクライアントの説明を見てください。
 
-**自分で書いたプログラム、curl、Node-RED の http request ノードなど**: URL の `ambidata.io`（または `54.65.206.59`）の部分を、Tomoshibi の IP アドレスに書きかえます。https は http にします。
+**自分で書いたプログラム、curl、Node-RED の http request ノードなど**: URL の `ambidata.io`（または `54.65.206.59`）の部分を、Tomoshibi の IP アドレスに書きかえます。https は http にします（Tomoshibi を独自ドメインの HTTPS で動かしている場合は、ドメイン名にして https のままでもかまいません）。
 
 ```text
 http://192.168.1.10/api/v2/channels/70001/data
@@ -321,17 +247,21 @@ iptables -t nat -A POSTROUTING -s 192.168.1.0/24 -d 192.168.1.10 -p tcp --dport 
 - **https で送るクライアントで、送信先を設定できないもの**: `ambidata.io` の証明書は Tomoshibi では用意できない（用意してはいけない）ため、DNS やルーターで向けても通信できません。プログラムを書きかえて、送信先を Tomoshibi にする必要があります（方法 1）。
 - **携帯回線（SIM）で通信するデバイス**: LAN の DNS もルーターも通らないので、方法 2・方法 3 は効きません。方法 1 で書きかえ、さらに Tomoshibi をインターネットから届く場所に置く必要があります。
 - **クラウドから送ってくるもの**（Sigfox のコールバック、Google Apps Script、クラウドの IoT サービスの転送ルール、ノーコードのサービスなど）: 送り元が LAN の外なので、LAN の設定は届きません。
-  インターネットから届く Tomoshibi（公開サーバー、ルーターのポート転送、トンネルなど）と、送り元が https なら正しい証明書が必要です。そのうえで、各サービスの管理画面で送信先の URL を変えます。
-  **LAN の中だけで動かしている Tomoshibi では、受け取れません。**（Tomoshibi の HTTPS 対応は準備中です）
+  インターネットから届く Tomoshibi と、送り元が https なら正しい証明書が必要です。[VPS/クラウドで動かす（独自ドメイン＋HTTPS）](quickstart-vps.md) の手順で用意できます。そのうえで、各サービスの管理画面で送信先の URL を変えます。
+  **LAN の中だけで動かしている Tomoshibi では、受け取れません。**
 
 > **安全のための注意:** `ambidata.io` という名前も `54.65.206.59` というアドレスも、Tomoshibi のものではありません。
 > 将来ほかの人の手に渡ると、移行していないデバイスは、キーを暗号化しないまま、その人のサーバーに送ってしまいます。
 > 方法 2・方法 3 は移行までのつなぎと考え、ファームウェアを書き直す機会に、送信先を Tomoshibi に変え、キーも新しくすることをおすすめします。
 
-## 4. データが届いているか確かめる
+## 5. データが届いているか確かめる
 
 デバイスがデータを送ったら、届いているかを確かめます。
-同じ LAN のパソコンで、次のコマンドを実行します（`70001` とリードキーは自分の値に、`192.168.1.10` は Tomoshibi の IP アドレスに置きかえます）。
+
+- 「チャネル」の一覧の「最終受信」の時刻が新しくなります。
+- チャネル名を押すと、そのチャネルのボードが開きます。データが届くと、データの項目ごとに折れ線グラフが自動で作られます。
+
+コマンドで確かめることもできます。同じ LAN のパソコンで、次のコマンドを実行します（`70001` とリードキーは自分の値に、`192.168.1.10` は Tomoshibi の IP アドレスに置きかえます）。
 最新の 5 件が表示されます。Windows の PowerShell では、`curl` の代わりに `curl.exe` と入力します。
 
 ```sh
@@ -356,16 +286,65 @@ curl -X POST -H "Content-Type: application/json" -d '{"writeKey":"a1b2c3d4e5f607
 
 | 表示 | 考えられる原因 |
 |---|---|
-| `Forbidden` | キーが違います。`channel list` で取り込んだキーを確かめてください |
-| `Not Found` | そのチャネル番号が取り込まれていません |
-| 何も返ってこない・つながらない | IP アドレスの間違い、Tomoshibi が止まっている、ファイアウォールで 80 番ポートが閉じている、など |
+| `Forbidden` | キーが違います。取り込んだキーを確かめてください（[困ったとき](faq.md#デバイスに-403-forbidden-が返る)） |
+| `Not Found` | そのチャネル番号が取り込まれていません（[困ったとき](faq.md#デバイスに-404-not-found-が返る)） |
+| 何も返ってこない・つながらない | IP アドレスの間違い、Tomoshibi が止まっている、ファイアウォールで 80 番ポートが閉じている、など（[困ったとき](faq.md#デバイスからデータが届かない)） |
 
-## 5. データを CSV ファイルに書き出す
+## 6. 過去のデータを取り込む（CSV がある場合）
 
-チャネルのデータを、Excel などで開ける CSV ファイルに書き出せます。
-書き出しも、サーバーを止めている間に行います。
+Ambient からダウンロードしておいた CSV ファイルがあれば、そのデータをチャネルに戻せます。
 
-**Docker の場合**（`deploy/compose` フォルダーで実行します）:
+1. 「チャネル」の一覧で、そのチャネルの行の「CSV 取り込み」を押します。
+2. 「CSV ファイル」でファイルを選びます（64 MiB まで）。
+3. 「時刻のタイムゾーン」を選びます。ファイルの時刻に「Z」などのタイムゾーンが付いていないときに使います。日本時間の時刻なら `Asia/Tokyo` のままにします。
+4. 「内容を確認」を押すと、読み取った行数と最初の数行が表示されます。時刻と値が正しいか確かめます。
+5. CSV の見出しをデータの名前にしたいときは、「CSV の見出しを、このチャネルのデータの名前にする」にチェックを入れます。
+6. 「<行数> 行を取り込む」を押します。
+
+まったく同じ行（同じ時刻・値・コメント）がすでにあるときは、その行は飛ばします。
+間違えて取り込んだときは、「この取り込みを取り消す」を押すと、取り込んだ行をすべて削除できます。
+
+## 別の方法: コマンドで取り込む
+
+管理画面を使わずに、`tomoshibi` のコマンドでユーザーの作成やチャネルの取り込みができます。たくさんのチャネルを手順書どおりに取り込みたいときなどに使います。
+
+> **大事:** これらのコマンドは、**Tomoshibi のサーバーを止めている間だけ**使えます。
+> サーバーが動いている間は、次のようなエラーを表示して何もしません。そのときは、サーバーを止めてから、もう一度実行してください。
+>
+> ```text
+> エラー: データディレクトリ /data は、動いている Tomoshibi サーバーが使っています。このコマンドは、サーバーを止めてから実行してください（例: docker compose stop、sudo systemctl stop tomoshibi）。…
+> ```
+
+### Docker で動かしている場合
+
+コマンドは、`compose.yaml` がある `deploy/compose` フォルダーの中で実行します。`--data /data` は Docker の中でのデータの場所です。**必ず付けてください。**
+
+```sh
+docker compose stop
+docker compose run --rm tomoshibi user create --data /data --email taro@example.com --name 太郎 --password-stdin --user-key 0a1b2c3d4e5f607182
+docker compose run --rm tomoshibi channel create --data /data --owner taro@example.com --id 70001 --write-key a1b2c3d4e5f60718 --read-key b2c3d4e5f6071829 --name 温室 --field d1=温度 --field d2=湿度
+docker compose run --rm tomoshibi device-key add --data /data --channel 70001 AA:BB:CC:DD:EE:01
+docker compose run --rm tomoshibi channel list --data /data
+docker compose start
+```
+
+- `user create` はパスワードを 2 回聞きます。入力した文字は画面に表示されません。8 文字以上にしてください。管理者にするときは `--admin` を付けます。ユーザーキーを使っていなかったときは `--user-key ...` を外します。
+- `channel create` の `--read-key`、`--name`、`--field` は省略できます。`--id` と `--write-key` と `--read-key` を付けずに実行すると、番号とキーが新しく作られます。
+- `docker compose run --rm` は、止めているサーバーとは別に、コマンド用のコンテナを一時的に動かして、終わったら片づける、という意味です。
+
+CSV ファイル（[3 節](#ファイルでまとめて取り込む) と同じ形式）でまとめて取り込むときは、まず `--dry-run` で確かめてから取り込みます。
+コマンドの取り込みは、ファイルの中に 1 つでも問題があると、何行目のどこが問題かを表示して **1 件も取り込みません**（画面の取り込みとは違います）。
+
+```sh
+docker compose stop
+docker compose run --rm -T tomoshibi channel import --data /data --file - --dry-run < channels.csv
+docker compose run --rm -T tomoshibi channel import --data /data --file - < channels.csv
+docker compose start
+```
+
+Windows の PowerShell では `<` が使えないので、`cmd /c "docker compose run --rm -T tomoshibi channel import --data /data --file - --dry-run < channels.csv"` のように実行します。
+
+データを CSV ファイルに書き出すこともできます（画面では、「チャネル」の一覧の「CSV」から書き出せます）。
 
 ```sh
 docker compose stop
@@ -373,52 +352,33 @@ docker compose run --rm -T tomoshibi export csv --data /data --channel 70001 > d
 docker compose start
 ```
 
-- 今いるフォルダーに `data70001.csv` ができます。
-- `-T` は必ず付けてください。付けないと、ファイルの中身（改行など）が変わってしまうことがあります。
-- Windows では、PowerShell の `>` も中身を変えてしまうことがあるので、2 行目は代わりに次のように実行します。
+### プログラム単体（systemd）で動かしている場合
 
-  ```sh
-  cmd /c "docker compose run --rm -T tomoshibi export csv --data /data --channel 70001 > data70001.csv"
-  ```
-
-**プログラム単体（systemd）の場合**:
+データの場所は `/var/lib/tomoshibi` です。コマンドは、サーバーと同じユーザー `tomoshibi` で実行します（`sudo -u tomoshibi` を付けます）。
 
 ```sh
 sudo systemctl stop tomoshibi
-sudo -u tomoshibi tomoshibi export csv --data /var/lib/tomoshibi --channel 70001 > data70001.csv
+sudo -u tomoshibi tomoshibi user create --data /var/lib/tomoshibi --email taro@example.com --name 太郎 --password-stdin
+sudo -u tomoshibi tomoshibi channel create --data /var/lib/tomoshibi --owner taro@example.com --id 70001 --write-key a1b2c3d4e5f60718 --read-key b2c3d4e5f6071829 --name 温室 --field d1=温度
+sudo -u tomoshibi tomoshibi channel list --data /var/lib/tomoshibi
 sudo systemctl start tomoshibi
 ```
 
-書き出す範囲や時刻の形は、次の指定で変えられます。
+CSV ファイルでまとめて取り込むときは、`sudo -u tomoshibi tomoshibi channel import --data /var/lib/tomoshibi --file - < channels.csv` を使います。
 
-| 指定 | 意味 |
-|---|---|
-| `--from 2026-11-01` | この日から（その日を含む） |
-| `--to 2026-11-30` | この日まで（その日を含む） |
-| `--time utc` | 時刻を世界標準時（UTC）で書く。付けないと Tomoshibi の時間帯（ふつうは日本時間）で書きます |
-
-できるファイルは、文字コード UTF-8（BOM 付き）、改行 CRLF で、Excel でそのまま開けます。
-1 行目は見出しで、`created`（時刻）、データの名前（名前がなければ `d1` ～ `d8`）、位置情報があれば `lat`、`lng`、最後に `cmnt`（コメント）が並びます。
-古いデータから順に並びます。
-
-```text
-created,温度,湿度,d3,d4,d5,d6,d7,d8,cmnt
-2026-11-30 22:20:05.955,23.5,,,,,,,,
-2026-11-30 22:20:06.019,24.1,,,,,,,,窓を開けた
-```
-
-## 困ったとき
+### コマンドのエラー
 
 | エラーの表示 | どうするか |
 |---|---|
 | 「動いている Tomoshibi サーバーが使っています」 | サーバーを止めてから、もう一度実行します（`docker compose stop` または `sudo systemctl stop tomoshibi`）。終わったら起動し直します |
 | 「Tomoshibi のデータが見つかりません」 | `--data` の付け忘れか、場所の間違いです。Docker なら `--data /data`、プログラム単体なら `--data /var/lib/tomoshibi` です |
 | 「チャネル番号 … はすでに使われています」 | そのチャネルは取り込み済みです。`channel list` で確かめてください |
-| 「ユーザー … がいません」 | 先に `user create` でユーザーを作ります |
+| 「ユーザー … がいません」 | 先に `user create` でユーザーを作ります（コマンドの取り込みは、持ち主のアカウントを自動では作りません） |
 | 「権限がありません」 | プログラム単体の場合は、`sudo -u tomoshibi` を付けて実行します |
 
 ## 関連する手引き
 
-- [Docker で Tomoshibi を始める](quickstart-docker.md)
-- [Raspberry Pi で Tomoshibi を動かす](quickstart-raspberrypi.md)
+- [使い方](guide.md)
+- [困ったとき（FAQ）](faq.md)
+- [運用ガイド](operations.md)
 - デバイス向け API の詳しい説明（英語）: [Tomoshibi device protocol compatibility](../spec/wire-protocol.md)
