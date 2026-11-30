@@ -3,7 +3,7 @@
 # Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
 format: "tomoshibi-vector/1"
 id: "c13-public-shape"
-title: "A read key returns the public shape without keys, device keys or monitors"
+title: "A read key returns the public shape (archived member set and order) without keys, device keys, monitors or owner settings"
 spec: ["1.8", "2.2", "C.13"]
 tags: ["channel"]
 given:
@@ -29,9 +29,9 @@ steps:
       status_line: "HTTP/1.1 200 OK"
       headers:
         Content-Type: "application/json; charset=utf-8"
-      body_prefix: "{\"ch\":\"70001\",\"user\":\"70001\",\"created\":\"2026-11-30T03:00:05.120Z\",\"modified\":\"2026-11-30T03:00:05.120Z\",\"lastpost\":\"1970-01-01T00:00:00.000Z\",\"charts\":0,\"dataperday\":0,\"d_ch\":true,\"chName\":\"\",\"chDesc\":\"\",\"d1\":{\"name\":\"\",\"color\":\"1\"},\"d2\":{\"name\":\"\",\"color\":\"2\"},\"d3\":{\"name\":\"\",\"color\":\"3\"},\"d4\":{\"name\":\"\",\"color\":\"4\"},\"d5\":{\"name\":\"\",\"color\":\"5\"},\"d6\":{\"name\":\"\",\"color\":\"6\"},\"d7\":{\"name\":\"\",\"color\":\"7\"},\"d8\":{\"name\":\"\",\"color\":\"8\"},\"public\":false,"
-      body_suffix: "}\n"
+      body_prefix: "{\"ch\":\"70001\",\"user\":\"70001\",\"created\":\"2026-11-30T03:00:05.120Z\",\"modified\":\"2026-11-30T03:00:05.120Z\",\"lastpost\":\"1970-01-01T00:00:00.000Z\",\"charts\":0,\"dataperday\":0,\"chName\":\"\",\"chDesc\":\"\",\"d1\":{\"name\":\"\",\"color\":\"1\"},\"d2\":{\"name\":\"\",\"color\":\"2\"},\"d3\":{\"name\":\"\",\"color\":\"3\"},\"d4\":{\"name\":\"\",\"color\":\"4\"},\"d5\":{\"name\":\"\",\"color\":\"5\"},\"d6\":{\"name\":\"\",\"color\":\"6\"},\"d7\":{\"name\":\"\",\"color\":\"7\"},\"d8\":{\"name\":\"\",\"color\":\"8\"},\"public\":false,\"showlocation\":false,\"loc\":[0,0],\"photoid\":\"\",\"phototitle\":\"\",\"bd\":\""
+      body_suffix: "\"d_ch\":true}\n"
       body_single_line: true
       body_contains: ["\"loc\":[0,0]"]
-      body_regex: ["\"bd\":\"[0-9]+\""]
-      body_not_contains: ["\"readKey\"", "\"writeKey\"", "\"devkeys\"", "\"dmons\"", "\"alive\"", "\"createdZone\"", "\"lastdata\""]
+      body_regex: ["\"bd\":\"[0-9]+\",\"d_ch\":true[,}]"]
+      body_not_contains: ["\"readKey\"", "\"writeKey\"", "\"devkeys\"", "\"dmons\"", "\"alive\"", "\"createdZone\"", "\"lastdata\"", "\"thresh\"", "\"prop\""]
