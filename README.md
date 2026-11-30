@@ -7,8 +7,8 @@ IoTデータ可視化サービス「Ambient」の機能を再現する、セル�
 
 ## 開発 / Development
 
-開発中のソフトウェアです。現在はマイルストーン M0（土台づくり）の段階で、デバイスからの送信や画面はまだ動きません。
-This is pre-release software at milestone M0 (foundations): the device API and the web UI are not functional yet.
+開発中のソフトウェアです。デバイスからの送信と読み出し（`/api/v2`）は動きます。Web の画面はまだ動きません。
+This is pre-release software: the device API (`/api/v2`) works; the web UI is not functional yet.
 
 必要なもの / Requirements: Go 1.27, Node.js 26 (npm 11).
 
@@ -19,6 +19,11 @@ make build     # bin/tomoshibi を作成（Web UI を内蔵） / build bin/tomos
 make vectors   # 互換性テストベクタの実行結果を表示 / run the compatibility vectors and print the table
 ```
 
+- 利用者向けの手引き（日本語） / user guides (Japanese): [docs/ja/README.md](docs/ja/README.md)
+  - Docker で始める / Docker quick start: [docs/ja/quickstart-docker.md](docs/ja/quickstart-docker.md)
+  - Raspberry Pi で動かす / Raspberry Pi: [docs/ja/quickstart-raspberrypi.md](docs/ja/quickstart-raspberrypi.md)
+  - Ambient からの移行 / migrating from Ambient: [docs/ja/migration.md](docs/ja/migration.md)
+- デバイス向け API の説明 / device protocol: [docs/spec/wire-protocol.md](docs/spec/wire-protocol.md)
 - 互換性の方針と仕組み / compatibility approach: [docs/adr/0001-wire-layer.md](docs/adr/0001-wire-layer.md)
 - 依存関係とバージョン / toolchain and pins: [docs/adr/0002-toolchain.md](docs/adr/0002-toolchain.md)
 - テストベクタの形式 / vector format: [docs/dev/vectors.md](docs/dev/vectors.md)

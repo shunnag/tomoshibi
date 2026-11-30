@@ -38,12 +38,12 @@ func main() {
 		<-ctx.Done()
 		stop()
 	}()
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cmd := "serve"
 	if len(args) > 0 && args[0] != "" && args[0][0] != '-' {
 		cmd, args = args[0], args[1:]
@@ -64,6 +64,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stderr, "usage: tomoshibi config defaults")
 		return 2
+	case "user":
+		return cmdUser(ctx, args, stdin, stdout, stderr)
+	case "channel":
+		return cmdChannel(ctx, args, stdin, stdout, stderr)
+	case "device-key":
+		return cmdDeviceKey(ctx, args, stdout, stderr)
+	case "export":
+		return cmdExport(ctx, args, stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return 0
@@ -79,6 +87,18 @@ func usage(w io.Writer) {
                    [--max-connections N]            run the server (default command)
   tomoshibi version                                 print the version
   tomoshibi config defaults                         print every setting with its default
+
+Offline commands: they open the server's data directory (--data DIR, default
+./tomoshibi-data) and work only while the server is stopped.
+  tomoshibi user create --email E --name N --password-stdin [--admin] [--user-key KEY]
+                                                    create an account
+  tomoshibi channel create --owner E [--id N --write-key K [--read-key K]] [--name S] [--field dN=S]...
+                                                    create a channel, or import one with its id and keys
+  tomoshibi channel import --file F|- [--dry-run]   import channels from a CSV or JSON manifest (all or nothing)
+  tomoshibi channel list [--owner E]                list channels with their keys
+  tomoshibi device-key add --channel N KEY          add a device key to a channel
+  tomoshibi export csv --channel N [--from T] [--to T] [--time local|utc] [--out F]
+                                                    write a channel's data as CSV (default: standard output)
 `)
 }
 
