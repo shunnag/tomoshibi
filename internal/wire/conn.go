@@ -117,9 +117,11 @@ func (c *Conn) readHead() {
 			return
 		}
 		if err != nil {
-			// Incomplete head: hand over what arrived, then the error
-			// (net/http closes silently on EOF and timeouts).
-			c.pending, c.pendErr = buf, err
+			// Incomplete head (read deadline, EOF, reset): nothing can be
+			// answered. Only the error is handed over, so that net/http
+			// closes silently instead of answering an unframed 400 to the
+			// partial line.
+			c.pendErr = err
 			return
 		}
 	}
@@ -168,7 +170,7 @@ func (c *Conn) Close() error {
 
 func (c *Conn) drain(d time.Duration) {
 	defer c.owner.release(c.slot)
-	_ = c.Conn.SetReadDeadline(time.Now().Add(d))
+	_ = c.SetReadDeadline(time.Now().Add(d)) // Conn does not override deadlines
 	buf := make([]byte, 2048)
 	for {
 		if _, err := c.Conn.Read(buf); err != nil {

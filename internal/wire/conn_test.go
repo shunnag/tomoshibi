@@ -385,6 +385,14 @@ func TestReadTimeoutDropsStalledBody(t *testing.T) {
 	if n := len(ts.stub.requests()); n != 0 {
 		t.Errorf("handler called %d times", n)
 	}
+	// A stalled head is dropped the same way: the repair reads it under
+	// net/http's deadline.
+	c2 := ts.dial(t)
+	start = time.Now()
+	_, _ = io.WriteString(c2, "POST /api/v2/channels/70001/data HTTP/1.0\r\nContent-Le")
+	if raw, _ := io.ReadAll(c2); len(raw) != 0 || time.Since(start) > 5*time.Second {
+		t.Errorf("stalled head: %q after %v", raw, time.Since(start))
+	}
 }
 
 // TestSlowSender: header, 30 ms pause, the body in 4-byte writes with 30 ms

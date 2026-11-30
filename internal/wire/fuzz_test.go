@@ -33,7 +33,7 @@ func FuzzRepairHead(f *testing.F) {
 		"POST /api/v2/channels/70001/data HTTP/1.0\r\nContent-Length: 2\r\n\r\n{}",
 		"POST /api/v2/channels/70001/data HTTP/1.0\r\nExpect: 100-continue\r\n\r\n",
 		"GET /api/v2/channels/70001/data?readKey=k&start=2026-11-30 00:00:00 HTTP/1.1\r\nHost: a\r\n\r\n",
-		"GET /api/v2/channels/?userKey=0a1b&devKey=AA:BB:CC:DD:EE:01&level=1 HTTP/1.1\nhost: 54.65.206.59\n\n",
+		"GET /api/v2/channels/?userKey=0a1b&devKey=AA:BB:CC:DD:EE:01&level=1 HTTP/1.1\nhost: 192.0.2.10\n\n",
 		"POST http://ambidata.io/api/v2/channels/1/data HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
 		"GET / HTTP/1.1\r\nAccept: */*\r\n\r\n",
 		"GET /api/v2/x HTTP/1.1\r\nHost: a\r\n b\r\nHost: c\r\nExpect: foo\r\n\r\n",

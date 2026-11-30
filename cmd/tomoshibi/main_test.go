@@ -137,13 +137,13 @@ func TestOpenListenersFallback(t *testing.T) {
 	if err != nil {
 		t.Skipf("loopback sockets unavailable: %v", err)
 	}
-	defer busy.Close()
+	defer func() { _ = busy.Close() }()
 	var errb bytes.Buffer
 	lns, err := openListeners(nil, []string{busy.Addr().String()}, "127.0.0.1:0", &errb)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lns[0].Close()
+	defer func() { _ = lns[0].Close() }()
 	if len(lns) != 1 || lns[0].Addr().String() == busy.Addr().String() {
 		t.Fatalf("fallback not used: %v", lns[0].Addr())
 	}
