@@ -337,6 +337,12 @@ func (h *Handlers) keys(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
+	if p.Actor.Role == domain.RoleViewer {
+		// The write key is a write credential: a read-only viewer account
+		// does not get it, also for a channel it owns.
+		httpx.WriteError(w, r, core.ErrForbidden)
+		return
+	}
 	h.log().Info("channel keys revealed", "channel", id, "user", p.Actor.UserID)
 	httpx.WriteJSON(w, http.StatusOK, keysJSON{ReadKey: v.Channel.ReadKey, WriteKey: v.Channel.WriteKey})
 }

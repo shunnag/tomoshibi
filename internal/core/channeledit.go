@@ -19,13 +19,14 @@ import (
 
 // Channel management of the native API beyond the settings (M3): deletion,
 // key regeneration, device keys and the deletion of all data. Owners and
-// administrators only; other callers get ErrNotFound (channelsvc.go).
+// administrators only; other callers get ErrNotFound (channelsvc.go), an
+// owner demoted to viewer gets ErrForbidden.
 
 // Delete removes a channel the actor manages together with its data,
 // device keys and monitors (SPEC 2.2). Boards and charts that reference it
 // remain and show the "no channel" state.
 func (s *ChannelService) Delete(ctx context.Context, a domain.Actor, ch int64) error {
-	if _, err := s.channel(ctx, a, ch); err != nil {
+	if _, err := s.writable(ctx, a, ch); err != nil {
 		return err
 	}
 	err := s.store.Channels().Delete(ctx, ch)
@@ -47,7 +48,7 @@ func (s *ChannelService) RegenerateKey(ctx context.Context, a domain.Actor, ch i
 	if which != "read" && which != "write" {
 		return domain.Channel{}, domain.Invalid("which", "invalid", "read or write")
 	}
-	c, err := s.channel(ctx, a, ch)
+	c, err := s.writable(ctx, a, ch)
 	if err != nil {
 		return domain.Channel{}, err
 	}
@@ -78,7 +79,7 @@ func (s *ChannelService) RegenerateKey(ctx context.Context, a domain.Actor, ch i
 // no duplicates. A key that another channel of the same owner uses is a
 // conflict (store.ErrConflict).
 func (s *ChannelService) SetDeviceKeys(ctx context.Context, a domain.Actor, ch int64, keys []string) error {
-	if _, err := s.channel(ctx, a, ch); err != nil {
+	if _, err := s.writable(ctx, a, ch); err != nil {
 		return err
 	}
 	if err := validateDeviceKeys(s.settings.Settings(), keys); err != nil {
@@ -130,7 +131,7 @@ func validateDeviceKeys(set config.Snapshot, keys []string) error {
 // DeleteAll removes every data point of a channel the actor manages; the
 // day counter and lastpost are kept (SPEC 1.10). Irreversible.
 func (s *PointService) DeleteAll(ctx context.Context, a domain.Actor, ch int64) error {
-	c, err := managed(ctx, s.store, a, ch)
+	c, err := changeable(ctx, s.store, a, ch)
 	if err != nil {
 		return err
 	}

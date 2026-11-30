@@ -90,6 +90,20 @@ func (s *Service) owned(ctx context.Context, a domain.Actor, id int64) (domain.N
 	return t, err
 }
 
+// changeable loads a target the actor may change, delete or test: as
+// owned, and core.ErrForbidden for an account demoted to viewer (it keeps
+// reading its targets and their logs).
+func (s *Service) changeable(ctx context.Context, a domain.Actor, id int64) (domain.NotifyTarget, error) {
+	t, err := s.owned(ctx, a, id)
+	if err != nil {
+		return t, err
+	}
+	if a.Role == domain.RoleViewer {
+		return domain.NotifyTarget{}, core.ErrForbidden
+	}
+	return t, nil
+}
+
 func (s *Service) view(t domain.NotifyTarget) View {
 	v := View{Target: t, Usable: true}
 	p, err := target.Open(s.worker.key, t.ParamEnc)
@@ -270,7 +284,7 @@ func (s *Service) Create(ctx context.Context, a domain.Actor, in Input) (View, e
 
 // Update changes a target (merge; the service is immutable).
 func (s *Service) Update(ctx context.Context, a domain.Actor, id int64, in Input) (View, error) {
-	t, err := s.owned(ctx, a, id)
+	t, err := s.changeable(ctx, a, id)
 	if err != nil {
 		return View{}, err
 	}
@@ -325,7 +339,7 @@ func (s *Service) Update(ctx context.Context, a domain.Actor, id int64, in Input
 // Delete removes a target with its delivery log; monitors that used it
 // are left without a target.
 func (s *Service) Delete(ctx context.Context, a domain.Actor, id int64) error {
-	t, err := s.owned(ctx, a, id)
+	t, err := s.changeable(ctx, a, id)
 	if err != nil {
 		return err
 	}
@@ -340,7 +354,7 @@ func (s *Service) Delete(ctx context.Context, a domain.Actor, id int64) error {
 // records the attempt in the delivery log. It shares the per-target cap
 // of one dispatch every ten seconds (*auth.ThrottledError).
 func (s *Service) Test(ctx context.Context, a domain.Actor, id int64) (Result, error) {
-	t, err := s.owned(ctx, a, id)
+	t, err := s.changeable(ctx, a, id)
 	if err != nil {
 		return Result{}, err
 	}

@@ -699,6 +699,9 @@ func (d *DeviceService) DeleteData(ctx context.Context, r DeleteRequest) (Delete
 		d.keyFailed(r.Source, r.Received)
 		return DeleteResult{Outcome: Forbidden}, nil
 	}
+	if u.Role == domain.RoleViewer { // --- fix-auth: a read-only viewer account deletes nothing ---
+		return DeleteResult{Outcome: Forbidden}, nil
+	}
 	n, err := d.store.Points().DeleteAll(ctx, ch.ID)
 	if err != nil {
 		return DeleteResult{}, err

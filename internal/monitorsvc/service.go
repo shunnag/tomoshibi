@@ -79,6 +79,20 @@ func (s *Service) channel(ctx context.Context, a domain.Actor, ch int64) (domain
 	return c, nil
 }
 
+// changeable returns a channel whose monitors the actor may change: as
+// channel, and core.ErrForbidden for an account demoted to viewer (it
+// keeps reading the monitors of the channels it owns).
+func (s *Service) changeable(ctx context.Context, a domain.Actor, ch int64) (domain.Channel, error) {
+	c, err := s.channel(ctx, a, ch)
+	if err != nil {
+		return c, err
+	}
+	if a.Role == domain.RoleViewer {
+		return domain.Channel{}, core.ErrForbidden
+	}
+	return c, nil
+}
+
 func (s *Service) now() time.Time { return s.clock.Now().UTC().Truncate(time.Millisecond) }
 
 func (s *Service) engine() monitor.Engine { return monitor.Engine{Clock: nowClock{s.now}} }
@@ -170,7 +184,7 @@ func (s *Service) aliveView(ctx context.Context, m domain.Monitor) (AliveView, e
 // edit keeps the switch unless active is given and always resets the
 // latch (SPEC 4.11). A new monitor starts off unless active is given.
 func (s *Service) PutAlive(ctx context.Context, a domain.Actor, ch int64, in Input) (AliveView, error) {
-	c, err := s.channel(ctx, a, ch)
+	c, err := s.changeable(ctx, a, ch)
 	if err != nil {
 		return AliveView{}, err
 	}
@@ -225,7 +239,7 @@ func (s *Service) PutAlive(ctx context.Context, a domain.Actor, ch int64, in Inp
 
 // DeleteAlive removes the receive monitor of a channel.
 func (s *Service) DeleteAlive(ctx context.Context, a domain.Actor, ch int64) error {
-	c, err := s.channel(ctx, a, ch)
+	c, err := s.changeable(ctx, a, ch)
 	if err != nil {
 		return err
 	}
@@ -291,7 +305,7 @@ func (s *Service) dataConfig(base *domain.Monitor, in Input) (domain.Monitor, er
 // AddDataRule appends a data-monitor rule; it starts off unless active is
 // given.
 func (s *Service) AddDataRule(ctx context.Context, a domain.Actor, ch int64, in Input) (domain.Monitor, error) {
-	c, err := s.channel(ctx, a, ch)
+	c, err := s.changeable(ctx, a, ch)
 	if err != nil {
 		return domain.Monitor{}, err
 	}
@@ -313,7 +327,7 @@ func (s *Service) AddDataRule(ctx context.Context, a domain.Actor, ch int64, in 
 // UpdateDataRule changes rule index (merge); it keeps the switch unless
 // active is given and resets the latch.
 func (s *Service) UpdateDataRule(ctx context.Context, a domain.Actor, ch int64, index int, in Input) (domain.Monitor, error) {
-	c, err := s.channel(ctx, a, ch)
+	c, err := s.changeable(ctx, a, ch)
 	if err != nil {
 		return domain.Monitor{}, err
 	}
@@ -354,7 +368,7 @@ func (s *Service) UpdateDataRule(ctx context.Context, a domain.Actor, ch int64, 
 
 // DeleteDataRule removes rule index; later rules move down by one.
 func (s *Service) DeleteDataRule(ctx context.Context, a domain.Actor, ch int64, index int) error {
-	c, err := s.channel(ctx, a, ch)
+	c, err := s.changeable(ctx, a, ch)
 	if err != nil {
 		return err
 	}

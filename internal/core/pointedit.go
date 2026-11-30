@@ -16,12 +16,12 @@ import (
 const MaxCommentRunes = 64
 
 // Annotate changes the comment and/or the hide flag of the row addressed
-// by (created, seq) of a channel the actor manages (owner or
-// administrator) and returns the row as stored afterwards. cmnt "" removes
+// by (created, seq) of a channel the actor may change (owner or
+// administrator, not a viewer) and returns the row as stored afterwards. cmnt "" removes
 // the comment; nil members stay unchanged. A row that does not exist, and
 // a channel the actor may not manage, are ErrNotFound.
 func (s *PointService) Annotate(ctx context.Context, a domain.Actor, ch, created, seq int64, cmnt *string, hide *bool) (domain.Point, error) {
-	c, err := managed(ctx, s.store, a, ch)
+	c, err := changeable(ctx, s.store, a, ch)
 	if err != nil {
 		return domain.Point{}, err
 	}

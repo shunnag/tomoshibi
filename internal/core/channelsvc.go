@@ -54,9 +54,18 @@ func NewChannels(st store.Store, settings SettingsSource, clock Clock, log *slog
 // isUser reports whether a is a logged-in account (full session).
 func isUser(a domain.Actor) bool { return a.UserID != 0 && a.Session == domain.SessionFull }
 
-// canManageChannel reports whether a may read and change the channel.
+// canManageChannel reports whether a may read the channel's settings and
+// data as its manager (owner or administrator); changes need
+// canChangeChannel as well.
 func canManageChannel(a domain.Actor, c domain.Channel) bool {
 	return isUser(a) && (a.UserID == c.UserID || a.Role == domain.RoleAdmin)
+}
+
+// canChangeChannel reports whether a may change the channel, its keys and
+// data: a manager that is not a read-only viewer account (DESIGN 11.2;
+// an account demoted to viewer keeps reading what it owns).
+func canChangeChannel(a domain.Actor, c domain.Channel) bool {
+	return canManageChannel(a, c) && a.Role != domain.RoleViewer
 }
 
 // newKey returns a generated write or read key: 16 lower-case hex
@@ -177,9 +186,30 @@ func (s *ChannelService) channel(ctx context.Context, a domain.Actor, ch int64) 
 	return c, err
 }
 
+// writable loads a channel the actor may change: ErrNotFound when the
+// actor does not manage it, ErrForbidden for a viewer that does.
+func (s *ChannelService) writable(ctx context.Context, a domain.Actor, ch int64) (domain.Channel, error) {
+	return changeable(ctx, s.store, a, ch)
+}
+
+// changeable loads a channel the actor may change (see writable).
+func changeable(ctx context.Context, st store.Store, a domain.Actor, ch int64) (domain.Channel, error) {
+	c, err := st.Channels().Get(ctx, ch)
+	if errors.Is(err, store.ErrNotFound) || err == nil && !canManageChannel(a, c) {
+		return domain.Channel{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.Channel{}, err
+	}
+	if !canChangeChannel(a, c) {
+		return domain.Channel{}, ErrForbidden
+	}
+	return c, nil
+}
+
 // Update merges the non-nil members of in (SPEC 3: PATCH merges).
 func (s *ChannelService) Update(ctx context.Context, a domain.Actor, ch int64, in ChannelInput) (domain.ChannelView, error) {
-	if _, err := s.channel(ctx, a, ch); err != nil {
+	if _, err := s.writable(ctx, a, ch); err != nil {
 		return domain.ChannelView{}, err
 	}
 	if err := s.validate(a, in); err != nil {

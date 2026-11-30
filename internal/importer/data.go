@@ -139,6 +139,32 @@ func (d *DataImports) channel(ctx context.Context, a domain.Actor, ch int64) (do
 	return c, nil
 }
 
+// changeable returns the channel when the actor may change its data: as
+// channel, and ErrForbidden for an account demoted to viewer (read only).
+func (d *DataImports) changeable(ctx context.Context, a domain.Actor, ch int64) (domain.Channel, error) {
+	c, err := d.channel(ctx, a, ch)
+	if err != nil {
+		return c, err
+	}
+	if a.Role == domain.RoleViewer {
+		return domain.Channel{}, ErrForbidden
+	}
+	return c, nil
+}
+
+// changeableBatch returns the batch when the actor may commit or roll it
+// back: as batch, and ErrForbidden for a viewer.
+func (d *DataImports) changeableBatch(ctx context.Context, a domain.Actor, id int64) (domain.ImportBatch, error) {
+	b, err := d.batch(ctx, a, id)
+	if err != nil {
+		return b, err
+	}
+	if a.Role == domain.RoleViewer {
+		return domain.ImportBatch{}, ErrForbidden
+	}
+	return b, nil
+}
+
 // batch returns the batch when the actor may see it (owner of its channel
 // or administrator).
 func (d *DataImports) batch(ctx context.Context, a domain.Actor, id int64) (domain.ImportBatch, error) {
@@ -232,9 +258,10 @@ func previewOf(b domain.ImportBatch, zone string, res *csvdialect.Result) Previe
 }
 
 // CanImport reports (as an error) whether the actor may import into the
-// channel: nil for its owner and administrators, ErrNotFound for others.
+// channel: nil for its owner and administrators, ErrForbidden for an owner
+// that is a read-only viewer, ErrNotFound for others.
 func (d *DataImports) CanImport(ctx context.Context, a domain.Actor, ch int64) error {
-	_, err := d.channel(ctx, a, ch)
+	_, err := d.changeable(ctx, a, ch)
 	return err
 }
 
@@ -284,7 +311,7 @@ func (d *DataImports) Stage(r io.Reader) (*Staged, error) {
 // preview or rolled-back batch of it is replaced.
 func (d *DataImports) Upload(ctx context.Context, a domain.Actor, ch int64, filename string, s *Staged, zone string) (Preview, error) {
 	defer s.Discard()
-	c, err := d.channel(ctx, a, ch)
+	c, err := d.changeable(ctx, a, ch)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -392,7 +419,7 @@ func (d *DataImports) Get(ctx context.Context, a domain.Actor, id int64) (Previe
 func (d *DataImports) Commit(ctx context.Context, a domain.Actor, id int64, fieldNames bool) (Preview, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	b, err := d.batch(ctx, a, id)
+	b, err := d.changeableBatch(ctx, a, id)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -469,7 +496,7 @@ func (d *DataImports) setFieldNames(ctx context.Context, ch int64, names []strin
 func (d *DataImports) Rollback(ctx context.Context, a domain.Actor, id int64) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	b, err := d.batch(ctx, a, id)
+	b, err := d.changeableBatch(ctx, a, id)
 	if err != nil {
 		return err
 	}
