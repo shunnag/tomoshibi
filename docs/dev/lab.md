@@ -28,7 +28,7 @@ Environment knobs of `compat-tests/lab/run.sh` (the Makefile passes them through
 |---|---|
 | `SERVER_BIN` | Linux executable to test. It is checked with `labtool checkbin` (ELF, CPU of the Docker daemon). Build one with `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/tomoshibi-linux ./cmd/tomoshibi`. Default: the lab cross-compiles `./cmd/tomoshibi` itself. |
 | `SERVER_IMAGE` | Image to test instead of a binary. The lab seeds a volume and mounts it at `SERVER_DATA` (default `/data`) and runs the image with `SERVER_ARGS` (default `serve --listen :80 --data /data`). The seed makes the data directory writable for any user, so non-root images work. |
-| `LAB_CLIENTS` | Space-separated subset of `python node-lib1 node-lib0 node-red arduino-v1.0.5 arduino-v0.0.2`. |
+| `LAB_CLIENTS` | Space-separated subset of `python micropython node-lib1 node-lib0 node-red arduino-v1.0.5 arduino-v0.0.2`. |
 | `LAB_FLAGS` | Flags of `labtool report`. `make lab` sets `-allow-501` (see "Reading the table"). |
 | `LAB_KEEP=1` | Keep the server container, network and volume after the run (`docker logs tomoshibi-lab-server`); `make lab-clean` removes them. |
 | `LAB_CLIENT_TIMEOUT` | Seconds before a client container is killed (default 300). |
@@ -80,6 +80,7 @@ are built and are never committed (CLEANROOM.md rule 5).
 | Client (`LAB_CLIENTS` name) | How it runs | Scenarios |
 |---|---|---|
 | Official Python module, newest commit (`python`) | CPython image; `pip install` of the commit archive; our `harness.py` | `send`, `bulk_send` (= `send(list)`), `read_n`, `read_date`, `read_range`, `getprop`, `putcmnt`, `sethide`, `delete_data` |
+| The same module on the MicroPython unix port v1.29.0 (`micropython`) | MicroPython built from source; `urequests` from the micropython-lib revision it bundles; our `harness_mpy.py` | as `python` minus `delete_data`; `read_range` is optional (XFAIL on failure, see below) |
 | npm `ambient-lib` 1.0.4 (`node-lib1`) | Node image; host property set to `http://ambidata.io` | `send`, `bulk_send`, `read_n`, `read_date`, `read_range` |
 | npm `ambient-lib` 0.1.5 (`node-lib0`) | Node image; built-in IP literal | `send`, `bulk_send`, `read_n`, `read_date`, `read_range` |
 | npm `node-red-contrib-ambient` 0.0.4 (`node-red`) | the unmodified node module loaded into a minimal stand-in of the Node-RED runtime API (`createNode`, `registerType`, `input`, `status`, `error`) | `send` |
@@ -96,6 +97,11 @@ Notes on individual clients:
   form is `send()` with a list (one `/dataarray` request), and `delete_data` is reported as SKIP. It
   reverses read results (SPEC 1.7), so expectations are reversed too. `read()`/`getprop()` raise on a
   non-JSON body; the harness reports the module's `r.status_code` in that case.
+- **MicroPython.** The module's MicroPython path sends `HTTP/1.0` through `urequests` and puts the
+  `start`/`end` values into the request target unencoded, so `read_range` sends a raw space in the
+  target: SPEC T12a, which the SPEC makes optional (best effort, built-in listener only). That row is
+  marked optional and a failure is reported as `XFAIL`, as optional vectors are. Stock `net/http`
+  answers it with 400 before any handler runs; the request-head repair of ADR 0001 is meant to fix it.
 - **npm 1.0.x** never calls its callback on an HTTP error; it only logs the error. The harness
   captures that log output to obtain the status, and times out after 15 s otherwise.
 - **Node-RED node** and **Arduino `send()`** ignore the HTTP status by design (SPEC 1.11); their verdict
@@ -116,7 +122,7 @@ Notes on individual clients:
 and five channels per client: `W` receives sends, `R` holds five fixture points for reads, `A` the same
 points for `putcmnt`/`sethide`, `D` the same points for `delete_data`, `G` has a device key for
 `getchannel`. Ids are legacy-range imports (`711xx` Python, `712xx` npm 1.0.x, `713xx` npm 0.1.x,
-`714xx` Node-RED, `715xx` Arduino v1.0.5, `716xx` Arduino v0.0.2); keys come from
+`714xx` Node-RED, `715xx` Arduino v1.0.5, `716xx` Arduino v0.0.2, `717xx` MicroPython); keys come from
 `compat-tests/synthetic-allowlist.txt`. The fixture points straddle the instance-zone day
 2026-11-30 (Asia/Tokyo) so that `date=` and zone-less `start`/`end` reads have exact expected lists;
 `labtool seed` computes those lists and passes everything to the clients as an env file
@@ -133,6 +139,7 @@ python          0.2.1 @ e3f97b8         send       FAIL    501   12    send(): s
 - `PASS`: the client got what it expects and the server stored the right data.
 - `FAIL`: an assertion failed; `HTTP` is the first non-200 status seen (reported by the client or by
   the read-back), `200` when the exchange worked but the content was wrong.
+- `XFAIL`: an optional scenario (best-effort behaviour such as T12a) failed; it never fails the run.
 - `SKIP`: the client version has no such call.
 - `ERROR`: the lab itself did not work (image build, DNS, connection, timeout, crashed harness, a
   planned scenario without result). Always fails the run.
@@ -151,6 +158,8 @@ Harnesses write lines `@@LAB {json}` to standard output; other output is ignored
 {"client":"python","version":"0.2.1 @ e3f97b8","plan":["preflight","send"]}
 {"client":"python","version":"0.2.1 @ e3f97b8","scenario":"send","result":"FAIL","http":501,"ms":12,"detail":"..."}
 ```
+
+`"optional": true` on a result line turns a `FAIL` into `XFAIL`.
 
 A planned scenario without a result line becomes an `ERROR` row, so a harness that crashes half-way
 cannot pass silently. `run.sh` adds an `ERROR` line when a container exits non-zero or an image

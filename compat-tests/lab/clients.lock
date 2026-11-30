@@ -18,6 +18,12 @@ AMBIENT_PYTHON_REPO=https://github.com/AmbientDataInc/ambient-python-lib
 AMBIENT_PYTHON_COMMIT=e3f97b85485767f3ed37b488b8db0228bb3cea48
 PY_REQUESTS_VERSION=2.34.2
 
+# MicroPython unix port (MIT), built from source at the commit of tag v1.29.0;
+# it bundles the micropython-lib revision whose urequests the module uses.
+MICROPYTHON_REPO=https://github.com/micropython/micropython
+MICROPYTHON_TAG=v1.29.0
+MICROPYTHON_COMMIT=0fd6c573ea815774668bbb16b8e197c8822368b2
+
 # npm clients (MIT): the 1.0.x line with its two dependencies at the newest
 # versions inside its ranges, the 0.1.x line (IP literal era), the Node-RED node.
 AMBIENT_LIB_V1=1.0.4

@@ -47,6 +47,7 @@ var labClients = []labClient{
 	{"NR", 714},   // node-red-contrib-ambient
 	{"A105", 715}, // Arduino library v1.0.5
 	{"A002", 716}, // Arduino library v0.0.2
+	{"MPY", 717},  // official Python module on the MicroPython unix port
 }
 
 // labRole is a channel role: W receives sends, R holds the fixture points

@@ -27,7 +27,7 @@
 # lab network is --internal, and every download happens during image builds.
 set -euo pipefail
 
-ALL_CLIENTS="python node-lib1 node-lib0 node-red arduino-v1.0.5 arduino-v0.0.2"
+ALL_CLIENTS="python micropython node-lib1 node-lib0 node-red arduino-v1.0.5 arduino-v0.0.2"
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 lab="$root/compat-tests/lab"
@@ -71,7 +71,7 @@ teardown() {
 
 if [ "${1:-}" = clean ]; then
   remove_runtime
-  for i in tools server python node arduino; do docker rmi -f "$IMG/$i:local" >/dev/null 2>&1 || true; done
+  for i in tools server python micropython node arduino; do docker rmi -f "$IMG/$i:local" >/dev/null 2>&1 || true; done
   rm -rf "$work"
   say "lab removed"
   exit 0
@@ -143,6 +143,11 @@ if want python; then
   build python "$IMG/python:local" "$lab/clients/python/Dockerfile" "$lab/clients/python" \
     --build-arg IMAGE_PYTHON --build-arg AMBIENT_PYTHON_REPO --build-arg AMBIENT_PYTHON_COMMIT \
     --build-arg PY_REQUESTS_VERSION || broken="$broken python"
+fi
+if want micropython; then
+  build micropython "$IMG/micropython:local" "$lab/clients/micropython/Dockerfile" "$lab/clients/micropython" \
+    --build-arg IMAGE_ALPINE --build-arg MICROPYTHON_REPO --build-arg MICROPYTHON_COMMIT \
+    --build-arg AMBIENT_PYTHON_REPO --build-arg AMBIENT_PYTHON_COMMIT || broken="$broken micropython"
 fi
 if want node-lib1 || want node-lib0 || want node-red; then
   build node "$IMG/node:local" "$lab/clients/node/Dockerfile" "$lab/clients/node" \
@@ -219,6 +224,7 @@ run_client() {
 }
 
 want python && run_client python "$IMG/python:local" --
+want micropython && run_client micropython "$IMG/micropython:local" --
 want node-lib1 && run_client node-lib1 "$IMG/node:local" -- /lab/lib1.js
 want node-lib0 && run_client node-lib0 "$IMG/node:local" -- /lab/lib0.js
 want node-red && run_client node-red "$IMG/node:local" -- /lab/nodered.js

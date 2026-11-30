@@ -26,6 +26,7 @@ const (
 	Fail  = "FAIL"
 	Skip  = "SKIP"
 	Error = "ERROR" // the lab itself failed: build, DNS, connect, timeout, crash
+	XFail = "XFAIL" // an optional scenario failed (best-effort behaviour, e.g. SPEC T12a)
 )
 
 type labLine struct {
@@ -37,6 +38,8 @@ type labLine struct {
 	HTTP     int      `json:"http"`
 	Ms       *int64   `json:"ms"`
 	Detail   string   `json:"detail"`
+	// Optional marks a scenario of best-effort behaviour: FAIL becomes XFAIL.
+	Optional bool `json:"optional"`
 }
 
 type row struct {
@@ -124,6 +127,9 @@ func collect(r io.Reader, expected []string) ([]row, error) {
 			l.Detail = fmt.Sprintf("unknown result %q; %s", l.Result, l.Detail)
 			l.Result = Error
 		}
+		if l.Optional && l.Result == Fail {
+			l.Result = XFail
+		}
 		done[l.Client+"\x00"+l.Scenario] = true
 		rows = append(rows, row{client: l.Client, version: l.Version, scenario: l.Scenario, result: l.Result,
 			http: l.HTTP, ms: l.Ms, detail: l.Detail})
@@ -189,12 +195,12 @@ func printReport(w io.Writer, rows []row, allow501 bool) int {
 		if r.ms != nil && *r.ms >= 0 {
 			msCol = fmt.Sprint(*r.ms)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.client, clip(r.version, 28), r.scenario, r.result, httpCol, msCol,
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.client, clip(r.version, 36), r.scenario, r.result, httpCol, msCol,
 			clip(r.detail, 140))
 	}
 	_ = tw.Flush()
-	fmt.Fprintf(w, "\nPASS %d  FAIL %d (HTTP 501: %d, other: %d)  SKIP %d  ERROR %d\n",
-		counts[Pass], counts[Fail], fail501, failOther, counts[Skip], counts[Error])
+	fmt.Fprintf(w, "\nPASS %d  FAIL %d (HTTP 501: %d, other: %d)  XFAIL %d  SKIP %d  ERROR %d\n",
+		counts[Pass], counts[Fail], fail501, failOther, counts[XFail], counts[Skip], counts[Error])
 	status := 0
 	switch {
 	case counts[Error] > 0:

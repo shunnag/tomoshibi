@@ -37,6 +37,8 @@ func TestReportExitStatus(t *testing.T) {
 @@LAB {"client":"py","scenario":"b","result":"PASS"}`, true, "py,node", 1, "no result lines"},
 		{"error row", "noise\n" + `prefix @@LAB {"client":"py","scenario":"a","result":"ERROR","detail":"dns"}`, true, "", 1, "ERROR 1"},
 		{"bad json", `@@LAB {"client":`, true, "", 1, "unreadable"},
+		{"optional failure", plan + `@@LAB {"client":"py","scenario":"a","result":"FAIL","http":400,"optional":true}
+@@LAB {"client":"py","scenario":"b","result":"PASS","http":200}`, false, "", 0, "XFAIL 1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -93,6 +95,7 @@ func TestSeed(t *testing.T) {
 		"PY_W_CH":            "71101",
 		"A105_G_CH":          "71505",
 		"A105_G_DEVKEY":      "02:00:00:00:05:05",
+		"MPY_R_CH":           "71702",
 		"LAB_USER_KEY":       labUserKey,
 		"LAB_Q_N_EXPECT":     "2026-11-30T15:00:00.000Z,2026-11-30T14:59:59.000Z",
 		"LAB_Q_DATE_EXPECT":  "2026-11-30T14:59:59.000Z,2026-11-30T03:00:00.000Z,2026-11-29T15:00:00.000Z",
