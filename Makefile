@@ -196,3 +196,36 @@ compose-down:
 release-snapshot:
 	$(GORELEASER) release --snapshot --clean
 # --- end deploy ---
+
+# --- docs ---
+# Documentation checks and the backup/restore proof (docs/ja/operations.md).
+# docs-links checks the relative links, images and #anchors of the Markdown
+# files (part of "make lint"; external URLs are not fetched). restore-proof
+# backs an instance up through the admin API, restores the archive into an
+# empty data directory with the documented manual steps and checks logins,
+# device keys, the user and device key lookup, boards and that the
+# notification targets still open (internal/app/restore_test.go; it also
+# runs in "make test"). docs-images copies the curated screenshots of the
+# e2e tour (web/e2e/screenshots/tour, written by "make e2e") into
+# docs/images/, scaled down.
+DOCS_MD := README.md CONTRIBUTING.md CLEANROOM.md SECURITY.md docs deploy clients compat-tests
+DOCS_IMAGES := 01-setup 10-channels 12-channel-settings 14-import-dialog 15-device-keys 21-board \
+	22-board-edit 24-chart-wizard-step2 26-share 30-board-390 31-menu-390 41-monitors-data 42-notify \
+	62-admin-import 64-admin-backups 85-kiosk
+
+.PHONY: docs-links restore-proof docs-images
+
+lint: docs-links
+
+## docs-links: check the relative links and anchors of README.md and docs/
+docs-links:
+	$(GO) run ./scripts/checklinks $(DOCS_MD)
+
+## restore-proof: backup through the admin API, restore into an empty data directory, check the server
+restore-proof:
+	$(GO) test ./internal/app -run '^TestBackupRestore$$' -count=1 -v
+
+## docs-images: copy the curated e2e tour screenshots into docs/images/ (after make e2e)
+docs-images:
+	$(GO) run ./scripts/docsimages -from web/e2e/screenshots/tour -to docs/images $(DOCS_IMAGES)
+# --- end docs ---
