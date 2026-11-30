@@ -95,6 +95,11 @@ func Dispatch(api, rest http.Handler) http.Handler {
 // Requests arrive here after the head repair of Conn: net/http sees an
 // HTTP/1.0 /api/v2 request as HTTP/1.1, and Request.Proto reports the
 // version the client sent.
+//
+// The handler context is not cancelled when the client half-closes its
+// side after sending the request (simple socket senders do): net/http
+// reads that EOF as a dead connection and cancels the request context,
+// but the request is complete and its answer can still be delivered.
 func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received := now()
@@ -124,7 +129,7 @@ func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Hand
 				req.Body = body
 			}
 		}
-		resp := s.Serve(r.Context(), req)
+		resp := s.Serve(context.WithoutCancel(r.Context()), req)
 		WriteHTTP(w, resp)
 	})
 }

@@ -22,13 +22,18 @@ import (
 // stub is a compat Server that records requests and describes them in its
 // answer.
 type stub struct {
-	mu   sync.Mutex
-	reqs []compat.Request
+	mu      sync.Mutex
+	reqs    []compat.Request
+	ctxErrs []error
 }
 
 func (s *stub) Serve(ctx context.Context, r *compat.Request) compat.Response {
+	if r.RawQuery == "wait" {
+		time.Sleep(100 * time.Millisecond) // let net/http see a half-close
+	}
 	s.mu.Lock()
 	s.reqs = append(s.reqs, *r)
+	s.ctxErrs = append(s.ctxErrs, ctx.Err())
 	s.mu.Unlock()
 	switch {
 	case r.Method == "OPTIONS":
@@ -449,6 +454,29 @@ func TestSlowSender(t *testing.T) {
 	checkFraming(t, r)
 	if r.status != "HTTP/1.1 200 OK" || r.body != "HTTP/1.1 /api/v2/channels/70001/data  40" {
 		t.Errorf("got %q %q", r.status, r.body)
+	}
+}
+
+// TestHalfClosingClient: a client that shuts down its write side after the
+// request (send, half-close, read) is served with a live context.
+func TestHalfClosingClient(t *testing.T) {
+	t.Parallel()
+	ts := startServer(t, serverOpts{direct: true})
+	c := ts.dial(t)
+	_, _ = io.WriteString(c, "POST /api/v2/channels/70001/data?wait HTTP/1.0\r\nContent-Length: "+strconv.Itoa(len(body))+"\r\n\r\n"+body)
+	if err := c.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(c)
+	r := parse(t, string(raw))
+	checkFraming(t, r)
+	if r.body != "HTTP/1.0 /api/v2/channels/70001/data wait 40" {
+		t.Errorf("got %q %q", r.status, r.body)
+	}
+	ts.stub.mu.Lock()
+	defer ts.stub.mu.Unlock()
+	if len(ts.stub.ctxErrs) != 1 || ts.stub.ctxErrs[0] != nil {
+		t.Errorf("handler context: %v", ts.stub.ctxErrs)
 	}
 }
 
