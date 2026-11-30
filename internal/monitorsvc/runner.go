@@ -44,6 +44,10 @@ type Runner struct {
 	EvalBound time.Duration
 
 	locks sync.Map // channel id -> *sync.Mutex
+	zones sync.Map // time zone name -> *time.Location
+
+	pendMu  sync.Mutex
+	pending map[int64]chan struct{} // channel id -> done of a queued evaluation
 
 	needMu sync.Mutex
 	needs  map[int64]needEntry
@@ -67,7 +71,7 @@ func NewRunner(st store.Store, settings core.SettingsSource, clock core.Clock, l
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Runner{store: st, settings: settings, clock: clock, log: log, needs: map[int64]needEntry{},
+	return &Runner{store: st, settings: settings, clock: clock, log: log, needs: map[int64]needEntry{}, pending: map[int64]chan struct{}{},
 		wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 }
 
@@ -107,27 +111,29 @@ func (r *Runner) setNeed(ch int64, need bool) {
 
 // AfterIngest evaluates the monitors of channel ch after an accepted
 // ingest request stored points. It waits at most EvalBound and never
-// fails: errors are logged.
+// fails: errors are logged. An evaluation of ch that is queued but has
+// not read the channel yet covers this ingest too (it reads the committed
+// points when it starts), so at most one evaluation per channel waits
+// beside the one running.
 func (r *Runner) AfterIngest(ctx context.Context, ch int64) {
 	if !r.mayNeed(ch) {
 		return
 	}
+	r.pendMu.Lock()
 	select {
-	case <-r.stop:
+	case <-r.stop: // under pendMu: no evaluation starts once Stop waits
+		r.pendMu.Unlock()
 		return
 	default:
 	}
-	done := make(chan struct{})
-	r.evals.Add(1)
-	go func() {
-		defer r.evals.Done()
-		defer close(done)
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		if err := r.Evaluate(ctx, ch); err != nil && !errors.Is(err, context.Canceled) {
-			r.log.Warn("monitors not evaluated after ingest", "channel", ch, "err", err)
-		}
-	}()
+	done, queued := r.pending[ch]
+	if !queued {
+		done = make(chan struct{})
+		r.pending[ch] = done
+		r.evals.Add(1)
+		go r.evaluateQueued(context.WithoutCancel(ctx), ch, done)
+	}
+	r.pendMu.Unlock()
 	bound := r.EvalBound
 	if bound <= 0 {
 		bound = DefaultEvalBound
@@ -140,6 +146,38 @@ func (r *Runner) AfterIngest(ctx context.Context, ch int64) {
 	}
 }
 
+// evaluateQueued runs a queued evaluation of ch; it stops being the
+// queued one when it holds the channel's lock, before it reads anything.
+func (r *Runner) evaluateQueued(ctx context.Context, ch int64, done chan struct{}) {
+	defer r.evals.Done()
+	defer close(done)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	err := r.evaluate(ctx, ch, func() {
+		r.pendMu.Lock()
+		if r.pending[ch] == done {
+			delete(r.pending, ch)
+		}
+		r.pendMu.Unlock()
+	})
+	if err != nil && !errors.Is(err, context.Canceled) {
+		r.log.Warn("monitors not evaluated after ingest", "channel", ch, "err", err)
+	}
+}
+
+// location returns the instance time zone (UTC when unknown), cached.
+func (r *Runner) location(name string) *time.Location {
+	if v, ok := r.zones.Load(name); ok {
+		return v.(*time.Location)
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		loc = time.UTC
+	}
+	r.zones.Store(name, loc)
+	return loc
+}
+
 // engine returns the monitor engine for messages to the owner of ch.
 func (r *Runner) engine(ctx context.Context, ch domain.Channel) monitor.Engine {
 	s := r.settings.Settings()
@@ -147,19 +185,24 @@ func (r *Runner) engine(ctx context.Context, ch domain.Channel) monitor.Engine {
 	if u, err := r.store.Users().Get(ctx, ch.UserID); err == nil && u.Locale != "" {
 		locale = u.Locale
 	}
-	loc, err := time.LoadLocation(s.String(config.KeyInstanceTimezone))
-	if err != nil {
-		loc = time.UTC
-	}
-	return monitor.Engine{Clock: r.clock, Locale: locale, Location: loc, PublicURL: r.PublicURL}
+	return monitor.Engine{Clock: r.clock, Locale: locale, Location: r.location(s.String(config.KeyInstanceTimezone)),
+		PublicURL: r.PublicURL}
 }
 
 // Evaluate applies one accepted ingest of channel ch: a fired receive
 // monitor re-arms, and every switched-on data rule with a target is
 // evaluated over the newest N visible points carrying its field.
 func (r *Runner) Evaluate(ctx context.Context, ch int64) error {
+	return r.evaluate(ctx, ch, nil)
+}
+
+// evaluate is Evaluate; locked runs once the channel's lock is held.
+func (r *Runner) evaluate(ctx context.Context, ch int64, locked func()) error {
 	unlock := r.lock(ch)
 	defer unlock()
+	if locked != nil {
+		locked()
+	}
 	c, err := r.store.Channels().Get(ctx, ch)
 	if errors.Is(err, store.ErrNotFound) {
 		r.setNeed(ch, false)
@@ -348,7 +391,11 @@ func (r *Runner) loop() {
 
 // Stop ends the scheduler and waits for running evaluations.
 func (r *Runner) Stop() {
-	r.stopOne.Do(func() { close(r.stop) })
+	r.stopOne.Do(func() {
+		r.pendMu.Lock()
+		close(r.stop)
+		r.pendMu.Unlock()
+	})
 	r.startOne.Do(func() {}) // a runner stopped before Start never starts
 	if r.started.Load() {
 		<-r.done
