@@ -3,6 +3,15 @@
 
 package qsform
 
+import (
+	"errors"
+	"iter"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
 // Pair is one query parameter.
 type Pair struct {
 	Key   string // percent-decoded name
@@ -16,7 +25,54 @@ type Query []Pair
 // ParseQuery splits a raw query string (without "?") on "&". It never fails:
 // malformed escapes are kept literally.
 func ParseQuery(raw string) Query {
-	panic("qsform: not implemented (M1 W3b)")
+	var q Query
+	for key, value := range fields(raw) {
+		q = append(q, Pair{Key: percentDecode(key), Raw: value, Value: percentDecode(value)})
+	}
+	return q
+}
+
+// Split before decoding so escaped separators stay inside their field.
+func fields(raw string) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for field := range strings.SplitSeq(raw, "&") {
+			if field == "" {
+				continue
+			}
+			key, value, _ := strings.Cut(field, "=")
+			if !yield(key, value) {
+				return
+			}
+		}
+	}
+}
+
+// Decode each valid escape once. A stray percent sign in a device key
+// can occur alongside valid escapes in the same value.
+func percentDecode(s string) string {
+	var b strings.Builder
+	start := 0
+	for i := 0; i+2 < len(s); i++ {
+		if s[i] != '%' {
+			continue
+		}
+		v, err := strconv.ParseUint(s[i+1:i+3], 16, 8)
+		if err != nil {
+			continue
+		}
+		if start == 0 {
+			b.Grow(len(s))
+		}
+		b.WriteString(s[start:i])
+		b.WriteByte(byte(v))
+		i += 2
+		start = i + 1
+	}
+	if start == 0 {
+		return s
+	}
+	b.WriteString(s[start:])
+	return b.String()
 }
 
 // Get returns the first parameter named key.
@@ -32,7 +88,11 @@ func (q Query) Get(key string) (Pair, bool) {
 // DecodeTime decodes a start, end or date value: percent-decoding with "+"
 // read as a space (SPEC T12).
 func DecodeTime(raw string) string {
-	panic("qsform: not implemented (M1 W3b)")
+	return formDecode(raw)
+}
+
+func formDecode(s string) string {
+	return percentDecode(strings.ReplaceAll(s, "+", " "))
 }
 
 // Form is a parsed application/x-www-form-urlencoded body.
@@ -41,14 +101,84 @@ type Form struct {
 	// un-nested single point), percent-decoded with "+" as a space.
 	Top map[string]string
 	// Elements holds the data[i][member] groups ordered by numeric index
-	// (empty indices appended in order).
+	// (empty indices appended in order). A deeper member keeps its bracket
+	// suffix, so d1[unit] stays distinct from a scalar d1.
 	Elements []map[string]string
 	// HasData reports whether any data[...] member was present.
 	HasData bool
 }
 
-// ParseForm parses a form body (SPEC 1.5). It fails only on input that is
-// not a form at all.
+// ParseForm parses a form body regardless of Content-Type (SPEC 1.5).
+// Repeated scalar members take their last value, as in a JSON object.
+// Bodies outside the form shape of I1, including JSON bulk, return an error.
 func ParseForm(body []byte) (Form, error) {
-	panic("qsform: not implemented (M1 W3b)")
+	raw := string(body)
+	head := strings.TrimLeft(raw, " \t\r\n\v\f\uFEFF")
+	if !strings.Contains(raw, "=") || strings.HasPrefix(head, "{") || strings.HasPrefix(head, "[") {
+		return Form{}, errors.New("qsform: expected a form body")
+	}
+
+	form := Form{Top: make(map[string]string)}
+	indexed := make(map[string]map[string]string)
+	var appended []map[string]string
+	var object map[string]string // data[member], the single-object shape of SPEC 1.4
+	for key, value := range fields(raw) {
+		key, value = formDecode(key), formDecode(value)
+		path, isData := strings.CutPrefix(key, "data")
+		index, tail, ok := cutBracket(path)
+		if !isData || !ok {
+			form.Top[key] = value
+			continue
+		}
+		form.HasData = true
+		if strings.Trim(index, "0123456789") != "" {
+			if object == nil {
+				object = make(map[string]string)
+			}
+			object[index+tail] = value
+			continue
+		}
+		member, nested, ok := cutBracket(tail)
+		if !ok || member == "" {
+			continue // a scalar or array element is not a point object (1.4)
+		}
+		member += nested
+		if index == "" {
+			appended = append(appended, map[string]string{member: value})
+			continue
+		}
+		// Use decimal strings so even a very large sparse index only costs
+		// space for the point it names. All spellings of zero map to "".
+		index = strings.TrimLeft(index, "0")
+		if indexed[index] == nil {
+			indexed[index] = make(map[string]string)
+		}
+		indexed[index][member] = value
+	}
+	for _, index := range slices.SortedFunc(maps.Keys(indexed), compareIndex) {
+		form.Elements = append(form.Elements, indexed[index])
+	}
+	form.Elements = append(form.Elements, appended...)
+	if len(form.Elements) == 0 && object != nil {
+		form.Elements = append(form.Elements, object)
+	}
+	return form, nil
+}
+
+// cutBracket consumes one [name] from a decoded path.
+func cutBracket(path string) (name, tail string, ok bool) {
+	path, ok = strings.CutPrefix(path, "[")
+	if !ok {
+		return "", "", false
+	}
+	name, tail, ok = strings.Cut(path, "]")
+	return name, tail, ok && !strings.Contains(name, "[") && (tail == "" || tail[0] == '[')
+}
+
+// With leading zeros removed, decimal indexes sort by length, then by bytes.
+func compareIndex(a, b string) int {
+	if len(a) != len(b) {
+		return len(a) - len(b)
+	}
+	return strings.Compare(a, b)
 }
