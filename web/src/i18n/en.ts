@@ -779,6 +779,8 @@ export const en: Messages = {
     secretStored: "Set (not shown; type only to change it)",
     secretClear: "Clear",
     needsSmtp: "Open sign-up sends confirmation e-mail: set smtp.host (the mail server) first.",
+    backupDirOutside:
+      "Name a directory within the data directory (e.g. backups); set other places in tomoshibi.toml or TOMOSHIBI_BACKUP_DIR.",
     bootstrapTitle: "Start-up settings (read-only)",
     bootstrapLead:
       "Set by command-line options, environment variables or tomoshibi.toml. Restart the server to change them.",
@@ -1306,7 +1308,8 @@ export const en: Messages = {
       "backup.schedule": "Automatic snapshot schedule.",
       "backup.keep_daily": "Daily snapshots kept.",
       "backup.keep_weekly": "Weekly snapshots kept.",
-      "backup.dir": "Snapshot directory; empty = <data>/backups.",
+      "backup.dir":
+        "Snapshot directory; empty = <data>/backups. Here only a directory within the data directory (e.g. backups) can be set; set other places in tomoshibi.toml or TOMOSHIBI_BACKUP_DIR.",
       "update.check":
         "Check GitHub for new releases (the only outbound call besides notifications and tiles).",
       "storage.data_dir": "Data directory (--data).",

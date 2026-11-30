@@ -780,6 +780,8 @@ export const ja = {
     secretClear: "消去",
     needsSmtp:
       "自由登録には確認メールが必要です。先に smtp.host（メールサーバー）を設定してください。",
+    backupDirOutside:
+      "データディレクトリの中のディレクトリ（例: backups）を指定してください。ほかの場所は tomoshibi.toml か環境変数 TOMOSHIBI_BACKUP_DIR で指定します。",
     bootstrapTitle: "起動時の設定（変更不可）",
     bootstrapLead:
       "起動オプション・環境変数・tomoshibi.toml で決まる値です。変えるときはサーバーを再起動します。",
@@ -1313,7 +1315,7 @@ export const ja = {
       "backup.keep_daily": "自動で作った日ごとのスナップショットを残す数です。",
       "backup.keep_weekly": "自動で作った週ごとのスナップショットを残す数です。",
       "backup.dir":
-        "スナップショットを置くディレクトリです。空欄のときはデータディレクトリの backups です。",
+        "スナップショットを置くディレクトリです。空欄のときはデータディレクトリの backups です。ここではデータディレクトリの中（例: backups）だけを指定できます。ほかの場所は tomoshibi.toml か環境変数 TOMOSHIBI_BACKUP_DIR で指定します。",
       "update.check":
         "GitHub で新しいリリースを確認します（通知と地図のほかに外部へ接続するのはこれだけです）。",
       "storage.data_dir": "データを置くディレクトリです（--data）。",

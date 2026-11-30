@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -102,6 +103,24 @@ func (m *Manager) Dir() string {
 		return filepath.Clean(d)
 	}
 	return filepath.Join(m.o.DataDir, d)
+}
+
+// Within reports whether the backup directory dir (a backup.dir value:
+// "" for <data>/backups, a path relative to the data directory, or an
+// absolute path) lies within dataDir. The admin API accepts only such
+// values: an archive holds the database and secrets.key, so a hijacked
+// administrator session must not be able to drop it anywhere on the host
+// (other places are set in tomoshibi.toml or the environment).
+func Within(dataDir, dir string) bool {
+	if dir == "" {
+		return true
+	}
+	p := dir
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dataDir, p)
+	}
+	rel, err := filepath.Rel(filepath.Clean(dataDir), filepath.Clean(p))
+	return err == nil && !filepath.IsAbs(rel) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // ValidName reports whether name is the name of a backup archive.

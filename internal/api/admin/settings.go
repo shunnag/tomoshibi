@@ -15,6 +15,7 @@ import (
 
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
 	"github.com/shunnag/tomoshibi/internal/auth"
+	"github.com/shunnag/tomoshibi/internal/backup"
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/domain"
 	"github.com/shunnag/tomoshibi/internal/mailer"
@@ -172,6 +173,14 @@ func (h *Handlers) patchSettings(w http.ResponseWriter, r *http.Request, p httpx
 			bad = append(bad, domain.FieldError{Field: k, Code: "invalid", Message: strings.TrimPrefix(err.Error(), "config: ")})
 			continue
 		}
+		// --- fix-auth: backup.dir stays within the data directory ---
+		if k == config.KeyBackupDir && !backup.Within(h.DataDir, n.String(k)) {
+			bad = append(bad, domain.FieldError{Field: k, Code: "outside_data_dir",
+				Message: "a directory within the data directory (for example backups); set other places in tomoshibi.toml or " +
+					config.EnvName(k)})
+			continue
+		}
+		// --- end fix-auth ---
 		next = n
 		changes = append(changes, change{key: k, value: n.Value(k)})
 	}

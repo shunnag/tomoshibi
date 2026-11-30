@@ -8,6 +8,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shunnag/tomoshibi/internal/api/admin"
@@ -75,8 +76,11 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 	if s.mailer == nil {
 		s.mailer = mailer.NewSMTP(a.Settings, mailer.SMTPOptions{Open: a.openSetting})
 	}
+	// --- fix-auth: backup.dir ---
+	var warned sync.Once
 	s.backups = backup.New(backup.Options{DataDir: o.DataDir, Snapshot: a.Store.Maintenance().Snapshot,
-		Dir: func() string { return a.Settings().String(config.KeyBackupDir) }, Now: a.clock.Now})
+		Dir: func() string { return a.backupDir(o.DataDir, &warned) }, Now: a.clock.Now})
+	// --- end fix-auth ---
 	s.imports = &importer.DataImports{Store: a.Store, Settings: a.Settings, Dir: filepath.Join(o.DataDir, ImportsDir),
 		Now: a.clock.Now, Log: a.log}
 	proxies := append([]string{}, o.TrustedProxies...)
@@ -105,6 +109,28 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 	}
 	return s
 }
+
+// --- fix-auth: backup.dir ---
+
+// backupDir returns backup.dir for the backup manager. A value pinned in
+// tomoshibi.toml or the environment is the operator's choice and applies
+// as given; a value stored through the admin API applies only when it lies
+// within the data directory (backup.Within; the API refuses others, and
+// earlier versions accepted any path), otherwise the default is used and
+// a warning logged once.
+func (a *App) backupDir(dataDir string, warned *sync.Once) string {
+	d := a.Settings().String(config.KeyBackupDir)
+	if _, pinned := a.pinned[config.KeyBackupDir]; pinned || backup.Within(dataDir, d) {
+		return d
+	}
+	warned.Do(func() {
+		a.log.Warn("ignoring the stored backup.dir outside the data directory; set it in tomoshibi.toml or "+
+			config.EnvName(config.KeyBackupDir)+" to use it", "dir", d)
+	})
+	return ""
+}
+
+// --- end fix-auth ---
 
 // isImportUpload is the multipart rule of the native-API guard.
 var isImportUpload = imports.IsUpload

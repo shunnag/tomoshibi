@@ -176,7 +176,9 @@ function SettingsForm({ list }: { list: SettingView[] }) {
                   <span className="error-text">
                     {err.code === "needs_smtp"
                       ? t.admin.needsSmtp
-                      : (err.message ?? t.errors.invalid)}
+                      : err.code === "outside_data_dir"
+                        ? t.admin.backupDirOutside
+                        : (err.message ?? t.errors.invalid)}
                   </span>
                 )}
               </div>
