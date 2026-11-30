@@ -8,6 +8,7 @@ import { useDocumentTitle } from "../../app/useDocumentTitle";
 import { fmt, useLocale, useT } from "../../i18n";
 import { useMeta } from "../auth/hooks";
 import { ExportDialog } from "./ExportDialog";
+import { ImportDialog } from "./ImportDialog";
 import { displayName, useChannels, useCreateChannel, type Channel } from "./hooks";
 import { KeyField } from "./KeyField";
 import styles from "./ChannelListPage.module.css";
@@ -22,6 +23,7 @@ export function ChannelListPage() {
   const create = useCreateChannel();
   const navigate = useNavigate();
   const [exporting, setExporting] = useState<{ id: number; label: string } | null>(null);
+  const [importing, setImporting] = useState<{ id: number; label: string } | null>(null);
   const dateFmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" });
 
   const onCreate = () => {
@@ -105,12 +107,31 @@ export function ChannelListPage() {
                     }}
                   >
                     {t.channels.exportCsv}
+                  </button>{" "}
+                  <button
+                    type="button"
+                    className="small"
+                    aria-label={fmt(t.importDialog.openLabel, { name: label(c) })}
+                    onClick={() => {
+                      setImporting({ id: c.id, label: label(c) });
+                    }}
+                  >
+                    {t.importDialog.open}
                   </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {importing && (
+        <ImportDialog
+          channel={importing}
+          timezone={meta.data?.timezone ?? "Asia/Tokyo"}
+          onClose={() => {
+            setImporting(null);
+          }}
+        />
       )}
       {exporting && (
         <ExportDialog
