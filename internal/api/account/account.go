@@ -5,6 +5,7 @@ package account
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
@@ -12,10 +13,12 @@ import (
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/core"
 	"github.com/shunnag/tomoshibi/internal/domain"
+	"github.com/shunnag/tomoshibi/internal/mailer"
 )
 
-// Handlers serves GET /meta, POST /setup, the session endpoints and
-// GET /me.
+// Handlers serves GET /meta, POST /setup, the session endpoints and the
+// account endpoints (sign-up, activation, password reset, invitations,
+// profile, password, user key, sessions).
 type Handlers struct {
 	Auth     *auth.Service
 	Settings core.SettingsSource
@@ -24,6 +27,16 @@ type Handlers struct {
 	Reload  func(context.Context) error
 	Version string
 	Guard   httpx.Guard
+	// Mailer sends activation and reset links (nil = no e-mail).
+	Mailer mailer.Mailer
+	Log    *slog.Logger
+}
+
+func (h *Handlers) log() *slog.Logger {
+	if h.Log == nil {
+		return slog.Default()
+	}
+	return h.Log
 }
 
 // Register adds the routes to r.
@@ -34,6 +47,17 @@ func (h *Handlers) Register(r *httpx.Router) {
 	r.Handle("GET", "/session", h.session)
 	r.Handle("DELETE", "/session", h.logout)
 	r.Handle("GET", "/me", h.me)
+	r.Handle("PATCH", "/me", h.patchMe)
+	r.Handle("POST", "/me/password", h.changePassword)
+	r.Handle("GET", "/me/user-key", h.userKey)
+	r.Handle("POST", "/me/user-key", h.regenerateUserKey)
+	r.Handle("GET", "/me/sessions", h.listSessions)
+	r.Handle("DELETE", "/me/sessions/{id}", h.revokeSession)
+	r.Handle("POST", "/signup", h.signup)
+	r.Handle("POST", "/signup/activate", h.activate)
+	r.Handle("POST", "/password/forgot", h.forgot)
+	r.Handle("POST", "/password/reset", h.reset)
+	r.Handle("POST", "/invites/accept", h.acceptInvite)
 }
 
 type metaJSON struct {
@@ -86,7 +110,7 @@ func (h *Handlers) meta(w http.ResponseWriter, r *http.Request) {
 		Name: s.String(config.KeyInstanceName), Version: h.Version, Locales: []string{"ja", "en"},
 		DefaultLocale: s.String(config.KeyInstanceDefaultLocale), Timezone: s.String(config.KeyInstanceTimezone),
 		Signup:      s.String(config.KeyAuthSignup),
-		SetupNeeded: needed, SMTP: s.String(config.KeySMTPHost) != "",
+		SetupNeeded: needed, SMTP: h.canMail(),
 		Map: mapJSON{Tiles: s.String(config.KeyMapTiles), TileURL: s.String(config.KeyMapTileURL),
 			Attribution: s.String(config.KeyMapAttribution), MaxZoom: s.Int(config.KeyMapMaxZoom),
 			DefaultCenter: s.String(config.KeyMapDefaultCenter)},
