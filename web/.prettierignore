@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+dist/
+node_modules/
+src/api/schema.d.ts

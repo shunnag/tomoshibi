@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# CI for every push and pull request (DESIGN 20, ADR 0002).
+# Runners: GitHub-hosted ubuntu-latest and the self-hosted macOS arm64 runners
+# (label shunnag-arm64). No GitHub-hosted Windows or macOS jobs (private
+# repository billing); Windows is covered by the cross-compile check.
+# Actions are pinned by commit hash.
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "26.13.1"
+  GOLANGCI_LINT_VERSION: v2.15.0
+
+jobs:
+  test:
+    name: test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu
+            runner: ["ubuntu-latest"]
+          - name: macos-arm64
+            runner: ["self-hosted", "shunnag-arm64"]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: make test (go vet, go test, web lint/typecheck/unit)
+        run: make test
+      - name: make build (embedded SPA)
+        run: make build
+      - name: smoke test of the binary
+        shell: bash
+        run: |
+          data=$(mktemp -d)
+          ./bin/tomoshibi serve --listen 127.0.0.1:18080 --data "$data" &
+          pid=$!
+          trap 'kill $pid' EXIT
+          for i in $(seq 1 50); do curl -fsS 127.0.0.1:18080/healthz && break; sleep 0.2; done
+          curl -fsS 127.0.0.1:18080/healthz | grep -q ok
+          curl -fsS 127.0.0.1:18080/ | grep -q '<div id="root">'
+      - name: "make vectors (M0 prints the table; handlers are not implemented yet)"
+        run: make vectors
+      - name: offline build (vendor, GOPROXY=off)
+        shell: bash
+        run: |
+          make offline-prep
+          GOPROXY=off GOFLAGS=-mod=vendor GOCACHE=$PWD/.cache/go-build go build ./...
+          GOPROXY=off GOFLAGS=-mod=vendor GOCACHE=$PWD/.cache/go-build go test ./internal/...
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: install golangci-lint
+        run: make tools
+      - name: make lint (gofmt, golangci-lint, SPDX, clean-room scan, OpenAPI, prettier, licences)
+        run: make lint
+
+  cross:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: make cross (linux/amd64, linux/arm64, linux/arm/v7, windows/amd64, darwin/arm64)
+        run: make cross
+
+  vulncheck:
+    # Needs the public vulnerability database; informative, not a required check.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

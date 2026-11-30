@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c05-number-formatting"
+title: "Numbers are printed like ECMAScript: integers without fraction, -0 as 0, exponent below 1e-6 and from 1e21"
+spec: ["R3", "C.5"]
+tags: ["ingest", "read"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+steps:
+  - name: "send"
+    request:
+      line: "POST /api/v2/channels/70001/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"d1\":65,\"d2\":-0,\"d3\":0.000001,\"d4\":0.0000001,\"d5\":1e21,\"d6\":123456789012345680000,\"d7\":-12.5,\"d8\":\"1E3\"}"
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+        Content-Length: "2"
+      body: "OK"
+  - name: "read back"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=1 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "[{\"d1\":65,\"d2\":0,\"d3\":0.000001,\"d4\":1e-7,\"d5\":1e+21,\"d6\":123456789012345680000,\"d7\":-12.5,\"d8\":1000,\"created\":\"2026-11-30T03:00:05.120Z\"}]\n"

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c08-row-cap"
+title: "n=6000 is reduced to read.max_rows (3000)"
+spec: ["1.7", "C-11", "C.8"]
+tags: ["read"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+  points_gen:
+    - ch: 70001
+      count: 3001
+      start: "2026-11-30T00:00:00.000Z"
+      step_ms: 1000
+      fields: ["d1"]
+steps:
+  - name: "read"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=6000 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status: 200
+      json_array_len: 3000
+      body_prefix: "[{\"d1\":3000,"

@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c03-read-n3000"
+title: "n=3000 returns 3000 rows on a single line, newest first, with Content-Length framing"
+spec: ["R1", "T4", "T6", "C.3"]
+tags: ["read", "arduino"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+  points_gen:
+    - ch: 70001
+      count: 3000
+      start: "2026-11-30T00:00:00.000Z"
+      step_ms: 1000
+      fields: ["d1"]
+steps:
+  - name: "read"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=3000 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      body_prefix: "[{\"d1\":2999,\"created\":\"2026-11-30T00:49:59.000Z\"},{\"d1\":2998,"
+      body_suffix: "{\"d1\":0,\"created\":\"2026-11-30T00:00:00.000Z\"}]\n"
+      body_single_line: true
+      json_array_len: 3000

@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Copyright (c) 2026 shunnag
+
+package config
+
+// Bootstrap holds the settings needed before the database opens
+// (DESIGN 15.2). Field tags give the TOML section and key.
+type Bootstrap struct {
+	Storage StorageConfig `toml:"storage"`
+	HTTP    HTTPConfig    `toml:"http"`
+	TLS     TLSConfig     `toml:"tls"`
+	Server  ServerConfig  `toml:"server"`
+	Admin   AdminConfig   `toml:"admin"`
+	Log     LogConfig     `toml:"log"`
+	Setup   SetupConfig   `toml:"setup"`
+}
+
+// StorageConfig is the [storage] section.
+type StorageConfig struct {
+	DataDir           string `toml:"data_dir"`
+	Engine            string `toml:"engine"`             // sqlite (postgres is deferred)
+	SQLiteSynchronous string `toml:"sqlite_synchronous"` // normal | full
+	SQLiteReaders     int    `toml:"sqlite_readers"`
+	MinFreeMB         int    `toml:"min_free_mb"` // disk fuse (DESIGN 9.5)
+}
+
+// HTTPConfig is the [http] section.
+type HTTPConfig struct {
+	Listen          []string `toml:"listen"`
+	ReadTimeoutS    int      `toml:"read_timeout_s"` // minimum 30 (SPEC T17)
+	MaxConnections  int      `toml:"max_connections"`
+	TrustedProxies  []string `toml:"trusted_proxies"`
+	UIRedirectHTTPS bool     `toml:"ui_redirect_https"`
+}
+
+// TLSConfig is the [tls] section.
+type TLSConfig struct {
+	Mode      string   `toml:"mode"` // off | acme | files | selfsigned
+	Listen    string   `toml:"listen"`
+	Hosts     []string `toml:"hosts"`
+	ACMEEmail string   `toml:"acme_email"`
+	CertFile  string   `toml:"cert_file"`
+	KeyFile   string   `toml:"key_file"`
+}
+
+// ServerConfig is the [server] section.
+type ServerConfig struct {
+	// PublicURL is the canonical origin for links, cookie scope and Origin
+	// checks (DESIGN 11.2); "" until set.
+	PublicURL string `toml:"public_url"`
+}
+
+// AdminConfig is the [admin] section.
+type AdminConfig struct {
+	Listen string `toml:"listen"` // metrics and pprof; "" = off
+}
+
+// LogConfig is the [log] section.
+type LogConfig struct {
+	Level  string `toml:"level"`  // debug | info | warn | error
+	Format string `toml:"format"` // text | json
+	Access bool   `toml:"access"`
+}
+
+// SetupConfig is the [setup] section (unattended bootstrap).
+type SetupConfig struct {
+	AdminEmail        string `toml:"admin_email"`
+	AdminPasswordFile string `toml:"admin_password_file"`
+}
+
+// DefaultBootstrap returns the defaults of a bare binary.
+func DefaultBootstrap() Bootstrap {
+	return Bootstrap{
+		Storage: StorageConfig{DataDir: "./tomoshibi-data", Engine: "sqlite", SQLiteSynchronous: "normal", SQLiteReaders: 4, MinFreeMB: 200},
+		HTTP:    HTTPConfig{Listen: []string{":80"}, ReadTimeoutS: 60, MaxConnections: 2048, TrustedProxies: []string{}},
+		TLS:     TLSConfig{Mode: "off", Listen: ":443", Hosts: []string{}},
+		Log:     LogConfig{Level: "info", Format: "text", Access: true},
+	}
+}
+
+// FallbackListen is used when the default port 80 cannot be bound
+// (DESIGN 4.2), with a prominent warning.
+const FallbackListen = ":8080"

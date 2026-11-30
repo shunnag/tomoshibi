@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c09-evaluation-order"
+title: "Evaluation order: JSON syntax (400) before channel existence (404) before write key (403)"
+spec: ["I7", "C-05", "C.9"]
+tags: ["errors"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+steps:
+  - name: "bad JSON to unknown channel"
+    request:
+      line: "POST /api/v2/channels/79999/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{oops"
+    expect:
+      status: 400
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+      body: "Invalid JSON format"
+  - name: "wrong key to unknown channel"
+    request:
+      line: "POST /api/v2/channels/79999/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"0000000000000000\",\"d1\":1}"
+    expect:
+      status: 404
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+      body: "Not Found"

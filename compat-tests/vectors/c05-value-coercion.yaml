@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c05-value-coercion"
+title: "Numeric strings (also with a leading space) become numbers; null, empty and non-numeric values are dropped"
+spec: ["I8", "I9", "R3", "C-13", "C.5"]
+tags: ["ingest", "read"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+steps:
+  - name: "send"
+    request:
+      line: "POST /api/v2/channels/70001/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"d1\":\"23.5\",\"d2\":\" 28\",\"d3\":23.5,\"d4\":null,\"d5\":\"\",\"d6\":\"abc\",\"d7\":true,\"d8\":[1]}"
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+        Content-Length: "2"
+      body: "OK"
+  - name: "read back"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=1 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "[{\"d1\":23.5,\"d2\":28,\"d3\":23.5,\"created\":\"2026-11-30T03:00:05.120Z\"}]\n"

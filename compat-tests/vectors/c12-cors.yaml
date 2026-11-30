@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c12-cors"
+title: "Every /api/v2 response carries Access-Control-Allow-Origin: *; OPTIONS answers 204 with the preflight headers"
+spec: ["T9", "T10", "C-04", "C.12"]
+tags: ["cors"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+steps:
+  - name: "error response"
+    request:
+      line: "POST /api/v2/channels/70001/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"0000000000000000\"}"
+    expect:
+      status: 403
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+        Access-Control-Allow-Origin: "*"
+      body: "Forbidden"
+  - name: "preflight"
+    request:
+      line: "OPTIONS /api/v2/channels/70001/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Origin: http://example.invalid", "Access-Control-Request-Method: POST", "Access-Control-Request-Headers: content-type"]
+    expect:
+      status_line: "HTTP/1.1 204 No Content"
+      headers:
+        Access-Control-Allow-Origin: "*"
+        Access-Control-Allow-Methods: "GET, POST, PUT, DELETE, OPTIONS"
+        Access-Control-Allow-Headers: "Content-Type"
+        Access-Control-Max-Age: "86400"
+        Content-Length: "0"
+      absent_headers: ["Access-Control-Allow-Credentials"]
+      body: ""
+  - name: "preflight on an unknown path"
+    request:
+      line: "OPTIONS /api/v2/anything HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status: 204
+      headers:
+        Access-Control-Allow-Origin: "*"
+        Content-Length: "0"
+      body: ""

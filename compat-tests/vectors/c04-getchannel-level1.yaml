@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c04-getchannel-level1"
+title: "getchannel level=1 returns exactly {\"writeKey\":..,\"ch\":..} with writeKey first"
+spec: ["1.8", "C-03", "C.4"]
+tags: ["getchannel", "arduino"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+      devkeys: ["AA:BB:CC:DD:EE:01", "ab+c%d"]
+    - ch: 70003
+      user: 70002
+      writeKey: "c3d4e5f607182930"
+      readKey: "d2c3b4a596877869"
+steps:
+  - name: "lookup"
+    request:
+      line: "GET /api/v2/channels/?userKey=0a1b2c3d4e5f607182&devKey=AA:BB:CC:DD:EE:01&level=1 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"ch\":\"70001\"}\n"
+      body_single_line: true

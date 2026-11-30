@@ -1,0 +1,16 @@
+{
+  "name": "heat",
+  "rule": "Ten OKLCH steps from cold to hot: hue from 265 to 30 degrees in equal steps, lightness 0.40 0.50 0.62 0.74 0.82 0.86 0.88 0.80 0.70 0.62, chroma 0.17 before gamut mapping.",
+  "colors": [
+    "#193BA1",
+    "#006A9C",
+    "#0097AD",
+    "#00C5B8",
+    "#38E59F",
+    "#A0E971",
+    "#E2DF41",
+    "#F2B100",
+    "#EB7D05",
+    "#D95544"
+  ]
+}

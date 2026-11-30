@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c13-lastdata-after-post"
+title: "After a post the channel carries lastpost and lastdata (newest-arrived point with a 24-hex _id) and counts the day"
+spec: ["2.2", "1.6", "C.13"]
+tags: ["channel"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+steps:
+  - name: "post"
+    request:
+      line: "POST /api/v2/channels/70001/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"d1\":\"21.5\",\"cmnt\":\"hi\"}"
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+        Content-Length: "2"
+      body: "OK"
+  - name: "getprop"
+    request:
+      line: "GET /api/v2/channels/70001?userKey=0a1b2c3d4e5f607182 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status: 200
+      body_contains: ["\"lastpost\":\"2026-11-30T03:00:05.120Z\"", "\"dataperday\":1,"]
+      body_suffix: "}}\n"
+      body_regex: ["\"lastdata\":\\{\"d1\":21\\.5,\"cmnt\":\"hi\",\"created\":\"2026-11-30T03:00:05\\.120Z\"", "\"lastdata\":\\{[^{}]*\"_id\":\"[0-9a-f]{24}\"[^{}]*\\}\\}\\n$"]

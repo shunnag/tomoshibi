@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c08-start-end-zones"
+title: "start/end follow the created zone rules: space form instance zone, T form UTC, raw + read as an offset"
+spec: ["T12", "C5", "C6", "1.7", "C.6"]
+tags: ["read", "created"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+  points:
+    - ch: 70001
+      created: "2026-11-29T14:59:59.999Z"
+      d1: 1
+    - ch: 70001
+      created: "2026-11-29T15:00:00.000Z"
+      d1: 2
+    - ch: 70001
+      created: "2026-11-30T14:59:59.999Z"
+      d1: 3
+    - ch: 70001
+      created: "2026-11-30T15:00:00.000Z"
+      d1: 4
+steps:
+  - name: "space form (percent-encoded space)"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&start=2026-11-30%2000:00:00&end=2026-11-30%2023:59:59.999 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "[{\"d1\":3,\"created\":\"2026-11-30T14:59:59.999Z\"},{\"d1\":2,\"created\":\"2026-11-29T15:00:00.000Z\"}]\n"
+  - name: "T form is UTC"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&start=2026-11-29T15:00:00&end=2026-11-30T14:59:59.999 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "[{\"d1\":3,\"created\":\"2026-11-30T14:59:59.999Z\"},{\"d1\":2,\"created\":\"2026-11-29T15:00:00.000Z\"}]\n"
+  - name: "unencoded +09:00 offset"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&start=2026-11-30T00:00:00+09:00&end=2026-11-30T23:59:59.999+09:00 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "[{\"d1\":3,\"created\":\"2026-11-30T14:59:59.999Z\"},{\"d1\":2,\"created\":\"2026-11-29T15:00:00.000Z\"}]\n"
+  - name: "encoded %2B09:00 offset"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&start=2026-11-30T00:00:00%2B09:00&end=2026-11-30T23:59:59.999%2B09:00 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "[{\"d1\":3,\"created\":\"2026-11-30T14:59:59.999Z\"},{\"d1\":2,\"created\":\"2026-11-29T15:00:00.000Z\"}]\n"

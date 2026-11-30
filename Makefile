@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# Developer entry points. See README.md ("Development") and docs/dev/.
+
+GO      ?= go
+NPM     ?= npm
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -s -w -X main.version=$(VERSION)
+BIN     := bin/tomoshibi
+TOOLS   := $(CURDIR)/bin/tools
+GOLANGCI_LINT_VERSION := v2.15.0
+
+# Cross-compile targets (build only): GOOS/GOARCH[/GOARM].
+CROSS_TARGETS := linux/amd64 linux/arm64 linux/arm/7 windows/amd64 darwin/arm64
+
+# M0: the /api/v2 handlers answer 501 until milestone M1, so "make vectors"
+# prints the table without failing. Set VECTORS_FLAGS= to make it strict.
+VECTORS_FLAGS ?= -allow-fail
+
+export CGO_ENABLED := 0
+
+.PHONY: all build test test-go test-web lint web web-deps vectors cross offline-prep tools notices clean
+
+all: build
+
+## web-deps: install web/node_modules from the lockfile (npm ci)
+web-deps: web/node_modules/.package-lock.json
+
+web/node_modules/.package-lock.json: web/package.json web/package-lock.json
+	cd web && $(NPM) ci --no-audit --no-fund
+	@touch $@
+
+## web: build the SPA (web/dist) and copy it to internal/webui/dist for go:embed
+web: web-deps
+	cd web && $(NPM) run build
+	rm -rf internal/webui/dist
+	mkdir -p internal/webui/dist
+	cp -R web/dist/. internal/webui/dist/
+	touch internal/webui/dist/.gitkeep
+
+## build: bin/tomoshibi with the embedded SPA
+build: web
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/tomoshibi
+
+## test: go vet, go test ./..., web lint + typecheck + unit tests
+test: test-go test-web
+
+test-go:
+	$(GO) vet ./...
+	$(GO) test ./...
+
+test-web: web-deps
+	cd web && $(NPM) run lint
+	cd web && $(NPM) run typecheck
+	cd web && $(NPM) test
+
+## lint: formatting, golangci-lint, SPDX headers, clean-room scan, OpenAPI lint, web formatting, licences
+lint: web-deps
+	@out=$$(gofmt -l cmd internal compat-tests api scripts); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+	$(GO) vet ./...
+	@if [ -x "$(TOOLS)/golangci-lint" ]; then $(TOOLS)/golangci-lint run ./...; \
+	elif command -v golangci-lint >/dev/null 2>&1; then golangci-lint run ./...; \
+	else echo "golangci-lint not installed (run: make tools); skipped"; fi
+	./scripts/check-spdx.sh
+	./scripts/check-cleanroom.sh
+	cd web && $(NPM) run format:check
+	cd web && $(NPM) run lint:openapi
+	$(GO) run ./scripts/notices -check
+
+## tools: install pinned developer tools into bin/tools (needs network)
+tools:
+	GOBIN=$(TOOLS) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
+## vectors: run every compatibility vector in-process and print the table
+vectors:
+	$(GO) run ./compat-tests/runner $(VECTORS_FLAGS)
+
+## cross: build-only checks for every release target (CGO_ENABLED=0)
+cross:
+	@set -e; for t in $(CROSS_TARGETS); do \
+		os=$${t%%/*}; rest=$${t#*/}; arch=$${rest%%/*}; arm=""; \
+		case "$$rest" in */*) arm=$${rest#*/} ;; esac; \
+		out=bin/cross/tomoshibi-$$os-$$arch$${arm:+v$$arm}; [ "$$os" = windows ] && out=$$out.exe; \
+		echo "build $$t -> $$out"; \
+		GOOS=$$os GOARCH=$$arch GOARM=$$arm $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $$out ./cmd/tomoshibi; \
+	done
+
+## offline-prep: vendor Go modules and install web dependencies for a network-less sandbox
+offline-prep: web-deps
+	$(GO) mod vendor
+	@echo "vendor/ ready ($$(du -sh vendor | cut -f1)); see docs/dev/offline-build.md"
+
+## notices: regenerate THIRD_PARTY_NOTICES
+notices: web-deps
+	$(GO) run ./scripts/notices -o THIRD_PARTY_NOTICES
+
+clean:
+	rm -rf bin web/dist .cache
+	find internal/webui/dist -mindepth 1 ! -name .gitkeep -exec rm -rf {} +

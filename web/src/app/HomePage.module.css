@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+ * Copyright (c) 2026 shunnag */
+.hello {
+  max-width: 40rem;
+  margin: 2rem auto;
+}
+
+.note {
+  color: var(--text-muted);
+}
