@@ -357,7 +357,17 @@ test("monitors, notifications, sharing, kiosks and legacy URLs", async ({ page, 
     await expect(kp).toHaveURL(/\/login\?next=/);
     await kp.goto(url);
     await expect(kp.getByRole("alert")).toContainText("このキオスク用リンクは使えません");
+    await expect(kp).toHaveURL(/\/k\/$/); // the token left the address bar
+    await shot(kp, "m13-kiosk-invalid");
+    await kp.goto(base + "/private");
+    await expect(kp.getByRole("heading", { name: "表示できません" })).toBeVisible();
+    await expect(kp.getByRole("link", { name: "ログインする" })).toBeVisible();
+    await shot(kp, "m14-private");
     await kiosk.close();
+    // A logged-in visitor is asked before the kiosk session replaces the login.
+    await page.goto(url);
+    await expect(page.getByRole("button", { name: "キオスク表示で開く" })).toBeVisible();
+    await shot(page, "m15-kiosk-confirm");
   });
 
   expect(violations, "Content Security Policy violations").toEqual([]);

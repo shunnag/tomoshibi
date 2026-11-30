@@ -11,11 +11,14 @@ package sharing
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
+	"github.com/shunnag/tomoshibi/internal/auth"
 	"github.com/shunnag/tomoshibi/internal/core"
 	"github.com/shunnag/tomoshibi/internal/domain"
 )
@@ -267,7 +270,14 @@ func (h *Handlers) revokeKioskLink(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) exchange(w http.ResponseWriter, r *http.Request) {
 	token, sess, err := h.Sessions.ExchangeKioskToken(r.Context(), r.PathValue("token"), httpx.Source(r))
 	if err != nil {
-		httpx.WriteError(w, r, err)
+		var throttled *auth.ThrottledError
+		if errors.Is(err, auth.ErrNoKioskLink) || errors.As(err, &throttled) {
+			httpx.WriteError(w, r, err)
+			return
+		}
+		// httpx.Error would log the path, which carries the token.
+		slog.Error("kiosk link exchange failed", "err", err)
+		httpx.WriteProblem(w, httpx.NewProblem(http.StatusInternalServerError, httpx.CodeInternal, ""))
 		return
 	}
 	if old := httpx.SessionToken(r); old != "" {

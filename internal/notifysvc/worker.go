@@ -29,6 +29,9 @@ import (
 // another process, or left over from a previous run, are found within it.
 const pollInterval = 30 * time.Second
 
+// batchSize is the number of due items read at a time.
+const batchSize = 100
+
 // rateGap is the per-target cap: one dispatch every ten seconds
 // (DESIGN 13.3, notify.ReadyAt).
 const rateGap = 10 * time.Second
@@ -137,24 +140,42 @@ func (w *Worker) RunOnce(ctx context.Context) time.Duration {
 	}
 	w.mu.Unlock()
 	wait := pollInterval
-	items, err := w.store.Notify().Due(ctx, now, 100)
+	items, err := w.store.Notify().Due(ctx, now, batchSize)
 	if err != nil {
 		w.log.Warn("notification outbox not read", "err", err)
 		return wait
 	}
+	// slots is the next free dispatch time of each target in this pass.
+	slots := map[int64]time.Time{}
 	for _, it := range items {
 		w.mu.Lock()
 		last := w.last[it.TargetID]
 		w.mu.Unlock()
-		if ready := notify.ReadyAt(it, last); ready.After(now) {
+		ready := notify.ReadyAt(it, last)
+		if s, ok := slots[it.TargetID]; ok && s.After(ready) {
+			ready = s
+		}
+		if !ready.After(now) {
+			if d := w.reserve(it.TargetID, now); d > 0 {
+				ready = now.Add(d)
+			}
+		}
+		if ready.After(now) {
+			// Capped by the target's rate: the item moves to its own slot
+			// behind the target's earlier items, so that one busy target
+			// cannot fill every batch and hold back other targets.
+			if err := w.store.Notify().MarkFailed(ctx, it.ID, it.Attempts, ready, it.LastError, false); err != nil {
+				w.log.Warn("notification not rescheduled", "item", it.ID, "err", err)
+			}
+			slots[it.TargetID] = ready.Add(rateGap)
 			wait = min(wait, ready.Sub(now))
 			continue
 		}
-		if d := w.reserve(it.TargetID, now); d > 0 {
-			wait = min(wait, d)
-			continue
-		}
 		w.attempt(ctx, it)
+		slots[it.TargetID] = now.Add(rateGap)
+	}
+	if len(items) == batchSize {
+		wait = 0 // more items are due: read the next batch at once
 	}
 	w.mu.Lock()
 	if !w.nextAt.IsZero() {

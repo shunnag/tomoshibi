@@ -264,3 +264,36 @@ func TestEmailAndLineTargets(t *testing.T) {
 		t.Fatalf("viewer delete: %v", err)
 	}
 }
+
+func TestOutboxIsFairAcrossTargets(t *testing.T) {
+	f := newFixture(t, key, nil)
+	ctx := t.Context()
+	busy := f.create(notifysvc.Input{Service: str("slack"), Param: str("https://hooks.example.invalid/busy")})
+	quiet := f.create(notifysvc.Input{Service: str("slack"), Param: str("https://hooks.example.invalid/quiet")})
+	for i := 0; i < 150; i++ {
+		if err := f.worker.Enqueue(ctx, busy.Target.ID, notify.Event{Kind: "data", Time: f.clock.Now(), Title: "busy", Message: "m"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.clock.Advance(time.Second)
+	if err := f.worker.Enqueue(ctx, quiet.Target.ID, notify.Event{Kind: "data", Time: f.clock.Now(), Title: "quiet", Message: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Advance(10 * time.Second)
+	for i := 0; i < 3; i++ {
+		f.worker.RunOnce(ctx)
+	}
+	f.mu.Lock()
+	bodies := strings.Join(f.bodies, "\n")
+	n := len(f.bodies)
+	f.mu.Unlock()
+	if n != 2 || !strings.Contains(bodies, "quiet") {
+		t.Fatalf("%d deliveries: %s", n, bodies)
+	}
+	// The busy target keeps its pace of one message every ten seconds.
+	f.clock.Advance(10 * time.Second)
+	f.worker.RunOnce(ctx)
+	if f.delivered() != 3 {
+		t.Fatalf("deliveries after ten seconds: %d", f.delivered())
+	}
+}

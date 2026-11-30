@@ -429,6 +429,8 @@ export const en: Messages = {
   },
   kioskPage: {
     title: "Kiosk display",
+    loggedIn: "Opening this link ends your login in this browser; it can then only view the board.",
+    continue: "Open as a kiosk display",
     opening: "Opening the board…",
     invalid:
       "This kiosk link cannot be used. It may have been revoked or expired. Please ask the owner of the board.",
