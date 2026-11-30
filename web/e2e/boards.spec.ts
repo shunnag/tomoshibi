@@ -142,9 +142,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     await page.goto(base + "/boards");
     await expect(page.getByRole("heading", { name: "ボード", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "マイボード" })).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "チャネル " + String(ch.id) + " のボード", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "実験室 のボード", exact: true })).toBeVisible();
     await shot(page, "01-list");
     await page.getByLabel("新しいボードの名前").fill("実験室の様子");
     await page.getByRole("button", { name: "ボードを作成" }).click();
@@ -189,7 +187,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     );
     await expect(tiles).toHaveCount(1);
     await addTile("メーター", async (d) => {
-      await d.getByLabel("最大値（左の軸、散布図では横軸）").fill("50");
+      await d.getByLabel("最大値（左軸）").fill("50");
       await d.getByLabel("緑の範囲の始まり（%）").fill("0");
       await d.getByLabel("緑の範囲の終わり（%）").fill("60");
     });

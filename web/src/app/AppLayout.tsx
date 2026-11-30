@@ -20,6 +20,13 @@ export function AppLayout() {
   const user = session.data?.kind === "full" ? session.data.user : null;
   const gallery = meta.data?.features?.gallery === true;
 
+  // A menu entry stays marked on every page of its section (the two
+  // monitor pages, the admin pages).
+  const section =
+    (prefix: string) =>
+    ({ isActive }: { isActive: boolean }) =>
+      isActive || loc.pathname.startsWith(prefix) ? "active" : undefined;
+
   if (meta.data?.setupNeeded && loc.pathname !== "/setup") {
     return <Navigate to="/setup" replace />;
   }
@@ -36,14 +43,20 @@ export function AppLayout() {
           {user ? (
             <>
               <NavLink to="/channels">{t.nav.channels}</NavLink>
-              <NavLink to="/monitors/data">{t.nav.monitors}</NavLink>
+              <NavLink to="/monitors/data" className={section("/monitors/")}>
+                {t.nav.monitors}
+              </NavLink>
               <NavLink to="/notify">{t.nav.notify}</NavLink>
               <NavLink to="/boards" end>
                 {t.nav.boards}
               </NavLink>
               {gallery && <NavLink to="/gallery">{t.nav.gallery}</NavLink>}
               {/* --- m3-admin --- */}
-              {user.role === "admin" && <NavLink to="/admin/users">{t.admin.nav}</NavLink>}
+              {user.role === "admin" && (
+                <NavLink to="/admin/users" className={section("/admin/")}>
+                  {t.admin.nav}
+                </NavLink>
+              )}
               {/* --- end m3-admin --- */}
             </>
           ) : (

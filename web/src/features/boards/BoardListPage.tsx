@@ -8,14 +8,26 @@ import { Loading } from "../../app/Loading";
 import { useDocumentTitle } from "../../app/useDocumentTitle";
 import { fmt, useT } from "../../i18n";
 import type { Messages } from "../../i18n/ja";
-import { displayName } from "../channels/hooks";
+import { displayName, useChannels } from "../channels/hooks";
 import { useBoards, useCreateBoard, type Board } from "./hooks";
 import styles from "./BoardListPage.module.css";
 
-/** boardLabel is the name of a board in lists (20 characters, SPEC 2.6). */
-export function boardLabel(t: Messages, b: Pick<Board, "id" | "name" | "channel">): string {
+/**
+ * boardLabel is the name of a board in lists (20 characters, SPEC 2.6). An
+ * unnamed default board is named after its channel when the channel's name
+ * is known (the user's own channels), else after the channel id.
+ */
+export function boardLabel(
+  t: Messages,
+  b: Pick<Board, "id" | "name" | "channel">,
+  channelNames?: ReadonlyMap<number, string>,
+): string {
   if (b.name) {
     return displayName(b.name);
+  }
+  const channelName = b.channel ? channelNames?.get(b.channel) : undefined;
+  if (channelName) {
+    return displayName(fmt(t.board.channelBoard, { name: channelName }));
   }
   return b.channel
     ? fmt(t.boardList.channelBoard, { id: b.channel })
@@ -107,6 +119,8 @@ export function BoardListPage() {
 
 function BoardTable({ boards, own, caption }: { boards: Board[]; own: boolean; caption: string }) {
   const t = useT();
+  const channels = useChannels();
+  const channelNames = new Map((channels.data ?? []).map((c) => [c.id, c.name] as const));
   return (
     <table className={styles.table}>
       <caption className="visually-hidden">{caption}</caption>
@@ -124,7 +138,7 @@ function BoardTable({ boards, own, caption }: { boards: Board[]; own: boolean; c
           <tr key={b.id}>
             <th scope="row" data-label={t.boardList.name}>
               <Link to={"/boards/" + String(b.id)} title={b.name || undefined}>
-                {boardLabel(t, b)}
+                {boardLabel(t, b, channelNames)}
               </Link>
             </th>
             {!own && (
@@ -138,7 +152,9 @@ function BoardTable({ boards, own, caption }: { boards: Board[]; own: boolean; c
               <td data-label={t.boardList.actions}>
                 <Link
                   to={"/boards/" + String(b.id) + "/settings"}
-                  aria-label={fmt(t.boardList.settingsLabel, { name: boardLabel(t, b) })}
+                  aria-label={fmt(t.boardList.settingsLabel, {
+                    name: boardLabel(t, b, channelNames),
+                  })}
                 >
                   {t.boardList.settings}
                 </Link>

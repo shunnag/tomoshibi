@@ -110,7 +110,13 @@ export function buildBoxplotOption(
     xAxis: {
       type: "category",
       data: items.map(([t]) => formatDate(t)),
-      axisLabel: { color: theme.muted, hideOverlap: true },
+      // The first and last dates stay inside the tile.
+      axisLabel: {
+        color: theme.muted,
+        hideOverlap: true,
+        alignMinLabel: "left",
+        alignMaxLabel: "right",
+      },
       axisLine: { lineStyle: { color: theme.grid } },
       axisTick: { show: false },
     },

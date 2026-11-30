@@ -32,6 +32,10 @@
 
 .number {
   min-width: 0;
+  /* The value is sized by the width of its own cell (cqi) and the height
+     of the tile (cqh, from .numbers), so that it fits however many fields
+     share the tile. */
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -63,7 +67,7 @@
 }
 
 .numberValue {
-  font-size: clamp(1.6rem, 22cqmin, 6rem);
+  font-size: clamp(1.1rem, min(20cqi, 22cqh), 6rem);
   font-weight: 700;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -73,7 +77,7 @@
 }
 
 .numbers[data-count="1"] .numberValue {
-  font-size: clamp(2rem, 45cqmin, 9rem);
+  font-size: clamp(1.6rem, min(24cqi, 45cqh), 9rem);
 }
 
 .numberTime {

@@ -5,39 +5,30 @@ import { ApiError } from "../../api";
 import { Alert, errorMessage, formStyles } from "../../app/forms";
 import { Loading } from "../../app/Loading";
 import { useDocumentTitle } from "../../app/useDocumentTitle";
-import { fmt, useLocale, useT } from "../../i18n";
+import { fmt, useT } from "../../i18n";
+import type { Messages } from "../../i18n/ja";
 import { AdminPage } from "./AdminParts";
 import { useAdminSettings, usePatchSettings, useSmtpTest, type SettingView } from "./hooks";
 import styles from "./admin.module.css";
 
 type Value = boolean | number | string;
 
-/** Japanese and English titles of the settings people change most. */
-const titles: Record<string, [string, string]> = {
-  "instance.name": ["サーバーの名前", "Instance name"],
-  "instance.timezone": ["タイムゾーン", "Time zone"],
-  "instance.default_locale": ["既定の表示言語", "Default language"],
-  "auth.signup": ["アカウント登録", "Sign-up"],
-  "auth.password_min": ["パスワードの最低文字数", "Minimum password length"],
-  "quota.max_ch": ["1 人あたりのチャネル数", "Channels per user"],
-  "quota.max_bd": ["1 人あたりのボード数", "Boards per user"],
-  "quota.max_charts": ["1 ボードあたりのグラフ数", "Charts per board"],
-  "quota.max_ntf": ["1 人あたりの通知先の数", "Notification targets per user"],
-  "public.boards": ["公開ボードを使う", "Public boards"],
-  "public.gallery": ["公開ボードの一覧を表示する", "Public board gallery"],
-  "public.require_login": ["閲覧にもログインを求める", "Require login to view"],
-  "smtp.host": ["メールサーバー", "SMTP server"],
-  "smtp.port": ["ポート番号", "SMTP port"],
-  "smtp.user": ["ユーザー名", "SMTP user"],
-  "smtp.password": ["パスワード", "SMTP password"],
-  "smtp.from": ["送信元アドレス", "Sender address"],
-  "smtp.tls": ["暗号化", "Transport security"],
-  "ingest.daily_cap": ["1 日に受け付けるデータ数", "Daily cap per channel"],
-  "ingest.min_interval_ms": ["送信間隔の下限（ミリ秒）", "Minimum send interval (ms)"],
-  "retention.days": ["データの保存日数", "Retention (days)"],
-  "backup.schedule": ["自動バックアップ", "Automatic backups"],
-  "map.tiles": ["地図のタイル", "Map tiles"],
-};
+/** defaultText words the default value of a setting in the page's language. */
+function defaultText(t: Messages, s: SettingView): string {
+  const v = s.default;
+  if (typeof v === "boolean") {
+    return v ? t.settingsText.on : t.settingsText.off;
+  }
+  if (v === "") {
+    return t.settingsText.empty;
+  }
+  return text(t.settingsText.choice, s.key + "." + String(v)) ?? String(v);
+}
+
+/** text looks up a setting text by its key; undefined when the dictionary has none. */
+function text(dict: Readonly<Record<string, string>>, key: string): string | undefined {
+  return Object.hasOwn(dict, key) ? dict[key] : undefined;
+}
 
 const groupOrder = [
   "instance",
@@ -74,7 +65,6 @@ export function SettingsPage() {
 
 function SettingsForm({ list }: { list: SettingView[] }) {
   const t = useT();
-  const [locale] = useLocale();
   const patch = usePatchSettings();
   const [draft, setDraft] = useState<Record<string, Value | null>>({});
   const runtime = useMemo(() => list.filter((s) => s.tier === "runtime"), [list]);
@@ -94,10 +84,10 @@ function SettingsForm({ list }: { list: SettingView[] }) {
   const fieldErrors = patch.error instanceof ApiError ? patch.error.errors : [];
   const errorOf = (key: string) => fieldErrors.find((e) => e.field === key);
   const changed = Object.keys(draft).length;
-  const title = (s: SettingView) => {
-    const tt = titles[s.key];
-    return tt ? (locale === "en" ? tt[1] : tt[0]) : s.key;
-  };
+  // Titles and help come from the dictionaries; a key the web does not
+  // know yet shows its key and the server's (English) description.
+  const title = (s: SettingView) => text(t.settingsText.title, s.key) ?? s.key;
+  const help = (s: SettingView) => text(t.settingsText.help, s.key) ?? s.doc;
 
   const submit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -121,7 +111,7 @@ function SettingsForm({ list }: { list: SettingView[] }) {
       {fieldErrors.length > 0 && <Alert>{t.admin.settingsInvalid}</Alert>}
       {groups.map(([g, items]) => (
         <fieldset key={g} className={styles.group}>
-          <legend>{g}</legend>
+          <legend>{text(t.settingsText.group, g) ?? g}</legend>
           {items.map((s) => {
             const err = errorOf(s.key);
             const value = s.key in draft ? draft[s.key] : s.value;
@@ -155,7 +145,7 @@ function SettingsForm({ list }: { list: SettingView[] }) {
                   </button>
                 )}
                 <span className="muted">
-                  {s.doc} {fmt(t.admin.settingDefault, { value: String(s.default) })}
+                  {help(s)} {fmt(t.admin.settingDefault, { value: defaultText(t, s) })}
                 </span>
                 {err && (
                   <span className="error-text">
@@ -195,7 +185,7 @@ function SettingsForm({ list }: { list: SettingView[] }) {
           {bootstrap.map((s) => (
             <div key={s.key} className={styles.factRow}>
               <dt>
-                <code>{s.key}</code>
+                {title(s)} <code>{s.key}</code>
               </dt>
               <dd>
                 {String(s.value) === "" ? (
@@ -203,7 +193,7 @@ function SettingsForm({ list }: { list: SettingView[] }) {
                 ) : (
                   String(s.value)
                 )}
-                {s.doc && <div className="muted">{s.doc}</div>}
+                {help(s) && <div className="muted">{help(s)}</div>}
               </dd>
             </div>
           ))}
@@ -226,6 +216,7 @@ function SettingInput({
   invalid: boolean;
   onChange: (v: Value | null) => void;
 }) {
+  const t = useT();
   const common = { id, "aria-invalid": invalid ? (true as const) : undefined };
   if (s.kind === "bool") {
     return (
@@ -250,7 +241,7 @@ function SettingInput({
       >
         {(s.enum ?? []).map((v) => (
           <option key={v} value={v}>
-            {v}
+            {text(t.settingsText.choice, s.key + "." + v) ?? v}
           </option>
         ))}
       </select>

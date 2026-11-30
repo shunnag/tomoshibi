@@ -16,6 +16,7 @@ import {
   toChartData,
   type ChartData,
 } from "../charts";
+import { chartTypeSpec } from "../charts/options";
 import { today } from "../channels/exportUrl";
 import { chartN, chartTitle, fieldLabel, isDateMode, type Chart } from "./layout";
 import { useLiveSeries } from "./useLiveSeries";
@@ -109,6 +110,8 @@ export function ChartTile({
   const kind = chartKindOf(chart);
   const drawable = isChartKind(kind);
   const extrasOnly = kind === "loc" || kind === "photo";
+  // Gauges, bars and numbers show the newest values: no paging or date.
+  const paging = !extrasOnly && chartTypeSpec(kind)?.paging !== false;
   const dateMode = isDateMode(chart) && !extrasOnly;
   const [n, setN] = useState(() => chartN(chart));
   const [nText, setNText] = useState(() => String(chartN(chart)));
@@ -200,7 +203,7 @@ export function ChartTile({
         )}
         {!chart.channelMissing &&
           drawable &&
-          !extrasOnly &&
+          paging &&
           (dateMode ? (
             <label className={styles.control}>
               <span className="visually-hidden">{t.chart.date}</span>
