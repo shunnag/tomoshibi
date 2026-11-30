@@ -78,6 +78,17 @@ func New(d Deps) http.Handler {
 	(&notifyapi.Handlers{Targets: d.Targets}).Register(rt)
 	(&sharing.Handlers{Shares: d.Shares, Sessions: d.Auth, Guard: d.Guard}).Register(rt)
 	// --- end m3-monitors ---
+	// Documented operations that no package serves yet answer 501 like
+	// every other unserved path, not 405 from a path that has other
+	// methods. A package that implements one removes it here (a second
+	// registration panics at startup).
+	for _, op := range [][2]string{
+		{"DELETE", "/me"}, {"POST", "/me/email"},
+		{"GET", "/channels/{ch}/points"}, {"GET", "/channels/{ch}/diagnostics"},
+		{"GET", "/admin/channels"}, {"POST", "/admin/import/boards"},
+	} {
+		rt.Handle(op[0], op[1], notImplemented)
+	}
 	return d.Guard.Wrap(httpx.WithSession(d.Auth, d.Guard, rt))
 }
 

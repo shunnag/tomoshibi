@@ -230,6 +230,13 @@ func (s *BoardService) Create(ctx context.Context, a domain.Actor, in BoardInput
 		return domain.Board{}, false, err
 	}
 	s.log.Info("board created", "board", b.ID, "user", a.UserID)
+	if b.Visibility == domain.VisibilityPublic {
+		// Created public: it gets its view token now, as on every other
+		// path that publishes a board (VisibilityPatch).
+		if b, err = s.store.Boards().Update(ctx, b.ID, VisibilityPatch(b, b.Visibility, now)); err != nil {
+			return domain.Board{}, false, err
+		}
+	}
 	return b, true, nil
 }
 
@@ -247,12 +254,24 @@ func (s *BoardService) Update(ctx context.Context, a domain.Actor, id int64, in 
 		return domain.Board{}, err
 	}
 	f := false
-	b, err = s.store.Boards().Update(ctx, b.ID, store.BoardPatch{Name: in.Name, Desc: in.Desc, Visibility: in.Visibility,
-		BgImage: in.BgImage, ChartHeight: in.ChartHeight, AutoUntouched: &f, Now: s.now()})
+	now := s.now()
+	p := store.BoardPatch{Name: in.Name, Desc: in.Desc, BgImage: in.BgImage, ChartHeight: in.ChartHeight,
+		AutoUntouched: &f, Now: now}
+	if in.Visibility != nil {
+		// The view token follows the visibility like on the share page
+		// (PUT /boards/{id}/share): issued when the board becomes public,
+		// revoked when it stops being public.
+		vp := VisibilityPatch(b, *in.Visibility, now)
+		p.Visibility, p.ViewToken = vp.Visibility, vp.ViewToken
+	}
+	nb, err := s.store.Boards().Update(ctx, b.ID, p)
 	if errors.Is(err, store.ErrNotFound) {
 		return domain.Board{}, ErrNotFound
 	}
-	return b, err
+	if err == nil && in.Visibility != nil && *in.Visibility != b.Visibility {
+		s.log.Info("board visibility changed", "board", b.ID, "visibility", string(*in.Visibility), "by", a.UserID)
+	}
+	return nb, err
 }
 
 // Delete removes a board the actor may change with its charts; a channel

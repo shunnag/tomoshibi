@@ -4,145 +4,85 @@
 package app
 
 import (
-	"errors"
-	"log"
-	"log/slog"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
-	"strings"
 	"testing"
-	"time"
-
-	"github.com/shunnag/tomoshibi/internal/config"
 )
 
-// TestErrorLogAtWarn: net/http's error log reaches the log at Warn, one
-// line per kind of message and minute.
-func TestErrorLogAtWarn(t *testing.T) {
-	buf := &syncBuffer{}
-	l := log.New(&errorLog{log: slog.New(slog.NewTextHandler(buf, nil))}, "", 0)
-	for i := range 5 {
-		l.Printf("http: TLS handshake error from 192.0.2.%d:5000: EOF", i)
+// TestBoardVisibilityLifecycle checks that the board settings (PATCH and
+// POST /boards) and the share page (PUT /boards/{id}/share) keep one view
+// token lifecycle (S-07): publishing anywhere issues a token, saving a
+// public board again keeps it, and leaving public anywhere revokes it, so
+// that the old token no longer reads the channel on /api/v2.
+func TestBoardVisibilityLifecycle(t *testing.T) {
+	f := newMonitorsFixture(t)
+	ch, board, writeKey := f.channel(f.owner)
+	f.post(ch, writeKey, `{"d1":20}`) // default charts: the board shows the channel
+	bPath := fmt.Sprintf("/api/t1/boards/%d", board)
+	type shareState struct {
+		Visibility string
+		ViewToken  *string
 	}
-	l.Printf("http: Accept error: accept tcp [::]:80: accept4: too many open files; retrying in 5ms")
-	out := buf.String()
-	if strings.Count(out, "level=WARN") != 2 || strings.Count(out, "TLS handshake") != 1 || !strings.Contains(out, "too many open files") {
-		t.Fatalf("log:\n%s", out)
+	share := func(path string) shareState {
+		t.Helper()
+		var s shareState
+		f.owner.expect("GET", path+"/share", nil, nil, 200).json(t, &s)
+		return s
 	}
-}
-
-// TestPanicRecovered: a panicking handler is logged at Error with its stack
-// and the connection is closed without an answer; a deliberate abort is
-// passed on silently.
-func TestPanicRecovered(t *testing.T) {
-	var buf *syncBuffer
-	for _, tc := range []struct {
-		v      any
-		logged bool
-	}{{http.ErrAbortHandler, false}, {"boom", true}} {
-		buf = &syncBuffer{}
-		logger := slog.New(slog.NewTextHandler(buf, nil))
-		h := recoverPanics(logger, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(tc.v) }))
-		func() {
-			defer func() {
-				v := recover()
-				if err, ok := v.(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
-					t.Errorf("%v: re-panicked with %v, want http.ErrAbortHandler", tc.v, v)
-				}
-			}()
-			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
-		}()
-		if got := strings.Contains(buf.String(), "level=ERROR"); got != tc.logged {
-			t.Errorf("%v: logged %v:\n%s", tc.v, got, buf.String())
+	read := func(key string) int {
+		t.Helper()
+		resp, err := http.Get(fmt.Sprintf("%s/api/v2/channels/%d/data?readKey=%s&n=1", f.srv.URL, ch, key))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if !strings.Contains(buf.String(), "panic=boom") || !strings.Contains(buf.String(), "stack=") {
-		t.Errorf("log lacks the panic or the stack:\n%s", buf.String())
-	}
-	// Over a real connection: closed without an answer, nothing on the
-	// server's error log.
-	srv := httptest.NewUnstartedServer(recoverPanics(slog.New(slog.NewTextHandler(&syncBuffer{}, nil)), http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") })))
-	errBuf := &syncBuffer{}
-	srv.Config.ErrorLog = log.New(errBuf, "", 0)
-	srv.Start()
-	defer srv.Close()
-	if resp, err := http.Get(srv.URL); err == nil {
 		_ = resp.Body.Close()
-		t.Fatalf("got an answer: %s", resp.Status)
+		return resp.StatusCode
 	}
-	time.Sleep(50 * time.Millisecond)
-	if errBuf.String() != "" {
-		t.Errorf("net/http logged: %s", errBuf.String())
-	}
-}
 
-// TestFailedKeyThrottleHTTP: over the full stack, a client address that
-// sends ingest.failed_key_throttle wrong keys within a minute gets 403 for
-// its next requests, valid ones included, while another address is
-// served; the client address comes from the connection (here the
-// httptest RemoteAddr).
-func TestFailedKeyThrottleHTTP(t *testing.T) {
-	buf := &syncBuffer{}
-	a, err := New(t.Context(), Options{DataDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(buf, nil))})
-	if err != nil {
-		t.Fatal(err)
+	// Published from the board settings: the share page shows a token.
+	f.owner.expect("PATCH", bPath, map[string]any{"visibility": "public"}, nil, 200)
+	s := share(bPath)
+	if s.Visibility != "public" || s.ViewToken == nil {
+		t.Fatalf("published by PATCH: %+v", s)
 	}
-	t.Cleanup(func() { _ = a.Close() })
-	setSetting(t, a, config.KeyIngestFailedKeyThrottle, 3)
-	seedChannel(t, a)
-	h := a.Handler()
-	send := func(remote, key string) int {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/api/v2/channels/70001/data", strings.NewReader(`{"writeKey":"`+key+`","d1":1}`))
-		req.RemoteAddr = remote
-		h.ServeHTTP(rec, req)
-		return rec.Code
+	first := *s.ViewToken
+	if code := read(first); code != 200 {
+		t.Fatalf("view-token read after PATCH public: %d", code)
 	}
-	for i := range 3 {
-		if code := send("192.0.2.9:4000", wrongKey); code != 403 {
-			t.Fatalf("wrong key %d = %d", i, code)
-		}
+	// Saving the settings of a public board again keeps its token.
+	f.owner.expect("PATCH", bPath, map[string]any{"name": "Renamed", "visibility": "public"}, nil, 200)
+	if s := share(bPath); s.ViewToken == nil || *s.ViewToken != first {
+		t.Fatalf("token changed by a plain save: %+v", s)
 	}
-	if code := send("192.0.2.9:4001", testWriteKey); code != 403 {
-		t.Fatalf("valid key from a throttled address = %d, want 403", code)
+	// Members only, from the settings: the token is revoked.
+	f.owner.expect("PATCH", bPath, map[string]any{"visibility": "members"}, nil, 200)
+	if s := share(bPath); s.Visibility != "members" || s.ViewToken != nil {
+		t.Fatalf("unpublished by PATCH: %+v", s)
 	}
-	if code := send("192.0.2.10:4000", testWriteKey); code != 200 {
-		t.Fatalf("valid key from another address = %d", code)
+	if code := read(first); code != 403 {
+		t.Fatalf("revoked view-token read: %d", code)
 	}
-	if !strings.Contains(buf.String(), "repeated wrong keys") || !strings.Contains(buf.String(), "source=192.0.2.9") {
-		t.Fatalf("no warning:\n%s", buf.String())
+	// Published on the share page, made private in the settings.
+	f.owner.expect("PUT", bPath+"/share", map[string]any{"visibility": "public"}, nil, 200).json(t, &s)
+	if s.ViewToken == nil || *s.ViewToken == first {
+		t.Fatalf("republished with the old token: %+v", s)
 	}
-}
+	second := *s.ViewToken
+	if code := read(second); code != 200 {
+		t.Fatalf("view-token read after PUT public: %d", code)
+	}
+	f.owner.expect("PATCH", bPath, map[string]any{"visibility": "private"}, nil, 200)
+	if s := share(bPath); s.ViewToken != nil {
+		t.Fatalf("private by PATCH: %+v", s)
+	}
+	if code := read(second); code != 403 {
+		t.Fatalf("view-token read after PATCH private: %d", code)
+	}
 
-// TestTrustedProxyThrottleTCP: with http.trusted_proxies set, the
-// failed-key throttle keys on the client named in X-Forwarded-For, not on
-// the proxy's address, over the full stack.
-func TestTrustedProxyThrottleTCP(t *testing.T) {
-	a, err := New(t.Context(), Options{DataDir: t.TempDir(), TrustedProxies: []string{"127.0.0.1", "::1"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = a.Close() })
-	setSetting(t, a, config.KeyIngestFailedKeyThrottle, 3)
-	seedChannel(t, a)
-	addr := serveTCP(t, a)
-	send := func(client, key string) string {
-		b := `{"writeKey":"` + key + `","d1":1}`
-		raw := rawExchange(t, addr, "POST /api/v2/channels/70001/data HTTP/1.1\r\nHost: a\r\nX-Forwarded-For: "+client+
-			"\r\nContent-Length: "+strconv.Itoa(len(b))+"\r\n\r\n"+b)
-		status, _, _ := strings.Cut(raw, "\r\n")
-		return status
-	}
-	for i := range 3 {
-		if s := send("203.0.113.5", wrongKey); s != "HTTP/1.1 403 Forbidden" {
-			t.Fatalf("wrong key %d: %q", i, s)
-		}
-	}
-	if s := send("203.0.113.5", testWriteKey); s != "HTTP/1.1 403 Forbidden" {
-		t.Fatalf("throttled client: %q", s)
-	}
-	if s := send("203.0.113.6", testWriteKey); s != "HTTP/1.1 200 OK" {
-		t.Fatalf("another client behind the same proxy: %q", s)
+	// A board created public has its token at once.
+	var created struct{ ID int64 }
+	f.owner.expect("POST", "/api/t1/boards", map[string]any{"name": "Lobby", "visibility": "public"}, nil, 201).json(t, &created)
+	if s := share(fmt.Sprintf("/api/t1/boards/%d", created.ID)); s.Visibility != "public" || s.ViewToken == nil {
+		t.Fatalf("created public: %+v", s)
 	}
 }

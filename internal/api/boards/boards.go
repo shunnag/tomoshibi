@@ -6,11 +6,8 @@ package boards
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"net/http"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
 	"github.com/shunnag/tomoshibi/internal/core"
@@ -125,98 +122,13 @@ func (h *Handlers) charts(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// pointJSON is components/schemas/Point.
-type pointJSON struct {
-	TS       int64              `json:"ts"`
-	Seq      int64              `json:"seq"`
-	Created  string             `json:"created"`
-	Values   map[string]float64 `json:"values"`
-	Location *[2]float64        `json:"location,omitempty"`
-	Comment  string             `json:"comment,omitempty"`
-	Hidden   *bool              `json:"hidden,omitempty"`
-}
-
-type seriesJSON struct {
-	Rows       []pointJSON        `json:"rows"`
-	Buckets    []httpx.BucketJSON `json:"buckets,omitempty"`
-	LastSeq    int64              `json:"lastSeq"`
-	Thresholds map[string]float64 `json:"thresholds,omitempty"`
-	Location   *[2]float64        `json:"location,omitempty"`
-	Photo      string             `json:"photo,omitempty"`
-}
-
-func pointOf(p domain.Point) pointJSON {
-	out := pointJSON{TS: p.Created, Seq: p.Seq, Created: httpx.TimeMs(p.Created), Values: map[string]float64{}, Comment: p.Cmnt}
-	for i := 0; i < 8; i++ {
-		if v, ok := p.Value(i); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
-			out.Values["d"+strconv.Itoa(i+1)] = v
-		}
-	}
-	if p.HasLoc {
-		out.Location = &[2]float64{p.Lng, p.Lat}
-	}
-	switch p.Hide {
-	case domain.HideTrue, domain.HideFalse:
-		hidden := p.Hide == domain.HideTrue
-		out.Hidden = &hidden
-	}
-	return out
-}
-
-// seriesQuery reads the query parameters of GET /charts/{id}/data.
-func seriesQuery(r *http.Request) (core.SeriesQuery, error) {
-	q := r.URL.Query()
-	var bad []domain.FieldError
-	intParam := func(name string, min int64) int64 {
-		s := q.Get(name)
-		if s == "" {
-			return 0
-		}
-		v, err := strconv.ParseInt(s, 10, 64)
-		if err != nil || v < min || v > math.MaxInt32 && name != "after_seq" {
-			bad = append(bad, domain.FieldError{Field: name, Code: "invalid", Message: "an integer of at least " + strconv.FormatInt(min, 10)})
-			return 0
-		}
-		return v
-	}
-	timeParam := func(name string) *time.Time {
-		s := q.Get(name)
-		if s == "" {
-			return nil
-		}
-		t, err := time.Parse(time.RFC3339Nano, s)
-		if err != nil {
-			bad = append(bad, domain.FieldError{Field: name, Code: "invalid", Message: "an RFC 3339 date-time"})
-			return nil
-		}
-		return &t
-	}
-	out := core.SeriesQuery{Mode: q.Get("mode"), Date: q.Get("date"), TZ: q.Get("tz"), Agg: q.Get("agg"),
-		N: int(intParam("n", 1)), Skip: int(intParam("skip", 0)), AfterSeq: intParam("after_seq", 0),
-		BucketMin: int(intParam("bucket_min", 1)), From: timeParam("start"), To: timeParam("end")}
-	if f := q.Get("fields"); f != "" {
-		for _, part := range strings.Split(f, ",") {
-			n, err := strconv.Atoi(part)
-			if err != nil || n < 1 || n > 8 {
-				bad = append(bad, domain.FieldError{Field: "fields", Code: "invalid", Message: "comma-separated field numbers 1..8"})
-				break
-			}
-			out.Fields = append(out.Fields, n)
-		}
-	}
-	if len(bad) > 0 {
-		return out, &domain.InvalidError{Fields: bad}
-	}
-	return out, nil
-}
-
 func (h *Handlers) data(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	q, err := seriesQuery(r)
+	q, err := httpx.ParseSeriesQuery(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -226,10 +138,5 @@ func (h *Handlers) data(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	out := seriesJSON{Rows: make([]pointJSON, 0, len(s.Rows)), LastSeq: s.LastSeq, Buckets: httpx.BucketsOf(s.Buckets),
-		Thresholds: s.Thresholds, Location: s.Location, Photo: s.Photo}
-	for _, p := range s.Rows {
-		out.Rows = append(out.Rows, pointOf(p))
-	}
-	httpx.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, httpx.SeriesOf(s))
 }
