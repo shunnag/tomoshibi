@@ -119,6 +119,7 @@ type App struct {
 	disk      *diskGuard
 	native    nativeServices
 	mon       *monitoring // --- m3-monitors ---
+	jobs      *jobs       // --- fix-data: scheduled backups, retention, import purge (jobs.go) ---
 	stopFlush chan struct{}
 	flushDone chan struct{}
 	stopOnce  sync.Once
@@ -200,6 +201,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	}
 	go a.flushLoop(interval)
 	a.startMonitoring() // --- m3-monitors ---
+	a.startJobs(ctx)    // --- fix-data ---
 	return a, nil
 }
 
@@ -313,6 +315,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 		err = a.conns.Wait(ctx)
 	}
 	a.stopMonitoring() // --- m3-monitors ---
+	a.stopJobs()       // --- fix-data ---
 	a.stopFlushLoop()
 	return errors.Join(err, a.FlushCounters(context.WithoutCancel(ctx)))
 }
@@ -322,6 +325,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 func (a *App) Close() error {
 	_ = a.srv.Close()
 	a.stopMonitoring() // --- m3-monitors ---
+	a.stopJobs()       // --- fix-data ---
 	a.stopFlushLoop()
 	return errors.Join(a.FlushCounters(context.Background()), a.Store.Close())
 }

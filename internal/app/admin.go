@@ -79,6 +79,10 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 		Dir: func() string { return a.Settings().String(config.KeyBackupDir) }, Now: a.clock.Now})
 	s.imports = &importer.DataImports{Store: a.Store, Settings: a.Settings, Dir: filepath.Join(o.DataDir, ImportsDir),
 		Now: a.clock.Now, Log: a.log}
+	// --- fix-data: import limits and the background jobs (jobs.go) ---
+	s.imports.FreeBytes, s.imports.MinFreeBytes = freeBytes, o.MinFreeBytes
+	a.jobs = newJobs(a, s.backups, s.imports)
+	// --- end fix-data ---
 	proxies := append([]string{}, o.TrustedProxies...)
 	pinned := make(map[string]config.Source, len(o.Pinned))
 	for k, p := range o.Pinned {

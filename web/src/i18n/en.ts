@@ -1282,7 +1282,8 @@ export const en: Messages = {
       "monitor.data_max_n": "Largest N of a data monitor.",
       "monitor.alive_min_minutes": "Shortest receive-monitor interval.",
       "monitor.alive_max_minutes": "Longest receive-monitor interval.",
-      "retention.days": "Delete points older than this many days; 0 = keep forever.",
+      "retention.days":
+        "Delete points older than this many days, nightly at 04:00 in the instance time zone (points created before 2000 by arrival time); a channel's own value takes precedence. 0 = keep forever.",
       "auth.signup": "Who may create an account.",
       "auth.password_min": "Minimum password length.",
       "auth.session_idle_h": "Session idle timeout in hours.",
@@ -1306,7 +1307,8 @@ export const en: Messages = {
       "smtp.tls": "SMTP transport security.",
       "notify.allow_private":
         "When on, notifications may go to webhooks inside your network, such as Node-RED, at private addresses (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 100.64.x.x, fd00::/8 and the like). Users add their own notification targets, so this lets them make the server send requests to devices and admin pages on your network: turn it on only when you trust the users. Loopback (127.0.0.1), link-local (169.254.x.x, fe80::) and cloud metadata addresses are always refused.",
-      "backup.schedule": "Automatic snapshot schedule.",
+      "backup.schedule":
+        "Automatic backups: daily at 03:30, or weekly on Sundays at 03:30, in the instance time zone; one missed while the server was off is made after an hour of uptime. off = none.",
       "backup.keep_daily": "Daily snapshots kept.",
       "backup.keep_weekly": "Weekly snapshots kept.",
       "backup.dir": "Snapshot directory; empty = <data>/backups.",
