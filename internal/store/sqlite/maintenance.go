@@ -95,6 +95,17 @@ func (m maintenance) Stats(ctx context.Context) (store.Stats, error) {
 	return s, err
 }
 
+// --- last-data ---
+
+// LastArrival returns the largest channel_state.lastpost (0 = none).
+func (m maintenance) LastArrival(ctx context.Context) (int64, error) {
+	var last int64
+	err := m.d.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(lastpost), 0) FROM channel_state").Scan(&last)
+	return last, err
+}
+
+// --- end last-data ---
+
 func (m maintenance) ReapSessions(ctx context.Context, now time.Time) (int64, error) {
 	return m.deleteWhere(ctx, "DELETE FROM sessions WHERE expires <= ?", ms(now))
 }

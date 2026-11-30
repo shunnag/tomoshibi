@@ -233,7 +233,9 @@ func TestRetention(t *testing.T) {
 		t.Errorf("channel with 10 days the next night: %v", got)
 	}
 	// After a start the job runs once when the server has been up an hour.
-	pointAt(t, a, 70002, next.Add(-30*day), next.Add(-30*day))
+	// (The row arrives in the night: the pruner skips a run more than two
+	// days after the newest arrival.)
+	pointAt(t, a, 70002, next.Add(-30*day), next)
 	j.lastPrune = time.Time{}
 	clock.Set(time.Date(2026, 12, 1, 12, 0, 0, 0, jst))
 	j.tick(ctx, clock.Now(), 30*time.Minute)

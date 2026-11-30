@@ -536,6 +536,13 @@ type Maintenance interface {
 	// Vacuum returns up to pages free pages to the file system (0 = all).
 	Vacuum(ctx context.Context, pages int) error
 	Stats(ctx context.Context) (Stats, error)
+	// --- last-data ---
+	// LastArrival returns the newest arrival time (epoch ms) of an ingest
+	// request that stored points, over all channels (the largest LastPost);
+	// 0 when no channel has received any. The retention pruner checks the
+	// clock against it.
+	LastArrival(ctx context.Context) (int64, error)
+	// --- end last-data ---
 	ReapSessions(ctx context.Context, now time.Time) (int64, error)
 	ReapTokens(ctx context.Context, now time.Time) (int64, error)
 }

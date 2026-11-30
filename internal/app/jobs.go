@@ -32,7 +32,13 @@ import (
 //     retention of at least one day loses, in batches, its rows with
 //     created before the cutoff (from 2000-01-01 on) and its rows with
 //     created before 2000-01-01 that arrived before the cutoff. Channels
-//     without a retention setting (0) are not touched.
+//     without a retention setting (0) are not touched. A run is skipped,
+//     with a warning, and not made up before the next night when the
+//     wall clock moved more than an hour further than the monotonic clock
+//     since the previous check, when now is more than two days after the
+//     newest arrival recorded in the database, or when the scheduled
+//     backup of the same check failed (the clock or the last backup cannot
+//     be trusted, and deleted rows are gone).
 //   - Data imports: abandoned previews and staged files are purged at the
 //     start and every hour (importer.DataImports.Sweep).
 //
@@ -57,6 +63,14 @@ const (
 	maxRetentionDays = 100_000
 	// importSweepEvery is the period of the import purge.
 	importSweepEvery = time.Hour
+	// --- last-data: clock trust of the pruner ---
+	// clockJumpLimit is the largest difference between the wall-clock and
+	// the monotonic time since the previous check that the pruner accepts.
+	clockJumpLimit = time.Hour
+	// arrivalLimit is how long after the newest arrival in the database the
+	// pruner still trusts the clock.
+	arrivalLimit = 48 * time.Hour
+	// --- end last-data ---
 )
 
 // epoch2000 is 2000-01-01T00:00:00Z in epoch ms (SPEC 2.5).
@@ -82,6 +96,7 @@ type jobs struct {
 	lastSweep     time.Time  // app clock of the last import purge
 	// --- last-data ---
 	futureWarned map[string]bool // future-dated backup names already logged
+	lastUp       time.Duration   // uptime at the previous tick (0 before the first)
 	// --- end last-data ---
 }
 
@@ -143,10 +158,15 @@ func (j *jobs) tick(ctx context.Context, now time.Time, up time.Duration) {
 	defer j.mu.Unlock()
 	prev := j.lastTick
 	j.lastTick = now
+	// --- last-data: how far the wall clock moved beyond the monotonic one
+	// (Round(0) drops the monotonic readings, which Sub would use) ---
+	drift := now.Round(0).Sub(prev.Round(0)) - (up - j.lastUp)
+	j.lastUp = up
+	// --- end last-data ---
 	s := j.a.Settings()
 	loc := instanceLocation(s)
-	j.backupIfDue(ctx, s, loc, prev, now, up)
-	j.pruneIfDue(ctx, s, loc, prev, now, up)
+	backupFailed := j.backupIfDue(ctx, s, loc, prev, now, up)
+	j.pruneIfDue(ctx, s, loc, prev, now, up, drift, backupFailed)
 	if now.Sub(j.lastSweep) >= importSweepEvery {
 		j.lastSweep = now
 		if err := j.imports.Sweep(ctx, false); err != nil {
@@ -185,8 +205,9 @@ func lastAt(now time.Time, loc *time.Location, hour, minute int, sunday bool) ti
 }
 
 // backupIfDue writes a scheduled backup when one is due (see the package
-// comment of this file) and rotates the scheduled backups.
-func (j *jobs) backupIfDue(ctx context.Context, s config.Snapshot, loc *time.Location, prev, now time.Time, up time.Duration) {
+// comment of this file) and rotates the scheduled backups. It reports
+// whether a backup was due and none was written.
+func (j *jobs) backupIfDue(ctx context.Context, s config.Snapshot, loc *time.Location, prev, now time.Time, up time.Duration) (failed bool) {
 	period := 24 * time.Hour
 	switch s.String(config.KeyBackupSchedule) {
 	case "daily":
@@ -194,14 +215,14 @@ func (j *jobs) backupIfDue(ctx context.Context, s config.Snapshot, loc *time.Loc
 		period = 7 * 24 * time.Hour
 	default:
 		j.retryBackup = false
-		return
+		return false
 	}
 	slot := lastAt(now, loc, backupHour, backupMinute, period > 24*time.Hour)
 	var newest *backup.Info
 	list, err := j.backups.List()
 	if err != nil {
 		j.log.Warn("scheduled backup: backups not listed", "err", err)
-		return
+		return true
 	}
 	for i := range list {
 		if list[i].Kind != backup.KindScheduled {
@@ -223,24 +244,24 @@ func (j *jobs) backupIfDue(ctx context.Context, s config.Snapshot, loc *time.Loc
 	}
 	if newest != nil && !newest.Created.Before(slot) {
 		j.retryBackup = false
-		return // this period's backup exists
+		return false // this period's backup exists
 	}
 	crossed := prev.Before(slot)
 	overdue := up >= catchUpUptime && now.Sub(j.lastBackupTry) >= time.Hour &&
 		(newest == nil || now.Sub(newest.Created) >= period+time.Hour)
 	if !crossed && !overdue && !j.retryBackup {
-		return
+		return false
 	}
 	j.lastBackupTry, j.retryBackup = now, false
 	began := time.Now()
 	info, err := j.backups.Create(ctx, backup.KindScheduled)
 	if errors.Is(err, backup.ErrBusy) {
 		j.retryBackup = true // another backup is being written: next tick
-		return
+		return true
 	}
 	if err != nil {
 		j.log.Error("scheduled backup failed", "dir", j.backups.Dir(), "err", err)
-		return
+		return true
 	}
 	j.log.Info("scheduled backup written", "name", info.Name, "bytes", info.Bytes, "dir", j.backups.Dir(),
 		"took", time.Since(began).Round(time.Millisecond).String())
@@ -251,11 +272,15 @@ func (j *jobs) backupIfDue(ctx context.Context, s config.Snapshot, loc *time.Loc
 	if err != nil {
 		j.log.Warn("old scheduled backups not deleted", "err", err)
 	}
+	return false
 }
 
 // pruneIfDue runs the retention job at 04:00 and once an hour after the
-// start.
-func (j *jobs) pruneIfDue(ctx context.Context, s config.Snapshot, loc *time.Location, prev, now time.Time, up time.Duration) {
+// start, unless the clock or the backup of this check cannot be trusted
+// (drift: how far the wall clock moved beyond the monotonic clock since
+// the previous check; backupFailed: the scheduled backup of this check
+// failed). A skipped run is not made up before the next night.
+func (j *jobs) pruneIfDue(ctx context.Context, s config.Snapshot, loc *time.Location, prev, now time.Time, up, drift time.Duration, backupFailed bool) {
 	slot := lastAt(now, loc, pruneHour, pruneMinute, false)
 	crossed := prev.Before(slot)
 	catchUp := j.lastPrune.IsZero() && up >= catchUpUptime
@@ -263,6 +288,12 @@ func (j *jobs) pruneIfDue(ctx context.Context, s config.Snapshot, loc *time.Loca
 		return
 	}
 	j.lastPrune = now
+	// --- last-data: clock trust ---
+	if why, attrs := j.distrust(ctx, now, drift, backupFailed); why != "" {
+		j.log.Warn("retention: run skipped: "+why+"; old rows are kept until a later night", attrs...)
+		return
+	}
+	// --- end last-data ---
 	began := time.Now()
 	rows, channels, err := pruneRetention(ctx, j.a.Store, s, now)
 	if err != nil {
@@ -274,6 +305,33 @@ func (j *jobs) pruneIfDue(ctx context.Context, s config.Snapshot, loc *time.Loca
 			"took", time.Since(began).Round(time.Millisecond).String())
 	}
 }
+
+// --- last-data: clock trust ---
+
+// distrust returns why the pruner must not run at now ("" = it may), with
+// log attributes.
+func (j *jobs) distrust(ctx context.Context, now time.Time, drift time.Duration, backupFailed bool) (string, []any) {
+	if drift.Abs() > clockJumpLimit {
+		return "the system clock jumped since the previous check (check the clock and its time source)",
+			[]any{"jump", drift.Round(time.Second).String(), "now", now.UTC().Format(time.RFC3339)}
+	}
+	if backupFailed {
+		return "the scheduled backup of this check failed", nil
+	}
+	last, err := j.a.Store.Maintenance().LastArrival(ctx)
+	if err != nil {
+		return "the newest arrival could not be read", []any{"err", err}
+	}
+	if last > 0 {
+		if since := now.Sub(time.UnixMilli(last)); since > arrivalLimit {
+			return "now is more than two days after the newest arrival recorded in the database (no data arrived since, or the clock is wrong)",
+				[]any{"newest_arrival", time.UnixMilli(last).UTC().Format(time.RFC3339), "now", now.UTC().Format(time.RFC3339)}
+		}
+	}
+	return "", nil
+}
+
+// --- end last-data ---
 
 // pruneRetention deletes, channel by channel and in batches, the rows
 // older than each channel's effective retention (its override, else

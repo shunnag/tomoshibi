@@ -79,6 +79,9 @@ var cases = []struct {
 	// --- fix-auth ---
 	{"KioskSessionsByBoard", testKioskSessionsByBoard}, // DESIGN 11.5
 	// --- end fix-auth ---
+	// --- last-data ---
+	{"LastArrival", testLastArrival}, // retention clock check
+	// --- end last-data ---
 }
 
 func ctx(t *testing.T) context.Context { return t.Context() }
