@@ -181,6 +181,13 @@ func (h *Handlers) patchSettings(w http.ResponseWriter, r *http.Request, p httpx
 			continue
 		}
 		// --- end fix-auth ---
+		// --- last-data: not a folder that other parts of the server purge ---
+		if k == config.KeyBackupDir && backup.Reserved(h.DataDir, n.String(k)) {
+			bad = append(bad, domain.FieldError{Field: k, Code: "reserved_dir",
+				Message: "imports, acme and tls in the data directory belong to the server and are purged or replaced; choose another directory (for example backups)"})
+			continue
+		}
+		// --- end last-data ---
 		next = n
 		changes = append(changes, change{key: k, value: n.Value(k)})
 	}

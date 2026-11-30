@@ -29,3 +29,36 @@ func TestWithin(t *testing.T) {
 		}
 	}
 }
+
+// --- last-data: reserved folders ---
+
+// TestReserved: backup.dir must not name a folder of the data directory
+// whose contents another part of the server deletes or replaces (the
+// import area, the ACME and self-signed certificates), in any spelling.
+func TestReserved(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	for dir, want := range map[string]bool{
+		"":                                   false,
+		".":                                  false,
+		"backups":                            false,
+		"snapshots/imports":                  false,
+		"importsx":                           false,
+		"../imports":                         false,
+		filepath.Join(data+"2", "imports"):   false,
+		"imports":                            true,
+		"imports/old":                        true,
+		"IMPORTS":                            true,
+		"./acme":                             true,
+		"tls/x":                              true,
+		"backups/../imports":                 true,
+		filepath.Join(data, "imports"):       true,
+		filepath.Join(data, "acme", "certs"): true,
+		filepath.Join(data, "Tls"):           true,
+	} {
+		if got := Reserved(data, dir); got != want {
+			t.Errorf("Reserved(%q) = %v, want %v", dir, got, want)
+		}
+	}
+}
+
+// --- end last-data ---

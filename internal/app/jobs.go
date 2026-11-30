@@ -80,10 +80,14 @@ type jobs struct {
 	retryBackup   bool       // the last attempt met another backup being written
 	lastPrune     time.Time  // app clock of the last pruning run; zero: none since the start
 	lastSweep     time.Time  // app clock of the last import purge
+	// --- last-data ---
+	futureWarned map[string]bool // future-dated backup names already logged
+	// --- end last-data ---
 }
 
 func newJobs(a *App, backups *backup.Manager, imports *importer.DataImports) *jobs {
-	return &jobs{a: a, log: a.log, backups: backups, imports: imports, stop: make(chan struct{}), done: make(chan struct{})}
+	return &jobs{a: a, log: a.log, backups: backups, imports: imports, stop: make(chan struct{}), done: make(chan struct{}),
+		futureWarned: map[string]bool{}}
 }
 
 // startJobs purges the import directory and starts the job loop.
@@ -200,10 +204,22 @@ func (j *jobs) backupIfDue(ctx context.Context, s config.Snapshot, loc *time.Loc
 		return
 	}
 	for i := range list {
-		if list[i].Kind == backup.KindScheduled {
-			newest = &list[i]
-			break
+		if list[i].Kind != backup.KindScheduled {
+			continue
 		}
+		// --- last-data: a name dated after now (written while the clock
+		// was wrong, or copied in) is not this period's backup ---
+		if list[i].Created.After(now) {
+			if !j.futureWarned[list[i].Name] {
+				j.futureWarned[list[i].Name] = true
+				j.log.Warn("scheduled backup: ignoring a backup whose name is dated in the future; check the clock and delete or rename it",
+					"name", list[i].Name, "dir", j.backups.Dir(), "now", now.UTC().Format(time.RFC3339))
+			}
+			continue
+		}
+		// --- end last-data ---
+		newest = &list[i]
+		break
 	}
 	if newest != nil && !newest.Created.Before(slot) {
 		j.retryBackup = false

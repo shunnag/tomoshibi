@@ -13,16 +13,20 @@ import (
 // newest scheduled backup of each of the keepDaily most recent days that
 // have one and of each of the keepWeekly most recent ISO weeks that have
 // one (days and weeks in loc), and always the newest scheduled backup.
-// Manual and pre-migration backups are never deleted. It returns the
-// names it deleted; on an error the deletions before it are done.
+// Manual and pre-migration backups are never deleted, and neither are
+// scheduled backups whose name carries a time after now (written while
+// the clock was wrong, or copied in): they take no place of the newest
+// backup, a day or a week. It returns the names it deleted; on an error
+// the deletions before it are done.
 func (m *Manager) Rotate(keepDaily, keepWeekly int, loc *time.Location) ([]string, error) {
 	list, err := m.List() // newest first
 	if err != nil {
 		return nil, err
 	}
+	now := m.o.Now()
 	var sched []Info
 	for _, b := range list {
-		if b.Kind == KindScheduled {
+		if b.Kind == KindScheduled && !b.Created.After(now) {
 			sched = append(sched, b)
 		}
 	}

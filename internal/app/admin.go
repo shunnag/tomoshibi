@@ -77,9 +77,9 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 		s.mailer = mailer.NewSMTP(a.Settings, mailer.SMTPOptions{Open: a.openSetting})
 	}
 	// --- fix-auth: backup.dir ---
-	var warned sync.Once
+	var warned, reserved sync.Once // reserved: last-data
 	s.backups = backup.New(backup.Options{DataDir: o.DataDir, Snapshot: a.Store.Maintenance().Snapshot,
-		Dir: func() string { return a.backupDir(o.DataDir, &warned) }, Now: a.clock.Now})
+		Dir: func() string { return a.backupDir(o.DataDir, &warned, &reserved) }, Now: a.clock.Now})
 	// --- end fix-auth ---
 	s.imports = &importer.DataImports{Store: a.Store, Settings: a.Settings, Dir: filepath.Join(o.DataDir, ImportsDir),
 		Now: a.clock.Now, Log: a.log}
@@ -122,9 +122,20 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 // as given; a value stored through the admin API applies only when it lies
 // within the data directory (backup.Within; the API refuses others, and
 // earlier versions accepted any path), otherwise the default is used and
-// a warning logged once.
-func (a *App) backupDir(dataDir string, warned *sync.Once) string {
+// a warning logged once. A value inside a reserved folder (backup.Reserved)
+// is never used, pinned or not.
+func (a *App) backupDir(dataDir string, warned, reserved *sync.Once) string {
 	d := a.Settings().String(config.KeyBackupDir)
+	// --- last-data: never a folder whose contents the server purges or
+	// replaces (imports, acme, tls), stored or pinned ---
+	if backup.Reserved(dataDir, d) {
+		reserved.Do(func() {
+			a.log.Warn("ignoring backup.dir inside a folder of the data directory that the server purges or replaces (imports, acme, tls); backups go to the default directory",
+				"dir", d)
+		})
+		return ""
+	}
+	// --- end last-data ---
 	if _, pinned := a.pinned[config.KeyBackupDir]; pinned || backup.Within(dataDir, d) {
 		return d
 	}

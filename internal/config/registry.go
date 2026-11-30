@@ -105,7 +105,7 @@ var Registry = sortedRegistry([]Setting{
 	{Key: KeyBackupSchedule, Kind: KindEnum, Default: "daily", Enum: []string{"off", "daily", "weekly"}, Spec: "SPEC S-15", Doc: "Automatic backups: daily at 03:30, or weekly on Sundays at 03:30, in the instance time zone; one missed while the server was off is made after an hour of uptime. off = none."},
 	{Key: KeyBackupKeepDaily, Kind: KindInt, Default: int64(7), Min: i64(0), Spec: "DESIGN 17.1", Doc: "Daily snapshots kept."},
 	{Key: KeyBackupKeepWeekly, Kind: KindInt, Default: int64(4), Min: i64(0), Spec: "DESIGN 17.1", Doc: "Weekly snapshots kept."},
-	{Key: KeyBackupDir, Kind: KindString, Default: "", Spec: "DESIGN 17.1", Doc: "Snapshot directory; empty = <data>/backups. The admin settings accept only a directory within the data directory; other places are set in tomoshibi.toml or the environment."}, // fix-auth: confined
+	{Key: KeyBackupDir, Kind: KindString, Default: "", Spec: "DESIGN 17.1", Doc: "Snapshot directory; empty = <data>/backups. The admin settings accept only a directory within the data directory, outside its imports, acme and tls folders; other places are set in tomoshibi.toml or the environment."}, // fix-auth: confined; last-data: reserved folders
 	{Key: KeyUpdateCheck, Kind: KindBool, Default: false, Spec: "DESIGN 15.3", Doc: "Check GitHub for new releases (the only outbound call besides notifications and tiles)."},
 })
 

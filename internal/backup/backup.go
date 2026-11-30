@@ -123,6 +123,42 @@ func Within(dataDir, dir string) bool {
 	return err == nil && !filepath.IsAbs(rel) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// --- last-data: reserved folders ---
+
+// reservedDirs are the folders of the data directory whose contents other
+// parts of the server delete or replace: the import area (the hourly purge
+// removes what is not a waiting preview), the ACME account and
+// certificates and the self-signed certificate. A backup directory there
+// would lose its archives.
+var reservedDirs = []string{"imports", "acme", "tls"}
+
+// Reserved reports whether the backup directory dir (a backup.dir value
+// as Within takes it) is one of the reserved folders of dataDir or lies
+// below one. Names are compared without regard to case (case-insensitive
+// file systems on macOS and Windows).
+func Reserved(dataDir, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	p := dir
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dataDir, p)
+	}
+	rel, err := filepath.Rel(filepath.Clean(dataDir), filepath.Clean(p))
+	if err != nil || rel == "." || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	for _, r := range reservedDirs {
+		if strings.EqualFold(first, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// --- end last-data ---
+
 // ValidName reports whether name is the name of a backup archive.
 func ValidName(name string) bool { return nameRE.MatchString(name) }
 

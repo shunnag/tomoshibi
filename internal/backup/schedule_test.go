@@ -88,3 +88,45 @@ func TestRotate(t *testing.T) {
 		t.Fatalf("after keep 0: %v", list)
 	}
 }
+
+// --- last-data: future-dated names ---
+
+// TestRotateIgnoresFutureNames: a scheduled backup whose name carries a
+// time after now (written while the clock was wrong, or copied in) takes
+// neither the always-kept newest place nor a day or week: the newest
+// backup up to now stays, and the future-dated one is left alone.
+func TestRotateIgnoresFutureNames(t *testing.T) {
+	m, _, now := newManager(t, nil) // 2026-11-30 03:15 UTC
+	if err := os.MkdirAll(m.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := func(at time.Time) string {
+		return "tomoshibi-" + at.UTC().Format("20060102-150405") + "Z-" + KindScheduled + ".tar.gz"
+	}
+	future := name(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	newest := name(now.Add(-15 * time.Minute))
+	for _, n := range []string{future, newest, name(now.Add(-24 * time.Hour)), name(now.Add(-48 * time.Hour))} {
+		if err := os.WriteFile(filepath.Join(m.Dir(), n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := m.Rotate(0, 0, time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := m.List()
+	var left []string
+	for _, b := range list {
+		left = append(left, b.Name)
+	}
+	if !slices.Equal(left, []string{future, newest}) {
+		t.Fatalf("after keep 0 with a future-dated name: %v, want %v", left, []string{future, newest})
+	}
+	if _, err := m.Rotate(1, 0, time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := m.List(); len(got) != 2 {
+		t.Fatalf("after keep 1: %v", got)
+	}
+}
+
+// --- end last-data ---
