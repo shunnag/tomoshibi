@@ -67,9 +67,11 @@ VOLUME ["/data"]
 # not off (published as host port 443; deploy/compose/compose.https.yaml).
 EXPOSE 8080 8443
 # The probe stands in for "tomoshibi healthcheck" (DESIGN 4.3) until the
-# server has that subcommand; see deploy/docker/healthcheck.
+# server has that subcommand; see deploy/docker/healthcheck. Without a URL
+# it follows TOMOSHIBI_HTTP_LISTEN (the port of its first address), so a
+# changed listen port keeps the container healthy.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["/usr/local/bin/tomoshibi-healthcheck", "http://127.0.0.1:8080/healthz"]
+    CMD ["/usr/local/bin/tomoshibi-healthcheck"]
 # The container's addresses and data directory as environment variables
 # (docs/dev/settings.md): without them the binary would try port 80 first.
 # They stay overridable: environment in the Compose file, or flags, which

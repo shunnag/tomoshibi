@@ -31,7 +31,10 @@ packages are deferred (docs/ROADMAP.md). The cloud recipe is the Japanese guide
   try port 80 first). They stay overridable: `environment:` in the Compose file, or flags in
   `command:`, which outrank the environment (DESIGN 15.1). The offline commands find `/data` through the
   same variable, so `--data /data` may be left out of `docker compose run --rm tomoshibi ...`.
-- `HEALTHCHECK`: `tomoshibi-healthcheck http://127.0.0.1:8080/healthz` every 30 s (start period 30 s).
+- `HEALTHCHECK`: `tomoshibi-healthcheck` every 30 s (start period 30 s). It asks `/healthz` on the port of the
+  first address in `TOMOSHIBI_HTTP_LISTEN` (127.0.0.1 unless the address names a host), so changing that
+  variable keeps the check working. A listen address given as a flag in `command:` is not visible to it:
+  then override the check with `healthcheck: test: ["CMD", "/usr/local/bin/tomoshibi-healthcheck", "http://127.0.0.1:<port>/healthz"]`.
 - The build stages run on the build machine's platform and cross-compile, and the runtime stage has no
   `RUN`, so `linux/amd64`, `linux/arm64` and `linux/arm/v7` build anywhere without QEMU.
 - Licence files and THIRD_PARTY_NOTICES are copied to `/usr/share/doc/tomoshibi/`.

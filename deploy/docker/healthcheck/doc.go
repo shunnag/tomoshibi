@@ -13,7 +13,13 @@
 //
 // Usage:
 //
-//	tomoshibi-healthcheck [URL]    (default http://127.0.0.1:8080/healthz)
+//	tomoshibi-healthcheck [URL]
+//
+// Without URL it asks the port of the first address in TOMOSHIBI_HTTP_LISTEN
+// (the image sets :8080; on 127.0.0.1 unless the address names a host), and
+// http://127.0.0.1:8080/healthz when the variable is unset. A listen address
+// given to the server as a flag is not visible to the probe: pass the URL in
+// the HEALTHCHECK of the Compose file then.
 //
 // Owner: deployment (deploy/). Allowed imports: the standard library only;
 // no package of this module.

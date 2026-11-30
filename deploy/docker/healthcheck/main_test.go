@@ -34,6 +34,7 @@ func (f *fakeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestRun(t *testing.T) {
+	t.Setenv("TOMOSHIBI_HTTP_LISTEN", "") // the default port (listen_test.go covers the variable)
 	tests := []struct {
 		name    string
 		args    []string
