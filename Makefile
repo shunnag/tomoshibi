@@ -112,3 +112,25 @@ vectors-transport:
 fuzz-wire:
 	$(GO) test ./internal/wire -run '^$$' -fuzz FuzzRepairHead -fuzztime $(FUZZTIME)
 # --- end wire ---
+
+# --- lab ---
+# Client lab (compat-tests/lab, docs/dev/lab.md): unmodified client libraries
+# against a server container on an isolated Docker network. Needs Docker, and
+# network access while the images are built. SERVER_BIN=<linux binary> or
+# SERVER_IMAGE=<image> selects the server under test (default: this tree).
+# Every FAIL row is fatal. LAB_FLAGS=-allow-501 tolerates rows answered 501
+# (useful only when testing a server that lacks the /api/v2 handlers).
+LAB_FLAGS ?=
+SERVER_BIN ?=
+SERVER_IMAGE ?=
+
+.PHONY: lab lab-clean
+
+## lab: run the client lab and print the PASS/FAIL table
+lab:
+	SERVER_BIN="$(SERVER_BIN)" SERVER_IMAGE="$(SERVER_IMAGE)" LAB_FLAGS="$(LAB_FLAGS)" GO="$(GO)" ./compat-tests/lab/run.sh
+
+## lab-clean: remove the lab's containers, network, volume, images and .cache/lab
+lab-clean:
+	./compat-tests/lab/run.sh clean
+# --- end lab ---

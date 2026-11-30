@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# Client lab (DESIGN 19.1 layer 3, docs/dev/lab.md): unmodified client
+# libraries against a server container on an isolated Docker network.
+# Nightly and on demand on a GitHub-hosted runner (Docker and network access
+# for the image builds). Actions are pinned by commit hash.
+name: compat-lab
+
+on:
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: "Fail on FAIL rows answered 501 too (LAB_FLAGS empty)"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 18 * * *" # 03:17 JST
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-lab-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: make lab
+        shell: bash
+        env:
+          STRICT: ${{ inputs.strict }}
+        run: |
+          if [ "$STRICT" = "true" ]; then
+            make lab LAB_FLAGS=
+          else
+            make lab
+          fi
+      - name: upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-lab-results
+          path: |
+            .cache/lab/results
+            .cache/lab/build
+          include-hidden-files: true # .cache/ is a hidden directory
+          if-no-files-found: warn
+          retention-days: 14
