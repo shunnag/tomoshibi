@@ -195,7 +195,12 @@ function PasswordForm() {
   );
 }
 
-function UserKeySection({ hasKey }: { hasKey: boolean }) {
+/**
+ * UserKeySection shows, copies and (re)generates the user key; the profile
+ * and the device keys page (devices present it with their device key) use
+ * it.
+ */
+export function UserKeySection({ hasKey }: { hasKey: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const regenerate = useRegenerateUserKey();

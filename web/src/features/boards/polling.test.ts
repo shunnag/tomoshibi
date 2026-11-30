@@ -59,6 +59,21 @@ describe("mergeSeries", () => {
     expect(mergeSeries(prev, inc, 10).rows?.map((r) => r.seq)).toEqual([3, 5, 1]);
   });
 
+  it("keeps what the window read carried besides rows", () => {
+    const prev = {
+      rows: [row(10, 1)],
+      lastSeq: 1,
+      thresholds: { d1: 2.5 },
+      location: [139.7, 35.6],
+      photo: "https://example.invalid/p.jpg",
+    };
+    const m = mergeSeries(prev, { rows: [row(20, 2)], lastSeq: 2 }, 10);
+    expect(m.thresholds).toEqual({ d1: 2.5 });
+    expect(m.location).toEqual([139.7, 35.6]);
+    expect(m.photo).toBe("https://example.invalid/p.jpg");
+    expect(m.rows?.map((r) => r.seq)).toEqual([2, 1]);
+  });
+
   it("returns a new object even without new rows", () => {
     const prev = { rows: [row(10, 1)], lastSeq: 1 };
     const m = mergeSeries(prev, { rows: [], lastSeq: 1 }, 10);

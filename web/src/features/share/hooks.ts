@@ -27,7 +27,10 @@ export function useSetVisibility(id: number) {
       call("put", "/boards/{id}/share", { path: { id }, body: { visibility } }),
     onSuccess: (s) => {
       qc.setQueryData(shareKeys.share(id), s);
+      // The board settings page and the board lists show the visibility too.
       void qc.invalidateQueries({ queryKey: ["board", id] });
+      void qc.invalidateQueries({ queryKey: ["boards"] });
+      void qc.invalidateQueries({ queryKey: ["gallery"] });
     },
   });
 }

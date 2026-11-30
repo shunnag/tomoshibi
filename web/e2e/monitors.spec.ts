@@ -228,7 +228,7 @@ test("monitors, notifications, sharing, kiosks and legacy URLs", async ({ page, 
     await page.goto(base + "/boards/" + String(board) + "/share");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^共有: /);
     await expect(page.getByText("いまは、あなたと管理者だけが見られます。")).toBeVisible();
-    await page.getByLabel("誰でも（リンクを知っている人）").check();
+    await page.getByLabel("一般公開（リンクを知っている人なら誰でも）").check();
     await expect(page.getByRole("note")).toContainText("在宅かどうか");
     await page.getByRole("button", { name: "公開範囲を保存" }).click();
     await expect(
@@ -331,7 +331,7 @@ test("monitors, notifications, sharing, kiosks and legacy URLs", async ({ page, 
 
   await test.step("a kiosk link opens the board view-only and is revocable", async () => {
     await page.goto(base + "/boards/" + String(board) + "/share");
-    await page.getByLabel("自分だけ（非公開）").check();
+    await page.getByLabel("非公開（自分と管理者だけ）").check();
     await page.getByRole("button", { name: "公開範囲を保存" }).click();
     await expect(page.getByText("いまは、あなたと管理者だけが見られます。")).toBeVisible();
     await page.getByLabel("ラベル（任意）").fill("ロビー");

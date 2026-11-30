@@ -2,6 +2,7 @@
 // Copyright (c) 2026 shunnag
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { call, type Schemas } from "../../api";
+import type { SeriesParams as ChartParams } from "../charts";
 import type { Series } from "./polling";
 
 export type Board = Schemas["Board"];
@@ -12,8 +13,8 @@ export type LayoutInput = Schemas["Layout"];
 export const boardKeys = {
   board: (id: number) => ["board", id] as const,
   charts: (id: number) => ["boardCharts", id] as const,
-  data: (chart: number, n: number, skip: number, date: string) =>
-    ["chartData", chart, n, skip, date] as const,
+  data: (chart: number, n: number, skip: number, date: string, params = "") =>
+    ["chartData", chart, n, skip, date, params] as const,
   list: (scope: "my" | "members") => ["boards", scope] as const,
 };
 
@@ -49,21 +50,32 @@ export interface SeriesParams {
   n?: number;
   skip?: number;
   date?: string;
-  tz?: string;
   afterSeq?: number;
+  /** What the chart type asks for (charts.seriesParams): tz, aggregation, fields. */
+  chart?: ChartParams;
   signal?: AbortSignal;
 }
 
-/** fetchSeries reads GET /charts/{id}/data. */
+/**
+ * fetchSeries reads GET /charts/{id}/data. The chart parameters always
+ * carry the viewer's zone (day reads and aggregation buckets follow it);
+ * an aggregated read is never combined with after_seq (the server answers
+ * 400), so an incremental poll leaves the aggregation out.
+ */
 export async function fetchSeries(chart: number, p: SeriesParams): Promise<Series> {
+  const c = p.chart ?? {};
+  const incremental = p.afterSeq !== undefined;
   const s = await call("get", "/charts/{id}/data", {
     path: { id: chart },
     query: {
       n: p.n,
       skip: p.skip === 0 ? undefined : p.skip,
       date: p.date,
-      tz: p.date ? p.tz : undefined,
+      tz: c.tz,
       after_seq: p.afterSeq,
+      fields: c.fields,
+      bucket_min: incremental ? undefined : c.bucket_min,
+      agg: incremental ? undefined : c.agg,
     },
     ...(p.signal ? { signal: p.signal } : {}),
   });
@@ -98,6 +110,9 @@ export function usePatchBoard(id: number) {
     onSuccess: (b) => {
       qc.setQueryData(boardKeys.board(id), b);
       void qc.invalidateQueries({ queryKey: ["boards"] });
+      // A visibility change issues or revokes the view token of the share page.
+      void qc.invalidateQueries({ queryKey: ["boardShare", id] });
+      void qc.invalidateQueries({ queryKey: ["gallery"] });
     },
   });
 }

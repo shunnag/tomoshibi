@@ -86,8 +86,16 @@ describe("routing", () => {
   });
 
   it("renders a placeholder for a planned route", async () => {
-    renderAt("/help");
+    renderAt("/help/guide");
     expect(await screen.findByRole("heading", { name: ja.placeholder.title })).toBeTruthy();
+  });
+
+  it("links the help page to the chart samples", async () => {
+    renderAt("/help");
+    expect(await screen.findByRole("heading", { name: ja.help.title })).toBeTruthy();
+    expect(screen.getByRole("link", { name: ja.help.charts }).getAttribute("href")).toBe(
+      "/help/charts",
+    );
   });
 
   it("renders the not-found page for unknown paths", async () => {

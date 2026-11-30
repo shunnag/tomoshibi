@@ -14,7 +14,7 @@ import { ConfirmDialog } from "../../app/ConfirmDialog";
 import { Alert, errorMessage } from "../../app/forms";
 import { fmt, useT } from "../../i18n";
 import { useMeta } from "../auth/hooks";
-import { chartLabel } from "./labels";
+import { chartLabel } from "../charts/labels";
 import { ChartDialog, type ChartDialogMode } from "./ChartDialog";
 import { specOf } from "./chartForm";
 import {
@@ -423,6 +423,16 @@ export function BoardEditor({ board, charts }: { board: Board; charts: readonly 
       {dialog && (
         <ChartDialog
           board={board.id}
+          owner={{
+            id: board.owner,
+            name: board.ownerName ?? "",
+            channels: [
+              ...new Set([
+                ...(board.channel ? [board.channel] : []),
+                ...charts.filter((c) => !c.channelMissing).map((c) => c.channel),
+              ]),
+            ],
+          }}
           mode={dialog}
           onSaved={onSaved}
           onClose={() => {

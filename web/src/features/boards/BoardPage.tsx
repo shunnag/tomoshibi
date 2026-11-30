@@ -154,7 +154,12 @@ export function BoardPage() {
                       </p>
                     )}
                   >
-                    <ChartTile chart={c} poll={poll} />
+                    <ChartTile
+                      chart={c}
+                      poll={poll}
+                      editable={b.editable}
+                      expandHref={"/boards/" + String(b.id) + "/tiles/" + String(c.id)}
+                    />
                   </ErrorBoundary>
                 </li>
               );

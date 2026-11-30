@@ -52,7 +52,9 @@ export function nextPollDelay(
  * mergeSeries adds the rows of an incremental read to a window: rows are
  * keyed by (ts, seq), so a repeated row is kept once and a late row (an
  * older created time) lands in its place; the window keeps the newest n
- * rows, newest first, like the server.
+ * rows, newest first, like the server. What the window read carried
+ * besides rows (timeline thresholds, the location or photo of a tile) is
+ * kept: an incremental read may leave it out.
  */
 export function mergeSeries(prev: Series, inc: Series, n: number, now = Date.now()): Series {
   const byKey = new Map<string, Row>();
@@ -60,5 +62,11 @@ export function mergeSeries(prev: Series, inc: Series, n: number, now = Date.now
     byKey.set(String(r.ts) + ":" + String(r.seq), r);
   }
   const rows = [...byKey.values()].sort((a, b) => b.ts - a.ts || b.seq - a.seq).slice(0, n);
-  return { rows, lastSeq: Math.max(prev.lastSeq, inc.lastSeq), fetchedAt: now };
+  return {
+    ...prev,
+    thresholds: inc.thresholds ?? prev.thresholds,
+    rows,
+    lastSeq: Math.max(prev.lastSeq, inc.lastSeq),
+    fetchedAt: now,
+  };
 }

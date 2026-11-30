@@ -40,6 +40,7 @@ import { AliveMonitorsPage } from "../features/monitors/AliveMonitorsPage";
 import { DataMonitorsPage } from "../features/monitors/DataMonitorsPage";
 import { NotifyPage } from "../features/notify/NotifyPage";
 import { SharePage } from "../features/share/SharePage";
+import { HelpPage } from "../features/help/HelpPage";
 // --- end m3-monitors ---
 import { PlaceholderPage } from "./PlaceholderPage";
 
@@ -110,6 +111,7 @@ export const routes: RouteObject[] = [
           </Suspense>
         ),
       },
+      { path: "help", element: <HelpPage /> },
       {
         path: "help/charts",
         element: (

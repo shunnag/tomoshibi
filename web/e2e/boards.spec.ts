@@ -179,7 +179,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
 
   await test.step("add tiles of several types with the wizard", async () => {
     await addTile(
-      "折れ線",
+      "折れ線グラフ",
       async (d) => {
         await d.getByLabel("グラフの名前").fill("温度");
         await expect(d.getByRole("combobox", { name: "温度（d1）" })).toHaveValue("0");
@@ -189,11 +189,11 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     );
     await expect(tiles).toHaveCount(1);
     await addTile("メーター", async (d) => {
-      await d.getByLabel("最大値（左軸）").fill("50");
-      await d.getByLabel("緑の範囲の開始（%）").fill("0");
-      await d.getByLabel("緑の範囲の終了（%）").fill("60");
+      await d.getByLabel("最大値（左の軸、散布図では横軸）").fill("50");
+      await d.getByLabel("緑の範囲の始まり（%）").fill("0");
+      await d.getByLabel("緑の範囲の終わり（%）").fill("60");
     });
-    await addTile("数値", async (d) => {
+    await addTile("数値表示", async (d) => {
       await d.getByRole("checkbox", { name: "湿度（d2）" }).check();
     });
     await expect(tiles).toHaveCount(3);
@@ -292,7 +292,7 @@ test("boards and channels: editor, settings, device keys, key regeneration", asy
     await expect(dialog.getByLabel("グラフの名前")).toHaveValue("温度");
     await dialog.getByLabel("グラフの名前").fill("室温");
     await dialog.getByLabel("表示する件数").fill("50");
-    await dialog.getByRole("radio", { name: "なめらかな折れ線" }).check();
+    await dialog.getByRole("radio", { name: "なめらかな折れ線グラフ" }).check();
     await shot(page, "05-chart-settings");
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog).toBeHidden();

@@ -9,7 +9,8 @@ import { Loading } from "../../app/Loading";
 import { useDocumentTitle } from "../../app/useDocumentTitle";
 import { fmt, useT } from "../../i18n";
 import type { Messages } from "../../i18n/ja";
-import { useMeta } from "../auth/hooks";
+import { useMeta, useSession } from "../auth/hooks";
+import { UserKeySection } from "../auth/ProfilePage";
 import { displayName, useChannels, useSetDeviceKeys, type Channel } from "../channels/hooks";
 import styles from "./DeviceKeysPage.module.css";
 
@@ -66,6 +67,8 @@ export function DeviceKeysPage() {
   useDocumentTitle(t.deviceKeys.title);
   const channels = useChannels();
   const meta = useMeta();
+  const session = useSession();
+  const user = session.data?.kind === "full" ? session.data.user : null;
   const save = useSetDeviceKeys();
   const max = meta.data?.limits?.devkeysPerChannel ?? 4;
   const [adding, setAdding] = useState<Channel | null>(null);
@@ -76,9 +79,11 @@ export function DeviceKeysPage() {
     <section>
       <h1>{t.deviceKeys.title}</h1>
       <p className="muted">{t.deviceKeys.lead}</p>
-      <p className={styles.userKey}>
-        {t.deviceKeys.userKey} <Link to="/profile">{t.deviceKeys.userKeyLink}</Link>
-      </p>
+      {user && (
+        <div className={styles.userKey}>
+          <UserKeySection hasKey={user.hasUserKey} />
+        </div>
+      )}
       <p role="status" aria-live="polite" className={styles.ok}>
         {status}
       </p>

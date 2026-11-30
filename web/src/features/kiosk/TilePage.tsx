@@ -71,7 +71,11 @@ export function TilePage() {
             </p>
           )}
         >
-          <ChartTile chart={chart} poll={{ minS: pollMinS, maxS: pollMaxS }} />
+          <ChartTile
+            chart={chart}
+            poll={{ minS: pollMinS, maxS: pollMaxS }}
+            editable={board.data.editable}
+          />
         </ErrorBoundary>
       </div>
       <p className={styles.back}>

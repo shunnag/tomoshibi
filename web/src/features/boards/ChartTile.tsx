@@ -1,76 +1,149 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Copyright (c) 2026 shunnag
 import { useId, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { Loading } from "../../app/Loading";
 import { useTheme } from "../../app/theme";
 import { fmt, useLocale, useT } from "../../i18n";
-import { ChartView, fieldColor, isChartKind, type ChartData } from "../charts";
+import type { Messages } from "../../i18n/ja";
+import {
+  ChartView,
+  chartKindOf,
+  chartLabel,
+  isChartKind,
+  pointEditor,
+  seriesParams,
+  toChartData,
+  type ChartData,
+} from "../charts";
 import { today } from "../channels/exportUrl";
-import { chartN, chartTitle, fieldLabel, isDateMode, shownFields, type Chart } from "./layout";
+import { chartN, chartTitle, fieldLabel, isDateMode, type Chart } from "./layout";
 import { useLiveSeries } from "./useLiveSeries";
 import styles from "./BoardPage.module.css";
+
+/** viewerZone is the IANA zone of the browser (day reads and aggregation buckets). */
+function viewerZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** hasData reports whether a tile has something to draw (per kind). */
+export function hasData(kind: string, data: ChartData): boolean {
+  switch (kind) {
+    case "loc":
+    case "photo":
+      return true; // the tile itself says when the channel has no location or photo
+    case "list":
+    case "map":
+      return (data.rows?.length ?? 0) > 0;
+    default:
+      return data.series.some((s) => s.points.length > 0);
+  }
+}
+
+/**
+ * tileSummary is the accessible description of a tile: its type, the
+ * fields, the number of points (or buckets) and the latest values.
+ */
+export function tileSummary(
+  t: Messages,
+  kind: string,
+  data: ChartData,
+  locale: string,
+  count: number,
+): string {
+  const type = chartLabel(t, "chartType." + kind);
+  if (kind === "loc" || kind === "photo") {
+    return type;
+  }
+  const head = fmt(t.charts.summary, {
+    type,
+    fields: data.series.map((s) => s.name).join(", ") || "-",
+    count,
+  });
+  let newestTs = -Infinity;
+  const values: string[] = [];
+  for (const s of data.series) {
+    const p = s.points[s.points.length - 1];
+    if (p) {
+      newestTs = Math.max(newestTs, p[0]);
+      values.push(s.name + " " + String(p[1]));
+    }
+  }
+  if (values.length === 0) {
+    return head;
+  }
+  return (
+    head +
+    (head.endsWith("。") ? "" : " ") +
+    fmt(t.chart.latest, {
+      value: values.join(", "),
+      time: new Date(newestTs).toLocaleString(locale),
+    })
+  );
+}
 
 /**
  * ChartTile is one board tile: a header with the title and the viewer
  * controls of SPEC 4.5 (count mode "<" [n] ">", or a date picker), and
- * the chart. Controls are not saved and work for anonymous viewers.
+ * the chart drawn by the charts package. Controls are not saved and work
+ * for anonymous viewers. Location and photo tiles have no rows and no
+ * controls. editable (the board's owner or an administrator) lets a list
+ * tile edit comments and the hide flag.
  */
-export function ChartTile({ chart, poll }: { chart: Chart; poll: { minS: number; maxS: number } }) {
+export function ChartTile({
+  chart,
+  poll,
+  editable = false,
+  expandHref,
+}: {
+  chart: Chart;
+  poll: { minS: number; maxS: number };
+  editable?: boolean;
+  /** The single-tile page of this tile (shown as a link on the board). */
+  expandHref?: string;
+}) {
   const t = useT();
   const [locale] = useLocale();
   const theme = useTheme();
   const titleId = useId();
-  const dateMode = isDateMode(chart);
+  const kind = chartKindOf(chart);
+  const drawable = isChartKind(kind);
+  const extrasOnly = kind === "loc" || kind === "photo";
+  const dateMode = isDateMode(chart) && !extrasOnly;
   const [n, setN] = useState(() => chartN(chart));
   const [nText, setNText] = useState(() => String(chartN(chart)));
   const [skip, setSkip] = useState(0);
   const [date, setDate] = useState(() => (dateMode ? today() : ""));
-  const live = dateMode ? date === today() : skip === 0;
-  // Tiles that have no drawing yet (location and photo tiles, types not
-  // registered) say so and read no data.
-  const drawable = chart.infotype === "data" && isChartKind(chart.type);
+  const live = !extrasOnly && (dateMode ? date === today() : skip === 0);
+  const params = useMemo(() => seriesParams(chart, viewerZone()), [chart]);
+  // Types without a drawing read no data and say so.
   const series = useLiveSeries(
     chart.id,
     { n, skip, date },
+    params,
     live && drawable && !chart.channelMissing,
     poll,
   );
-  const fields = shownFields(chart);
   const title = chartTitle(chart, t);
+  const refetch = series.refetch;
+  const edit = useMemo(
+    () =>
+      editable && kind === "list" ? pointEditor(chart.channel, () => void refetch()) : undefined,
+    [editable, kind, chart.channel, refetch],
+  );
 
-  const data: ChartData = useMemo(() => {
-    const rows = [...(series.data?.rows ?? [])].reverse();
-    return {
-      series: fields.map((f) => ({
-        key: "d" + String(f.n),
-        name: fieldLabel(chart, f.n, t),
-        color: fieldColor(chart.fields?.[f.n - 1]?.color, f.n, theme),
-        axis: f.axis,
-        points: rows.flatMap((r) => {
-          const v = r.values["d" + String(f.n)];
-          return v === undefined ? [] : [[r.ts, v] as const];
-        }),
-      })),
-    };
-  }, [series.data, fields, chart, t, theme]);
-
-  const count = series.data?.rows?.length ?? 0;
-  const newest = series.data?.rows?.[0];
-  const summary =
-    fmt(t.chart.summary, { fields: data.series.map((s) => s.name).join(", "), count }) +
-    (newest
-      ? " " +
-        fmt(t.chart.latest, {
-          value: data.series
-            .map((s) => {
-              const v = newest.values[s.key];
-              return v === undefined ? "" : s.name + " " + String(v);
-            })
-            .filter(Boolean)
-            .join(", "),
-          time: new Date(newest.ts).toLocaleString(locale),
-        })
-      : "");
+  const data: ChartData = useMemo(
+    () =>
+      toChartData(chart, series.data, {
+        theme,
+        fieldName: (f) => fieldLabel(chart, f, t),
+        ...(edit ? { edit } : {}),
+      }),
+    [chart, series.data, theme, t, edit],
+  );
+  const buckets = series.data?.buckets?.length ?? 0;
+  const count = buckets > 0 ? buckets : (series.data?.rows?.length ?? 0);
+  const summary = tileSummary(t, kind, data, locale, count);
 
   const applyN = () => {
     const v = Number.parseInt(nText, 10);
@@ -85,7 +158,7 @@ export function ChartTile({ chart, poll }: { chart: Chart; poll: { minS: number;
   let body;
   if (chart.channelMissing) {
     body = <p className={styles.tileNote}>{t.chart.noChannel}</p>;
-  } else if (!drawable || !isChartKind(chart.type)) {
+  } else if (!isChartKind(kind)) {
     body = <p className={styles.tileNote}>{t.boardPage.notDrawable}</p>;
   } else if (series.isPending) {
     body = <Loading label={t.chart.loading} />;
@@ -98,10 +171,10 @@ export function ChartTile({ chart, poll }: { chart: Chart; poll: { minS: number;
         </button>
       </p>
     );
-  } else if (count === 0) {
+  } else if (!hasData(kind, data)) {
     body = <p className={styles.tileNote}>{t.chart.noData}</p>;
   } else {
-    body = <ChartView kind={chart.type} data={data} ariaLabel={title + ": " + summary} />;
+    body = <ChartView kind={kind} data={data} ariaLabel={title + ": " + summary} />;
   }
 
   return (
@@ -110,12 +183,24 @@ export function ChartTile({ chart, poll }: { chart: Chart; poll: { minS: number;
         <h2 id={titleId} className={styles.tileTitle} title={chart.name || undefined}>
           {title}
         </h2>
-        {live && !chart.channelMissing && (
+        {expandHref && (
+          <Link
+            to={expandHref}
+            className={styles.expand}
+            aria-label={fmt(t.tilePage.open, { name: title })}
+            title={fmt(t.tilePage.open, { name: title })}
+          >
+            <span aria-hidden="true">⤢</span>
+          </Link>
+        )}
+        {live && drawable && !chart.channelMissing && (
           <span className={styles.live} title={t.chart.live}>
             <span className="visually-hidden">{t.chart.live}</span>
           </span>
         )}
         {!chart.channelMissing &&
+          drawable &&
+          !extrasOnly &&
           (dateMode ? (
             <label className={styles.control}>
               <span className="visually-hidden">{t.chart.date}</span>

@@ -5,7 +5,7 @@ import { chartTypeSpecs } from "../charts/options";
 import { en } from "../../i18n/en";
 import { ja } from "../../i18n/ja";
 import { chartBody, formOf, newForm, retype, validateForm, type ChartForm } from "./chartForm";
-import { chartLabel } from "./labels";
+import { chartLabel } from "../charts/labels";
 import type { Schemas } from "../../api";
 
 function chart(over: Partial<Schemas["Chart"]> = {}): Schemas["Chart"] {

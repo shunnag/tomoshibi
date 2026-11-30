@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Copyright (c) 2026 shunnag
+import { useQueries } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
-import { ApiError } from "../../api";
+import { ApiError, call } from "../../api";
 import { formStyles } from "../../app/forms";
 import { fmt, useT } from "../../i18n";
 import type { Messages } from "../../i18n/ja";
-import { useMeta } from "../auth/hooks";
+import { useMeta, useSession } from "../auth/hooks";
 import {
   chartTypeSpec,
   chartTypeSpecs,
   type ChartTypeSpec,
   type OptionField,
 } from "../charts/options";
-import { useChannels, type Channel } from "../channels/hooks";
+import { channelKeys, useChannels, type Channel } from "../channels/hooks";
 import {
   chartBody,
   formOf,
@@ -25,7 +26,7 @@ import {
   type FormProblem,
 } from "./chartForm";
 import { useSaveChart } from "./hooks";
-import { chartLabel } from "./labels";
+import { chartLabel } from "../charts/labels";
 import type { Chart } from "./layout";
 import styles from "./ChartDialog.module.css";
 
@@ -104,13 +105,55 @@ function serverProblems(t: Messages, spec: ChartTypeSpec | undefined, err: unkno
  * name, fields and options) and the settings dialog of a tile. It is drawn
  * from the option descriptors of the chart contract (charts/options.ts).
  */
+/**
+ * BoardOwner describes the board being edited: a chart may only use
+ * channels of the board's owner. For an administrator editing another
+ * user's board, channels are the owner's channels the board already shows
+ * (its own channel and those of its tiles), read one by one; the
+ * administrator's channel list does not apply.
+ */
+export interface BoardOwner {
+  id: number;
+  name: string;
+  channels: readonly number[];
+}
+
+/**
+ * useDialogChannels returns the channels the dialog offers: the user's
+ * own list, or, on another user's board, the owner's channels known from
+ * the board.
+ */
+function useDialogChannels(owner: BoardOwner | undefined) {
+  const session = useSession();
+  const me = session.data?.kind === "full" ? session.data.user?.id : undefined;
+  const foreign = owner !== undefined && me !== undefined && owner.id !== me;
+  const mine = useChannels();
+  const theirs = useQueries({
+    queries: (foreign ? owner.channels : []).map((ch) => ({
+      queryKey: channelKeys.one(ch),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        call("get", "/channels/{ch}", { path: { ch }, signal }),
+    })),
+  });
+  if (!foreign) {
+    return { foreign: false, data: mine.data, pending: mine.isPending };
+  }
+  return {
+    foreign: true,
+    data: theirs.flatMap((q) => (q.data ? [q.data] : [])),
+    pending: theirs.some((q) => q.isPending),
+  };
+}
+
 export function ChartDialog({
   board,
+  owner,
   mode,
   onSaved,
   onClose,
 }: {
   board: number;
+  owner?: BoardOwner;
   mode: ChartDialogMode;
   onSaved: (c: Chart) => void;
   onClose: () => void;
@@ -118,7 +161,7 @@ export function ChartDialog({
   const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const channels = useChannels();
+  const channels = useDialogChannels(owner);
   const meta = useMeta();
   const save = useSaveChart(board);
   const maxRows = meta.data?.limits?.readMaxRows ?? 3000;
@@ -212,8 +255,20 @@ export function ChartDialog({
           <>
             <div className={formStyles.field}>
               <label htmlFor={titleId + "-ch"}>{t.chartDialog.channel}</label>
-              {channels.data?.length === 0 ? (
-                <p className="error-text">{t.chartDialog.noChannels}</p>
+              {channels.foreign && (
+                <p className="muted" data-testid="foreign-owner">
+                  {fmt(t.chartDialog.foreignOwner, {
+                    name:
+                      owner === undefined || owner.name === ""
+                        ? String(owner?.id ?? "")
+                        : owner.name,
+                  })}
+                </p>
+              )}
+              {!channels.pending && channels.data?.length === 0 ? (
+                <p className="error-text">
+                  {channels.foreign ? t.chartDialog.foreignNoChannels : t.chartDialog.noChannels}
+                </p>
               ) : (
                 <select
                   id={titleId + "-ch"}
