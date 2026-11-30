@@ -455,7 +455,7 @@ func cmdChannelImport(ctx context.Context, args []string, stdin io.Reader, stdou
 			}
 			emails[pc.owner.ID] = pc.owner.Email
 		}
-		fmt.Fprintf(stdout, "確認のみ（--dry-run）: %d 件のチャネルを取り込めます。何も変更していません。\ndry run: %d channels can be imported; nothing was changed.\n",
+		fmt.Fprintf(stdout, "確認のみ（--dry-run）: %d 件のチャネルを取り込めます。何も変更していません。\ndry run: %d channel(s) can be imported; nothing was changed.\n",
 			len(plans), len(plans))
 		printChannels(stdout, chans, emails)
 		return 0
@@ -468,7 +468,7 @@ func cmdChannelImport(ctx context.Context, args []string, stdin io.Reader, stdou
 	for _, pc := range plans {
 		emails[pc.owner.ID] = pc.owner.Email
 	}
-	fmt.Fprintf(stdout, "%d 件のチャネルを取り込みました。 / %d channels imported.\n", len(chans), len(chans))
+	fmt.Fprintf(stdout, "%d 件のチャネルを取り込みました。 / %d channel(s) imported.\n", len(chans), len(chans))
 	printChannels(stdout, chans, emails)
 	return 0
 }

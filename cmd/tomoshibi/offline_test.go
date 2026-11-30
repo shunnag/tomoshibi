@@ -269,7 +269,7 @@ func TestChannelImport(t *testing.T) {
 		"70002,"+hanako+","+writeKey2+",,倉庫,,\r\n")
 
 	out := mustCLI(t, "", "channel", "import", "--data", dir, "--file", manifest, "--dry-run")
-	if !strings.Contains(out, "dry run: 2 channels can be imported") || !strings.Contains(out, "(generated)") {
+	if !strings.Contains(out, "dry run: 2 channel(s) can be imported") || !strings.Contains(out, "(generated)") {
 		t.Errorf("dry run:\n%s", out)
 	}
 	withStore(t, dir, func(db *sqlite.DB) {
@@ -279,7 +279,7 @@ func TestChannelImport(t *testing.T) {
 	})
 
 	out = mustCLI(t, "", "channel", "import", "--data", dir, "--file", manifest)
-	if !strings.Contains(out, "2 channels imported") {
+	if !strings.Contains(out, "2 channel(s) imported") {
 		t.Errorf("import:\n%s", out)
 	}
 	withStore(t, dir, func(db *sqlite.DB) {
@@ -333,7 +333,7 @@ func TestChannelImport(t *testing.T) {
 	js := `[{"ch":70040,"owner":"` + taro + `","writeKey":"` + writeKey3 + `","readKey":"` + readKey3 + `","d2":"湿度","devkeys":["k2"]},
 	        {"ch":"70041","owner":"` + hanako + `","writeKey":"` + writeKey3 + `"}]`
 	out = mustCLI(t, js, "channel", "import", "--data", dir, "--file", "-")
-	if !strings.Contains(out, "2 channels imported") {
+	if !strings.Contains(out, "2 channel(s) imported") {
 		t.Errorf("JSON import:\n%s", out)
 	}
 	withStore(t, dir, func(db *sqlite.DB) {
