@@ -148,14 +148,15 @@ func RepairHead(b []byte, opt RepairOptions) ([]byte, HeadInfo) {
 	out = append(out, ' ')
 	out = append(out, v...)
 	out = append(out, "\r\n"...)
-	if replaceHost {
-		out = append(out, "Host:\r\n"...)
-	}
 	for _, f := range kept {
 		for _, l := range f.lines {
 			out = append(out, l...)
 			out = append(out, "\r\n"...)
 		}
+	}
+	if replaceHost {
+		// Last, so that it never becomes or absorbs a continuation line.
+		out = append(out, "Host:\r\n"...)
 	}
 	out = append(out, "\r\n"...)
 	return append(out, rest...), info

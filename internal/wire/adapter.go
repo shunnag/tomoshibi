@@ -87,7 +87,10 @@ func Dispatch(api, rest http.Handler) http.Handler {
 // marked BodyTooLarge (413, SPEC I7), no "100 Continue" is sent, and the
 // connection is closed after the reply; the lingering close of Conn drains
 // what the client still sends. A chunked body is read up to maxBody+1
-// bytes. Requests arrive here only after the head repair of Conn (HTTP/1.0
+// bytes. When the body cannot be read completely (read deadline, reset,
+// broken chunking) the handler is not called and the connection is closed
+// without an answer: nothing is answered before the body is complete
+// (SPEC T17). Requests arrive here only after the head repair of Conn (HTTP/1.0
 // /api/v2 requests are seen as HTTP/1.1; Proto reports the version the
 // client sent).
 func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Handler {
@@ -112,8 +115,7 @@ func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Hand
 			body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 			switch {
 			case err != nil:
-				// A broken body read (timeout, reset) gets no answer worth
-				// sending; treat it like an empty body.
+				panic(http.ErrAbortHandler) // net/http closes without a response
 			case int64(len(body)) > limit:
 				req.BodyTooLarge = true
 			default:

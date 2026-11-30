@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,23 +24,33 @@ import (
 	"github.com/shunnag/tomoshibi/internal/app"
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/webui"
+	"github.com/shunnag/tomoshibi/internal/wire"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	// SIGINT or SIGTERM starts a graceful shutdown; once it has started, the
+	// default handling is restored so that a second signal ends the process.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cmd := "serve"
 	if len(args) > 0 && args[0] != "" && args[0][0] != '-' {
 		cmd, args = args[0], args[1:]
 	}
 	switch cmd {
 	case "serve":
-		return serve(args, stdout, stderr)
+		return serve(ctx, args, stdout, stderr)
 	case "version":
 		fmt.Fprintf(stdout, "tomoshibi %s (%s %s/%s)\n", version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		return 0
@@ -64,67 +75,97 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  tomoshibi [serve] [--listen ADDR] [--data DIR]   run the server (default command)
+  tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--max-connections N]
+                                                    run the server (default command)
   tomoshibi version                                 print the version
   tomoshibi config defaults                         print every setting with its default
 `)
 }
 
-func serve(args []string, stdout, stderr io.Writer) int {
+// shutdownTimeout bounds the graceful shutdown after SIGINT or SIGTERM.
+const shutdownTimeout = 10 * time.Second
+
+// listenFlag collects repeated --listen flags.
+type listenFlag []string
+
+func (l *listenFlag) String() string { return strings.Join(*l, ",") }
+
+func (l *listenFlag) Set(s string) error {
+	if s == "" {
+		return errors.New("empty address")
+	}
+	*l = append(*l, s)
+	return nil
+}
+
+func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	def := config.DefaultBootstrap()
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	listen := fs.String("listen", def.HTTP.Listen[0], "address to listen on (host:port)")
+	var listen listenFlag
+	fs.Var(&listen, "listen", "address to listen on (host:port); repeat for several listeners (default "+
+		strings.Join(def.HTTP.Listen, ",")+", falling back to "+config.FallbackListen+")")
 	dataDir := fs.String("data", def.Storage.DataDir, "data directory")
+	readTimeout := fs.Int("read-timeout-s", def.HTTP.ReadTimeoutS,
+		fmt.Sprintf("read timeout for a request head and body in seconds (minimum %d)", int(wire.MinReadTimeout/time.Second)))
+	maxConns := fs.Int("max-connections", def.HTTP.MaxConnections, "maximum number of open connections")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	listenSet := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "listen" {
-			listenSet = true
-		}
-	})
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "tomoshibi serve: unexpected argument %q\n", fs.Arg(0))
+		return 2
+	}
+	if time.Duration(*readTimeout)*time.Second < wire.MinReadTimeout {
+		// SPEC T17: slow devices pause for seconds; shorter timeouts drop them.
+		fmt.Fprintf(stderr, "tomoshibi serve: --read-timeout-s must be at least %d\n", int(wire.MinReadTimeout/time.Second))
+		return 2
+	}
+	if *maxConns < 1 {
+		fmt.Fprintln(stderr, "tomoshibi serve: --max-connections must be at least 1")
+		return 2
+	}
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	abs, err := filepath.Abs(*dataDir)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	a, err := app.New(ctx, app.Options{DataDir: abs, Version: version, Logger: logger,
-		ReadTimeout: time.Duration(def.HTTP.ReadTimeoutS) * time.Second})
+		ReadTimeout: time.Duration(*readTimeout) * time.Second, MaxConnections: *maxConns})
 	if err != nil {
 		logger.Error("cannot open the data directory", "dir", abs, "err", err)
 		return 1
 	}
 	defer func() { _ = a.Close() }()
 
-	ln, err := net.Listen("tcp", *listen)
-	if err != nil && !listenSet {
-		// DESIGN 4.2: port 80 needs privileges on many systems.
-		fmt.Fprintf(stderr, "\n*** ポート %s を使えません (%v)。代わりに %s で待ち受けます。デバイスからの送信にはポート 80 が必要です。\n", *listen, err, config.FallbackListen)
-		fmt.Fprintf(stderr, "*** Cannot listen on %s (%v); using %s instead. Devices need port 80.\n\n", *listen, err, config.FallbackListen)
-		ln, err = net.Listen("tcp", config.FallbackListen)
-	}
+	lns, err := openListeners(listen, def.HTTP.Listen, config.FallbackListen, stderr)
 	if err != nil {
-		logger.Error("cannot listen", "addr", *listen, "err", err)
+		logger.Error("cannot listen", "err", err)
 		return 1
 	}
-	logger.Info("tomoshibi started", "version", version, "listen", ln.Addr().String(), "data", abs, "web_ui", webui.HasBundle())
+	addrs := make([]string, len(lns))
+	for i, ln := range lns {
+		addrs[i] = ln.Addr().String()
+	}
+	logger.Info("tomoshibi started", "version", version, "listen", strings.Join(addrs, ","), "data", abs, "web_ui", webui.HasBundle())
 
-	errc := make(chan error, 1)
-	go func() { errc <- a.Serve(ln) }()
+	errc := make(chan error, len(lns))
+	for _, ln := range lns {
+		go func() { errc <- a.Serve(ln) }()
+	}
 	select {
 	case err := <-errc:
-		if err != nil {
-			logger.Error("server stopped", "err", err)
-			return 1
-		}
+		// A listener failed (Serve returns nil only after Shutdown).
+		logger.Error("server stopped", "err", err)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		_ = a.Shutdown(shutdownCtx)
+		return 1
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		logger.Info("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := a.Shutdown(shutdownCtx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			logger.Error("shutdown", "err", err)
@@ -132,4 +173,40 @@ func serve(args []string, stdout, stderr io.Writer) int {
 		logger.Info("tomoshibi stopped")
 	}
 	return 0
+}
+
+// openListeners binds every explicit address, or else the default ones.
+// A default that cannot be bound (port 80 needs privileges on many systems,
+// DESIGN 4.2) is replaced by fallback with a prominent warning; an
+// explicit address that cannot be bound is an error.
+func openListeners(explicit, defaults []string, fallback string, stderr io.Writer) ([]net.Listener, error) {
+	var lns []net.Listener
+	fail := func(err error) ([]net.Listener, error) {
+		for _, ln := range lns {
+			_ = ln.Close()
+		}
+		return nil, err
+	}
+	if len(explicit) > 0 {
+		for _, addr := range explicit {
+			ln, err := net.Listen("tcp", addr)
+			if err != nil {
+				return fail(err)
+			}
+			lns = append(lns, ln)
+		}
+		return lns, nil
+	}
+	for _, addr := range defaults {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			fmt.Fprintf(stderr, "\n*** ポート %s を使えません (%v)。代わりに %s で待ち受けます。デバイスからの送信にはポート 80 が必要です。\n", addr, err, fallback)
+			fmt.Fprintf(stderr, "*** Cannot listen on %s (%v); using %s instead. Devices need port 80.\n\n", addr, err, fallback)
+			if ln, err = net.Listen("tcp", fallback); err != nil {
+				return fail(err)
+			}
+		}
+		lns = append(lns, ln)
+	}
+	return lns, nil
 }
