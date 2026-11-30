@@ -117,7 +117,7 @@ type IngestRequest struct {
 	// checks of its body (compat's two-step parse).
 	Decode   func() []InPoint
 	Received time.Time // arrival time of the request (one per request, C1)
-	Source   string    // remote address, for diagnostics only
+	Source   string    // client address: failed-key throttle and logs
 }
 
 // IngestResult reports the outcome of an ingest request.
@@ -135,7 +135,7 @@ type AnnotateRequest struct {
 	Cmnt     *string // already cut to 64 code points; "" removes the comment
 	Hide     *bool   // already coerced from true/false, "true"/"false", 1/0
 	Received time.Time
-	Source   string
+	Source   string // client address (failed-key throttle)
 }
 
 // AnnotateResult reports the outcome of PUT /data. A missing point is OK
@@ -176,6 +176,7 @@ type PropsRequest struct {
 	Channel  int64
 	Creds    Credentials
 	Received time.Time
+	Source   string // client address (failed-key throttle)
 }
 
 // PropsResult carries the channel and the privilege level that selects the
@@ -190,6 +191,7 @@ type PropsResult struct {
 type ListRequest struct {
 	UserKey  Param
 	Received time.Time
+	Source   string // client address (failed-key throttle)
 }
 
 // ListResult carries the user's channels ordered by id (owner shape).
@@ -203,6 +205,7 @@ type LookupRequest struct {
 	UserKey  Param
 	DevKey   Param // matched raw, then decoded, then case-insensitively (SPEC 1.8)
 	Received time.Time
+	Source   string // client address (failed-key throttle)
 }
 
 // LookupResult carries the matched channel (owner shape).
@@ -216,6 +219,7 @@ type DeleteRequest struct {
 	Channel  int64
 	UserKey  Param
 	Received time.Time
+	Source   string // client address (failed-key throttle)
 }
 
 // DeleteResult reports the outcome of DELETE /data.

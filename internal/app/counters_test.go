@@ -40,6 +40,11 @@ func newCounterApp(t *testing.T, dir string, flush time.Duration) *App {
 	if err := a.Store.Settings().Set(ctx, config.KeyIngestMaxBodyBytes, "1024", 0, testNow); err != nil {
 		t.Fatal(err)
 	}
+	// The counter tests send hundreds of wrong keys from one address: the
+	// failed-key throttle (TestFailedKeyThrottle) would cut them short.
+	if err := a.Store.Settings().Set(ctx, config.KeyIngestFailedKeyThrottle, "0", 0, testNow); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.ReloadSettings(ctx); err != nil {
 		t.Fatal(err)
 	}

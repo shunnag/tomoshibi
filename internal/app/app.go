@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -115,6 +116,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	a.device.SetDiskGuard(a.disk.Low)
 	handlers := &compat.Handlers{
 		Device: a.device,
+		Log:    o.Logger,
 		Config: func() compat.Config {
 			s := a.Settings()
 			status := 429
@@ -140,12 +142,12 @@ func New(ctx context.Context, o Options) (*App, error) {
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.HandleFunc("/api/t1/", notImplementedProblem)
 	mux.Handle("/", webui.Handler())
-	a.handler = wire.Dispatch(api, mux)
+	a.handler = recoverPanics(o.Logger, wire.Dispatch(api, mux))
 	a.srv = wire.NewServer(a.handler, wire.ServerConfig{
 		ReadTimeout:  o.ReadTimeout,
 		WriteTimeout: o.WriteTimeout,
 		IdleTimeout:  o.IdleTimeout,
-		ErrorLog:     slog.NewLogLogger(o.Logger.Handler(), slog.LevelDebug),
+		ErrorLog:     log.New(&errorLog{log: o.Logger}, "", 0),
 	})
 	a.conns = wire.NewConns(wire.ConnLimits{Max: o.MaxConnections, PerSource: o.MaxConnectionsPerIP,
 		Proxies: proxies, Log: o.Logger})

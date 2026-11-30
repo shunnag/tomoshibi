@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/shunnag/tomoshibi/internal/config"
+	"github.com/shunnag/tomoshibi/internal/store"
 )
 
 // serveTCP runs a on a loopback listener and returns its address.
@@ -56,6 +57,18 @@ func setSetting(t *testing.T, a *App, key string, v any) {
 		t.Fatal(err)
 	}
 	if err := a.ReloadSettings(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedChannel creates user 70001 and its channel 70001 with the test keys.
+func seedChannel(t *testing.T, a *App) {
+	t.Helper()
+	u, err := a.Store.Users().Create(t.Context(), store.UserCreate{ID: 70001, Email: "owner70001@example.invalid", UserKey: testUserKey, Now: testNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.Store.Channels().Create(t.Context(), store.ChannelCreate{ID: 70001, UserID: u.ID, WriteKey: testWriteKey, ReadKey: testReadKey, Now: testNow}); err != nil {
 		t.Fatal(err)
 	}
 }

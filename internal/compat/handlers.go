@@ -179,7 +179,7 @@ func (h *Handlers) GetData(ctx context.Context, r *Request, ch int64) Response {
 // DeleteData handles DELETE /channels/<ch>/data (SPEC 1.10).
 func (h *Handlers) DeleteData(ctx context.Context, r *Request, ch int64) Response {
 	q := qsform.ParseQuery(r.RawQuery)
-	res, err := h.Device.DeleteData(ctx, core.DeleteRequest{Channel: ch, UserKey: param(q, "userKey"), Received: r.Received})
+	res, err := h.Device.DeleteData(ctx, core.DeleteRequest{Channel: ch, UserKey: param(q, "userKey"), Received: r.Received, Source: r.source()})
 	if err != nil {
 		return h.internal(ctx, "delete", ch, err)
 	}
@@ -192,7 +192,7 @@ func (h *Handlers) DeleteData(ctx context.Context, r *Request, ch int64) Respons
 // GetChannel handles GET /channels/<ch> (SPEC 1.8 getprop).
 func (h *Handlers) GetChannel(ctx context.Context, r *Request, ch int64) Response {
 	q := qsform.ParseQuery(r.RawQuery)
-	res, err := h.Device.ChannelProps(ctx, core.PropsRequest{Channel: ch, Creds: credentials(q), Received: r.Received})
+	res, err := h.Device.ChannelProps(ctx, core.PropsRequest{Channel: ch, Creds: credentials(q), Received: r.Received, Source: r.source()})
 	if err != nil {
 		return h.internal(ctx, "getprop", ch, err)
 	}
@@ -208,7 +208,7 @@ func (h *Handlers) ListChannels(ctx context.Context, r *Request) Response {
 	q := qsform.ParseQuery(r.RawQuery)
 	userKey := param(q, "userKey")
 	if devKey := param(q, "devKey"); devKey.Present {
-		res, err := h.Device.LookupDevice(ctx, core.LookupRequest{UserKey: userKey, DevKey: devKey, Received: r.Received})
+		res, err := h.Device.LookupDevice(ctx, core.LookupRequest{UserKey: userKey, DevKey: devKey, Received: r.Received, Source: r.source()})
 		if err != nil {
 			return h.internal(ctx, "getchannel", 0, err)
 		}
@@ -220,7 +220,7 @@ func (h *Handlers) ListChannels(ctx context.Context, r *Request) Response {
 		}
 		return JSON(encode.AppendChannel(nil, res.View, true), h.config().TrailingNewline)
 	}
-	res, err := h.Device.ListChannels(ctx, core.ListRequest{UserKey: userKey, Received: r.Received})
+	res, err := h.Device.ListChannels(ctx, core.ListRequest{UserKey: userKey, Received: r.Received, Source: r.source()})
 	if err != nil {
 		return h.internal(ctx, "list", 0, err)
 	}
