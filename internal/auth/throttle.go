@@ -61,8 +61,9 @@ func (t *Throttle) Wait(key string) time.Duration {
 	return 0
 }
 
-// Fail records a failed attempt of key.
-func (t *Throttle) Fail(key string) {
+// Fail records a failed attempt of key and returns the number of its
+// failures not yet forgotten.
+func (t *Throttle) Fail(key string) int {
 	now := t.clock.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -86,6 +87,7 @@ func (t *Throttle) Fail(key string) {
 		}
 		e.until = now.Add(d)
 	}
+	return e.failures
 }
 
 // Reset forgets key (after a successful attempt).

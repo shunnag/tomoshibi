@@ -80,10 +80,14 @@ type Service struct {
 	log      *slog.Logger
 	onSetup  func()
 
-	accounts *Throttle // per e-mail address
+	accounts *Throttle // per (e-mail address, source address); "acct:" keys: per account (ConfirmPassword)
 	sources  *Throttle // per source address
 	setups   *Throttle // setup-code attempts per source address
 	mails    *Throttle // sign-up and reset requests per source and address (account.go)
+	// failed counts the failed logins of an account from every client; it
+	// never delays a login (the owner's correct password must not wait for
+	// someone else's failures) and only reports sustained attacks.
+	failed *Throttle
 
 	dummyOnce sync.Once
 	dummy     string
@@ -111,6 +115,7 @@ func New(st store.Store, settings SettingsSource, clock Clock, o Options) *Servi
 		sources:  NewThrottle(clock, 20),
 		setups:   NewThrottle(clock, 5),
 		mails:    NewThrottle(clock, 5),
+		failed:   NewThrottle(clock, 0),
 	}
 }
 
@@ -173,14 +178,21 @@ func throttled(pairs ...any) error {
 	return nil
 }
 
+// failedLoginReport is the number of failed logins of one account (from
+// any client, forgotten an hour after the last) at which, and at every
+// multiple of which, a warning is logged.
+const failedLoginReport = 50
+
 // Login checks an e-mail address and password. Every failure, including an
 // unknown address and an account that is not active, is
 // ErrInvalidCredentials and takes the time of one password verification
-// (S-05). Repeated failures are throttled per account and per source
-// (*ThrottledError).
+// (S-05). Repeated failures are throttled per (account, source) and per
+// source (*ThrottledError); failures from other sources never delay a
+// login, so a third party who knows an address cannot lock its owner out.
 func (s *Service) Login(ctx context.Context, email, password, source string) (domain.User, error) {
 	email = strings.TrimSpace(email)
-	acct, src := "acct:"+strings.ToLower(email), "ip:"+source
+	lower := strings.ToLower(email)
+	acct, src := "acct-ip:"+lower+"\x00"+source, "ip:"+source
 	if err := throttled(s.accounts, acct, s.sources, src); err != nil {
 		return domain.User{}, err
 	}
@@ -200,6 +212,10 @@ func (s *Service) Login(ctx context.Context, email, password, source string) (do
 	if err != nil || !ok || u.State != domain.UserActive {
 		s.accounts.Fail(acct)
 		s.sources.Fail(src)
+		if n := s.failed.Fail("acct:" + lower); u.ID != 0 && n%failedLoginReport == 0 {
+			s.log.Warn("many failed logins for one account; logins from other clients are not delayed",
+				"user", u.ID, "failures", n)
+		}
 		return domain.User{}, ErrInvalidCredentials
 	}
 	s.accounts.Reset(acct)

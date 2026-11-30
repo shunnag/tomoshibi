@@ -84,16 +84,45 @@ func TestLoginThrottle(t *testing.T) {
 		t.Fatalf("6th attempt: %v", err)
 	}
 	var te *ThrottledError
-	if _, err := f.svc.Login(ctx, "owner@example.invalid", "correct horse", "192.0.2.9"); !errors.As(err, &te) || te.RetryAfter != time.Second {
+	if _, err := f.svc.Login(ctx, "owner@example.invalid", "correct horse", "192.0.2.1"); !errors.As(err, &te) || te.RetryAfter != time.Second {
 		t.Fatalf("throttled login = %v", err)
 	}
 	f.clock.Advance(time.Second)
-	if _, err := f.svc.Login(ctx, "owner@example.invalid", "correct horse", "192.0.2.9"); err != nil {
+	if _, err := f.svc.Login(ctx, "owner@example.invalid", "correct horse", "192.0.2.1"); err != nil {
 		t.Fatalf("login after the delay: %v", err)
 	}
-	// Success resets the account but not the source.
-	if _, err := f.svc.Login(ctx, "owner@example.invalid", "wrong", "192.0.2.9"); !errors.Is(err, ErrInvalidCredentials) {
+	// Success resets the account for that client but not the source.
+	if _, err := f.svc.Login(ctx, "owner@example.invalid", "wrong", "192.0.2.1"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("after reset: %v", err)
+	}
+}
+
+// TestLoginThrottlePerClient: failures for an account are counted per
+// client address, so a third party who knows the address cannot delay the
+// owner's correct password from another client (the per-source limit
+// still holds for the third party).
+func TestLoginThrottlePerClient(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.user(t, "owner@example.invalid", "correct horse", domain.RoleAdmin, domain.UserActive)
+	for i := 0; i < 12; i++ {
+		_, err := f.svc.Login(ctx, "owner@example.invalid", "wrong", "198.51.100.7")
+		var te *ThrottledError
+		if !errors.Is(err, ErrInvalidCredentials) && !errors.As(err, &te) {
+			t.Fatalf("attempt %d: %v", i+1, err)
+		}
+		f.clock.Advance(10 * time.Millisecond)
+	}
+	var te *ThrottledError
+	if _, err := f.svc.Login(ctx, "owner@example.invalid", "correct horse", "198.51.100.7"); !errors.As(err, &te) {
+		t.Fatalf("the failing client is not throttled: %v", err)
+	}
+	if _, err := f.svc.Login(ctx, "owner@example.invalid", "correct horse", "203.0.113.9"); err != nil {
+		t.Fatalf("the owner from another client was delayed: %v", err)
+	}
+	// A wrong password of the owner's client counts for that client only.
+	if _, err := f.svc.Login(ctx, "owner@example.invalid", "wrong", "203.0.113.9"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("owner's own failure: %v", err)
 	}
 }
 
