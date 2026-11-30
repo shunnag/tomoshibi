@@ -78,10 +78,10 @@ func TestPanicRecovered(t *testing.T) {
 }
 
 // TestFailedKeyThrottleHTTP: over the full stack, a client address that
-// sends ingest.failed_key_throttle wrong keys within a minute gets 403 for
-// its next requests, valid ones included, while another address is
-// served; the client address comes from the connection (here the
-// httptest RemoteAddr).
+// sends ingest.failed_key_throttle wrong keys for a channel within a
+// minute is logged, and its valid requests are still served (devices
+// behind one NAT address share it); the client address comes from the
+// connection (here the httptest RemoteAddr).
 func TestFailedKeyThrottleHTTP(t *testing.T) {
 	buf := &syncBuffer{}
 	a, err := New(t.Context(), Options{DataDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(buf, nil))})
@@ -104,22 +104,28 @@ func TestFailedKeyThrottleHTTP(t *testing.T) {
 			t.Fatalf("wrong key %d = %d", i, code)
 		}
 	}
-	if code := send("192.0.2.9:4001", testWriteKey); code != 403 {
-		t.Fatalf("valid key from a throttled address = %d, want 403", code)
+	if code := send("192.0.2.9:4000", wrongKey); code != 403 {
+		t.Fatalf("repeated wrong key = %d", code)
+	}
+	if code := send("192.0.2.9:4001", testWriteKey); code != 200 {
+		t.Fatalf("valid key from a throttled address = %d, want 200", code)
 	}
 	if code := send("192.0.2.10:4000", testWriteKey); code != 200 {
 		t.Fatalf("valid key from another address = %d", code)
 	}
-	if !strings.Contains(buf.String(), "repeated wrong keys") || !strings.Contains(buf.String(), "source=192.0.2.9") {
+	if !strings.Contains(buf.String(), "repeated wrong keys") || !strings.Contains(buf.String(), "source=192.0.2.9") ||
+		!strings.Contains(buf.String(), "channel=70001") {
 		t.Fatalf("no warning:\n%s", buf.String())
 	}
 }
 
 // TestTrustedProxyThrottleTCP: with http.trusted_proxies set, the
 // failed-key throttle keys on the client named in X-Forwarded-For, not on
-// the proxy's address, over the full stack.
+// the proxy's address, over the full stack; valid keys pass either way.
 func TestTrustedProxyThrottleTCP(t *testing.T) {
-	a, err := New(t.Context(), Options{DataDir: t.TempDir(), TrustedProxies: []string{"127.0.0.1", "::1"}})
+	buf := &syncBuffer{}
+	a, err := New(t.Context(), Options{DataDir: t.TempDir(), TrustedProxies: []string{"127.0.0.1", "::1"},
+		Logger: slog.New(slog.NewTextHandler(buf, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,10 +145,13 @@ func TestTrustedProxyThrottleTCP(t *testing.T) {
 			t.Fatalf("wrong key %d: %q", i, s)
 		}
 	}
-	if s := send("203.0.113.5", testWriteKey); s != "HTTP/1.1 403 Forbidden" {
-		t.Fatalf("throttled client: %q", s)
+	if s := send("203.0.113.5", testWriteKey); s != "HTTP/1.1 200 OK" {
+		t.Fatalf("valid key of the throttled client: %q", s)
 	}
 	if s := send("203.0.113.6", testWriteKey); s != "HTTP/1.1 200 OK" {
 		t.Fatalf("another client behind the same proxy: %q", s)
+	}
+	if !strings.Contains(buf.String(), "source=203.0.113.5") {
+		t.Fatalf("the warning does not name the forwarded client:\n%s", buf.String())
 	}
 }

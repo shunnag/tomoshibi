@@ -1258,7 +1258,7 @@ export const en: Messages = {
       "ingest.parse_budget_bytes":
         "Bytes of /api/v2 request bodies read and processed at the same time across the server; further requests wait within the read timeout. 0 = no budget.",
       "ingest.failed_key_throttle":
-        "Wrong-key requests (write, read or user key) one client address may make per minute (token bucket); beyond it the client's requests are answered 403 without a database lookup until the bucket refills. 0 = off.",
+        "Wrong-key requests (write, read or user key) one client address may make per minute for one channel (token bucket; the user-key calls count per address). Beyond it, exact repeats of a recent wrong key for that channel are answered 403 without a database lookup until the bucket refills; valid keys and other channels are always checked. 0 = off.",
       "read.max_rows": "Row cap of an n= read.",
       "read.concurrent_large_reads":
         "Day, range and days reads (up to read.max_rows_range rows) running at the same time; further ones wait while their client does. 0 = no limit.",
