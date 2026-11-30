@@ -14,9 +14,9 @@ GOLANGCI_LINT_VERSION := v2.15.0
 # Cross-compile targets (build only): GOOS/GOARCH[/GOARM].
 CROSS_TARGETS := linux/amd64 linux/arm64 linux/arm/7 windows/amd64 darwin/arm64
 
-# M0: the /api/v2 handlers answer 501 until milestone M1, so "make vectors"
-# prints the table without failing. Set VECTORS_FLAGS= to make it strict.
-VECTORS_FLAGS ?= -allow-fail
+# "make vectors" is strict: any FAIL fails the target (XFAIL of optional
+# vectors does not). VECTORS_FLAGS passes extra runner flags (e.g. -v).
+VECTORS_FLAGS ?=
 
 export CGO_ENABLED := 0
 

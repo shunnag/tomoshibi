@@ -21,9 +21,9 @@ go run ./compat-tests/runner -addr 127.0.0.1:8080 -transport-only   # against a 
 - **TCP mode** (`-addr host:port`) sends the same bytes over a real socket. It cannot load pre-state:
   vectors with a `given` block are SKIPPED unless `-transport-only` is set, which runs every request
   without pre-state and checks only the transport invariants (below).
-- Exit status: 1 when a vector fails, unless `-allow-fail` (used by `make vectors` in M0, while the
-  handlers answer 501; set `VECTORS_FLAGS=` to make it strict). `optional: true` vectors report
-  XFAIL instead of FAIL and never fail the run (SPEC T12a).
+- Exit status: 1 when a vector fails, unless `-allow-fail` (for exploration only). `make vectors`
+  and CI run strictly: any FAIL fails them. `optional: true` vectors report XFAIL instead of FAIL and
+  never fail the run (SPEC T12a).
 
 ## File format (`format: "tomoshibi-vector/1"`)
 

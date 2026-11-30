@@ -45,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	addr := fs.String("addr", "", "TCP mode: host:port of a running server (default: in-process)")
 	only := fs.String("run", "", "regular expression selecting vector ids")
 	transportOnly := fs.Bool("transport-only", false, "check only the transport invariants; ignore pre-state")
-	allowFail := fs.Bool("allow-fail", false, "exit 0 even when vectors fail (M0: handlers are not implemented yet)")
+	allowFail := fs.Bool("allow-fail", false, "exit 0 even when vectors fail (exploration only; make vectors and CI are strict)")
 	parallel := fs.Int("parallel", runtime.GOMAXPROCS(0), "vectors run concurrently (in-process mode)")
 	timeout := fs.Duration("timeout", 10*time.Second, "wait for each response")
 	verbose := fs.Bool("v", false, "print every failure message")
