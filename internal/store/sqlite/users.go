@@ -264,6 +264,22 @@ func (u users) ConsumeToken(ctx context.Context, hash []byte, kind domain.TokenK
 	return t, err
 }
 
+// PeekToken returns an unused, unexpired token without marking it used.
+func (u users) PeekToken(ctx context.Context, hash []byte, kind domain.TokenKind, now time.Time) (domain.UserToken, error) {
+	var t domain.UserToken
+	var user sql.NullInt64
+	var payload sql.NullString
+	var expires int64
+	err := u.d.db.QueryRowContext(ctx, `SELECT token_hash, kind, user_id, payload, expires FROM user_tokens
+		WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND expires > ?`, hash, string(kind), ms(now)).
+		Scan(&t.TokenHash, &t.Kind, &user, &payload, &expires)
+	if err != nil {
+		return domain.UserToken{}, notFound(err)
+	}
+	t.UserID, t.Payload, t.Expires = user.Int64, payload.String, fromMs(expires)
+	return t, nil
+}
+
 func nullString(s string) any {
 	if s == "" {
 		return nil

@@ -54,6 +54,9 @@ type Users interface {
 	// returns it; ErrNotFound otherwise (single use, 24 h lifetime is the
 	// caller's Expires).
 	ConsumeToken(ctx context.Context, hash []byte, kind domain.TokenKind, now time.Time) (domain.UserToken, error)
+	// PeekToken returns an unused, unexpired token of that kind without
+	// using it (input checks before ConsumeToken); ErrNotFound otherwise.
+	PeekToken(ctx context.Context, hash []byte, kind domain.TokenKind, now time.Time) (domain.UserToken, error)
 }
 
 // UserCreate is the input of Users.Create.
@@ -488,6 +491,14 @@ type Imports interface {
 	Commit(ctx context.Context, batchID int64) error
 	// Rollback deletes every row of the batch and marks it rolled back.
 	Rollback(ctx context.Context, batchID int64) error
+	// BatchBySHA returns the channel's batch of the file with that SHA-256;
+	// ErrNotFound when none.
+	BatchBySHA(ctx context.Context, ch int64, sha []byte) (domain.ImportBatch, error)
+	// DeleteBatch removes a batch that is not committed (a preview that was
+	// never committed, or a rolled-back batch) with any rows tagged with it,
+	// so that the same file can be uploaded again. ErrConflict for a
+	// committed batch (roll it back first).
+	DeleteBatch(ctx context.Context, batchID int64) error
 }
 
 // Settings stores runtime settings (JSON-encoded values).

@@ -64,6 +64,15 @@ const (
 	macCheck     = "check"
 )
 
+// SubKey derives a 32-byte key for one purpose from the instance secret
+// (HMAC-SHA-256 with its own domain separation), for example the key that
+// encrypts runtime settings marked Secret (smtp.password, DESIGN 11.4).
+// It changes when secrets.key is replaced; values sealed with the old key
+// can then no longer be opened and must be entered again.
+func (d *DB) SubKey(purpose string) []byte {
+	return d.lookupMAC("subkey", purpose)
+}
+
 // lookupMAC is the lookup hash of a secret value: HMAC-SHA-256 keyed with
 // the instance secret over kind, a zero byte and the value. Rows are found
 // by an index on it and confirmed with keyMatches; no index or comparison

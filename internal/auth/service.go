@@ -83,6 +83,7 @@ type Service struct {
 	accounts *Throttle // per e-mail address
 	sources  *Throttle // per source address
 	setups   *Throttle // setup-code attempts per source address
+	mails    *Throttle // sign-up and reset requests per source and address (account.go)
 
 	dummyOnce sync.Once
 	dummy     string
@@ -109,6 +110,7 @@ func New(st store.Store, settings SettingsSource, clock Clock, o Options) *Servi
 		accounts: NewThrottle(clock, 5),
 		sources:  NewThrottle(clock, 20),
 		setups:   NewThrottle(clock, 5),
+		mails:    NewThrottle(clock, 5),
 	}
 }
 
