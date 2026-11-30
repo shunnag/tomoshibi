@@ -35,13 +35,14 @@ type DeviceService struct {
 	log      *slog.Logger
 	locs     sync.Map // time zone name -> *time.Location
 
-	rejected   rejectCounts
-	scoreMu    sync.Mutex
-	scored     map[int64]int64
-	largeReads limit.Budget  // concurrent large reads (read.concurrent_large_reads)
-	lowDisk    func() bool   // disk guard (SetDiskGuard); nil = none
-	failedKeys limit.Buckets // wrong keys per client (ingest.failed_key_throttle)
-	keyWarn    limit.Sampler // repeated wrong keys, logged per client
+	rejected    rejectCounts
+	scoreMu     sync.Mutex
+	scored      map[int64]int64
+	largeReads  limit.Budget  // concurrent large reads (read.concurrent_large_reads)
+	lowDisk     func() bool   // disk guard (SetDiskGuard); nil = none
+	failedKeys  limit.Buckets // wrong keys per client and channel (ingest.failed_key_throttle)
+	refusedKeys refusedKeys   // recent wrong credentials per client and channel
+	keyWarn     limit.Sampler // repeated wrong keys, logged per client and channel
 }
 
 // SetDiskGuard installs the disk guard: while low reports true, ingest
@@ -199,7 +200,8 @@ func resolveCreated(c CreatedInput, r tsparse.Rules, arrival int64) (ms int64, o
 // Ingest implements Device (SPEC 1.3-1.6, evaluation order I7 after the
 // body checks done by compat).
 func (d *DeviceService) Ingest(ctx context.Context, r IngestRequest) (IngestResult, error) {
-	if d.throttled(r.Source, r.Received) {
+	digest := writeKeyDigest(r.WriteKey)
+	if d.throttled(r.Source, r.Channel, digest, r.Received) {
 		return IngestResult{Outcome: Forbidden}, nil
 	}
 	ch, found, err := d.channel(ctx, r.Channel)
@@ -211,7 +213,7 @@ func (d *DeviceService) Ingest(ctx context.Context, r IngestRequest) (IngestResu
 	}
 	if r.WriteKey == nil || !keyEqual(*r.WriteKey, ch.WriteKey) {
 		d.countRejected(ch.ID, "bad_key")
-		d.keyFailed(r.Source, r.Received)
+		d.keyFailed(r.Source, ch.ID, digest, r.Received)
 		return IngestResult{Outcome: Forbidden}, nil
 	}
 	if d.lowDisk != nil && d.lowDisk() {
@@ -309,7 +311,8 @@ func (d *DeviceService) limited(ctx context.Context, ch, now int64, day string, 
 // Annotate implements Device (SPEC 1.9). A created value that is absent or
 // unparseable matches no point: 200 without change.
 func (d *DeviceService) Annotate(ctx context.Context, r AnnotateRequest) (AnnotateResult, error) {
-	if d.throttled(r.Source, r.Received) {
+	digest := writeKeyDigest(r.WriteKey)
+	if d.throttled(r.Source, r.Channel, digest, r.Received) {
 		return AnnotateResult{Outcome: Forbidden}, nil
 	}
 	ch, found, err := d.channel(ctx, r.Channel)
@@ -321,7 +324,7 @@ func (d *DeviceService) Annotate(ctx context.Context, r AnnotateRequest) (Annota
 	}
 	if r.WriteKey == nil || !keyEqual(*r.WriteKey, ch.WriteKey) {
 		d.countRejected(ch.ID, "bad_key")
-		d.keyFailed(r.Source, r.Received)
+		d.keyFailed(r.Source, ch.ID, digest, r.Received)
 		return AnnotateResult{Outcome: Forbidden}, nil
 	}
 	if r.Created.Kind == CreatedAbsent || (r.Cmnt == nil && r.Hide == nil) {
@@ -392,7 +395,8 @@ func (d *DeviceService) authorize(ctx context.Context, ch domain.Channel, c Cred
 
 // Read implements Device (SPEC 1.7).
 func (d *DeviceService) Read(ctx context.Context, r ReadRequest) (ReadResult, error) {
-	if d.throttled(r.Source, r.Received) {
+	digest := credentialDigest("read", r.Creds.ReadKey, r.Creds.UserKey)
+	if d.throttled(r.Source, r.Channel, digest, r.Received) {
 		return ReadResult{Outcome: Forbidden}, nil
 	}
 	ch, found, err := d.channel(ctx, r.Channel)
@@ -408,7 +412,7 @@ func (d *DeviceService) Read(ctx context.Context, r ReadRequest) (ReadResult, er
 		return ReadResult{}, err
 	}
 	if !allowed {
-		d.keyFailed(r.Source, r.Received)
+		d.keyFailed(r.Source, ch.ID, digest, r.Received)
 		return ReadResult{Outcome: Forbidden}, nil
 	}
 	q := d.selection(ch, r, s)
@@ -572,7 +576,8 @@ func (d *DeviceService) view(ctx context.Context, ch domain.Channel, owner bool,
 
 // ChannelProps implements Device (SPEC 1.8 getprop).
 func (d *DeviceService) ChannelProps(ctx context.Context, r PropsRequest) (PropsResult, error) {
-	if d.throttled(r.Source, r.Received) {
+	digest := credentialDigest("read", r.Creds.ReadKey, r.Creds.UserKey)
+	if d.throttled(r.Source, r.Channel, digest, r.Received) {
 		return PropsResult{Outcome: Forbidden}, nil
 	}
 	ch, found, err := d.channel(ctx, r.Channel)
@@ -588,7 +593,7 @@ func (d *DeviceService) ChannelProps(ctx context.Context, r PropsRequest) (Props
 		return PropsResult{}, err
 	}
 	if !allowed {
-		d.keyFailed(r.Source, r.Received)
+		d.keyFailed(r.Source, ch.ID, digest, r.Received)
 		return PropsResult{Outcome: Forbidden}, nil
 	}
 	v, err := d.view(ctx, ch, owner, r.Received, d.location(s))
@@ -604,7 +609,8 @@ func (d *DeviceService) ChannelProps(ctx context.Context, r PropsRequest) (Props
 // ListChannels implements Device (SPEC 1.8 list): the key owner's channels
 // in id order, owner shape.
 func (d *DeviceService) ListChannels(ctx context.Context, r ListRequest) (ListResult, error) {
-	if d.throttled(r.Source, r.Received) {
+	digest := credentialDigest("user", r.UserKey)
+	if d.throttled(r.Source, 0, digest, r.Received) {
 		return ListResult{Outcome: Forbidden}, nil
 	}
 	u, ok, err := d.userByKey(ctx, r.UserKey)
@@ -612,7 +618,7 @@ func (d *DeviceService) ListChannels(ctx context.Context, r ListRequest) (ListRe
 		return ListResult{}, err
 	}
 	if !ok {
-		d.keyFailed(r.Source, r.Received)
+		d.keyFailed(r.Source, 0, digest, r.Received)
 		return ListResult{Outcome: Forbidden}, nil
 	}
 	chs, err := d.store.Channels().ListByUser(ctx, u.ID)
@@ -638,7 +644,8 @@ func (d *DeviceService) ListChannels(ctx context.Context, r ListRequest) (ListRe
 // owner's device keys, the raw value, then the decoded value, then either
 // compared case-insensitively.
 func (d *DeviceService) LookupDevice(ctx context.Context, r LookupRequest) (LookupResult, error) {
-	if d.throttled(r.Source, r.Received) {
+	digest := credentialDigest("user", r.UserKey)
+	if d.throttled(r.Source, 0, digest, r.Received) {
 		return LookupResult{Outcome: Forbidden}, nil
 	}
 	u, ok, err := d.userByKey(ctx, r.UserKey)
@@ -646,7 +653,7 @@ func (d *DeviceService) LookupDevice(ctx context.Context, r LookupRequest) (Look
 		return LookupResult{}, err
 	}
 	if !ok {
-		d.keyFailed(r.Source, r.Received)
+		d.keyFailed(r.Source, 0, digest, r.Received)
 		return LookupResult{Outcome: Forbidden}, nil
 	}
 	forms := candidates(r.DevKey)
@@ -681,7 +688,8 @@ func (d *DeviceService) LookupDevice(ctx context.Context, r LookupRequest) (Look
 // DeleteData implements Device (SPEC 1.10): the owner's or an admin's user
 // key; the day counter and lastpost stay.
 func (d *DeviceService) DeleteData(ctx context.Context, r DeleteRequest) (DeleteResult, error) {
-	if d.throttled(r.Source, r.Received) {
+	digest := credentialDigest("user", r.UserKey)
+	if d.throttled(r.Source, r.Channel, digest, r.Received) {
 		return DeleteResult{Outcome: Forbidden}, nil
 	}
 	ch, found, err := d.channel(ctx, r.Channel)
@@ -696,7 +704,7 @@ func (d *DeviceService) DeleteData(ctx context.Context, r DeleteRequest) (Delete
 		return DeleteResult{}, err
 	}
 	if !ok || !canManage(u, ch) {
-		d.keyFailed(r.Source, r.Received)
+		d.keyFailed(r.Source, ch.ID, digest, r.Received)
 		return DeleteResult{Outcome: Forbidden}, nil
 	}
 	if u.Role == domain.RoleViewer { // --- fix-auth: a read-only viewer account deletes nothing ---

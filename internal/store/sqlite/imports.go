@@ -6,6 +6,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/shunnag/tomoshibi/internal/domain"
@@ -126,6 +127,30 @@ func (i imports) Commit(ctx context.Context, batchID int64) error {
 		_, err := tx.ExecContext(ctx, "UPDATE import_batches SET state = 'committed' WHERE id = ?", batchID)
 		return err
 	})
+}
+
+// PreviewBatches returns the batches in the preview state, by id.
+func (i imports) PreviewBatches(ctx context.Context) ([]domain.ImportBatch, error) {
+	rows, err := i.d.db.QueryContext(ctx, "SELECT "+batchCols+" FROM import_batches WHERE state = 'preview' ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	out := []domain.ImportBatch{}
+	for rows.Next() {
+		var b domain.ImportBatch
+		var state string
+		var created int64
+		if err := rows.Scan(&b.ID, &b.UserID, &b.Channel, &b.SHA256, &b.Filename, &b.Rows, &state, &created); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		b.State, b.Created = domain.ImportState(state), fromMs(created)
+		out = append(out, b)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // BatchBySHA returns the channel's batch of a file.

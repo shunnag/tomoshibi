@@ -170,6 +170,8 @@ export const en: Messages = {
     options: "Options",
     hideColumn: "Add a column with the hidden flag",
     spreadsheetSafe: "Keep spreadsheets from reading cells as formulas",
+    spreadsheetSafeHint:
+      "Puts ' before comments and field names that start with = + - or @, so that Excel and similar programs do not run them as formulas. Turn it off for a file you will import into Tomoshibi again.",
     download: "Download",
     cancel: "Cancel",
     invalidRange: "The start date must not be after the end date.",
@@ -896,6 +898,8 @@ export const en: Messages = {
     duplicate:
       "This file is already imported into this channel. Undo that import first to import it again.",
     tooLarge: "The file is too large (64 MiB at most).",
+    noRoom:
+      "Too many files are waiting to be imported, or the server is short of free disk space. Commit or discard the imports you are reviewing, then try again.",
     unreadable: "The file cannot be read: {detail}",
   },
   // --- end m3-admin ---
@@ -1268,7 +1272,7 @@ export const en: Messages = {
       "ingest.parse_budget_bytes":
         "Bytes of /api/v2 request bodies read and processed at the same time across the server; further requests wait within the read timeout. 0 = no budget.",
       "ingest.failed_key_throttle":
-        "Wrong-key requests (write, read or user key) one client address may make per minute (token bucket); beyond it the client's requests are answered 403 without a database lookup until the bucket refills. 0 = off.",
+        "Wrong-key requests (write, read or user key) one client address may make per minute for one channel (token bucket; the user-key calls count per address). Beyond it, exact repeats of a recent wrong key for that channel are answered 403 without a database lookup until the bucket refills; valid keys and other channels are always checked. 0 = off.",
       "read.max_rows": "Row cap of an n= read.",
       "read.concurrent_large_reads":
         "Day, range and days reads (up to read.max_rows_range rows) running at the same time; further ones wait while their client does. 0 = no limit.",
@@ -1288,7 +1292,8 @@ export const en: Messages = {
       "monitor.data_max_n": "Largest N of a data monitor.",
       "monitor.alive_min_minutes": "Shortest receive-monitor interval.",
       "monitor.alive_max_minutes": "Longest receive-monitor interval.",
-      "retention.days": "Delete points older than this many days; 0 = keep forever.",
+      "retention.days":
+        "Delete points older than this many days, nightly at 04:00 in the instance time zone (points created before 2000 by arrival time); a channel's own value takes precedence. 0 = keep forever.",
       "auth.signup": "Who may create an account.",
       "auth.password_min": "Minimum password length.",
       "auth.session_idle_h": "Session idle timeout in hours.",
@@ -1312,7 +1317,8 @@ export const en: Messages = {
       "smtp.tls": "SMTP transport security.",
       "notify.allow_private":
         "When on, notifications may go to webhooks inside your network, such as Node-RED, at private addresses (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 100.64.x.x, fd00::/8 and the like). Users add their own notification targets, so this lets them make the server send requests to devices and admin pages on your network: turn it on only when you trust the users. Loopback (127.0.0.1), link-local (169.254.x.x, fe80::) and cloud metadata addresses are always refused.",
-      "backup.schedule": "Automatic snapshot schedule.",
+      "backup.schedule":
+        "Automatic backups: daily at 03:30, or weekly on Sundays at 03:30, in the instance time zone; one missed while the server was off is made after an hour of uptime. off = none.",
       "backup.keep_daily": "Daily snapshots kept.",
       "backup.keep_weekly": "Weekly snapshots kept.",
       "backup.dir":

@@ -465,7 +465,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload a file for import and get a preview */
+        /**
+         * Upload a file for import and get a preview
+         * @description The file (at most 64 MiB and 1,000,000 data rows) is read once; its preview is stored with it until it is committed or discarded. An account has one upload or commit in progress at a time (429 otherwise, with Retry-After) and at most three previews waiting: a further upload discards the account's oldest preview. Previews not committed within 24 hours are discarded. The upload is refused (507) while the files waiting for review would exceed 512 MiB or the data volume would keep less than storage.min_free_bytes.
+         */
         post: operations["createImport"];
         delete?: never;
         options?: never;
@@ -480,7 +483,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Import batch and its preview */
+        /**
+         * Import batch and its preview
+         * @description A preview answers the summary stored at upload; the file is not read again.
+         */
         get: operations["getImport"];
         put?: never;
         post?: never;
@@ -502,7 +508,7 @@ export interface paths {
         put?: never;
         /**
          * Commit an import batch
-         * @description Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped.
+         * @description Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped. 429 (with Retry-After) while another upload or commit of the account is in progress or the server is busy with imports.
          */
         post: operations["commitImport"];
         delete?: never;
@@ -670,7 +676,7 @@ export interface paths {
         };
         /**
          * Data of a chart, authorised by board visibility
-         * @description Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows. With bucket_min and agg the rows are aggregated as in getSeries (buckets oldest first, rows empty; not with after_seq). By tile type the answer also carries what the tile draws besides rows: thresholds (timeline), location (location tile) or photo (photo tile); location and photo tiles have no rows.
+         * @description Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts read by the board's owner or an administrator. Everyone else (members and anonymous visitors of a shared board, kiosk links) gets only what the chart shows: requested fields outside the chart's fields are ignored, n is at most the chart's n, skip is ignored for gauge, bar and number tiles, range mode (start, end) is refused with 400 and day mode is accepted only by charts with datepick; location is sent only for map charts and comment only for line, smooth, column, stackedcolumn, boxplot, list and map charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows. With bucket_min and agg the rows are aggregated as in getSeries (buckets oldest first, rows empty; not with after_seq). By tile type the answer also carries what the tile draws besides rows: thresholds (timeline), location (location tile) or photo (photo tile); location and photo tiles have no rows.
          */
         get: operations["getChartData"];
         put?: never;
@@ -1111,7 +1117,7 @@ export interface components {
             status: number;
             detail?: string;
             instance?: string;
-            /** @description Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, not_implemented, internal */
+            /** @description Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, insufficient_storage, not_implemented, internal */
             code: string;
             errors?: {
                 field?: string;
@@ -2957,6 +2963,16 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            /** @description No room for the file: too many files wait for review, or the data volume is short of storage.min_free_bytes (code insufficient_storage) */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getImport: {
@@ -3042,6 +3058,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     listBoards: {

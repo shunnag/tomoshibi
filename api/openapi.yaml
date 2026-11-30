@@ -1069,6 +1069,7 @@ paths:
       tags: ["imports"]
       summary: "Upload a file for import and get a preview"
       operationId: "createImport"
+      description: "The file (at most 64 MiB and 1,000,000 data rows) is read once; its preview is stored with it until it is committed or discarded. An account has one upload or commit in progress at a time (429 otherwise, with Retry-After) and at most three previews waiting: a further upload discards the account's oldest preview. Previews not committed within 24 hours are discarded. The upload is refused (507) while the files waiting for review would exceed 512 MiB or the data volume would keep less than storage.min_free_bytes."
       parameters:
         - name: "ch"
           in: "path"
@@ -1115,12 +1116,21 @@ paths:
           "$ref": "#/components/responses/PayloadTooLarge"
         "415":
           "$ref": "#/components/responses/UnsupportedMediaType"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+        "507":
+          description: "No room for the file: too many files wait for review, or the data volume is short of storage.min_free_bytes (code insufficient_storage)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
       x-tomoshibi-milestone: "M2"
   "/imports/{id}":
     get:
       tags: ["imports"]
       summary: "Import batch and its preview"
       operationId: "getImport"
+      description: "A preview answers the summary stored at upload; the file is not read again."
       parameters:
         - name: "id"
           in: "path"
@@ -1172,7 +1182,7 @@ paths:
       tags: ["imports"]
       summary: "Commit an import batch"
       operationId: "commitImport"
-      description: "Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped."
+      description: "Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped. 429 (with Retry-After) while another upload or commit of the account is in progress or the server is busy with imports."
       parameters:
         - name: "id"
           in: "path"
@@ -1210,6 +1220,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         "409":
           "$ref": "#/components/responses/Conflict"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
       x-tomoshibi-milestone: "M2"
   "/boards":
     get:
@@ -1677,7 +1689,7 @@ paths:
       tags: ["charts"]
       summary: "Data of a chart, authorised by board visibility"
       operationId: "getChartData"
-      description: "Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows. With bucket_min and agg the rows are aggregated as in getSeries (buckets oldest first, rows empty; not with after_seq). By tile type the answer also carries what the tile draws besides rows: thresholds (timeline), location (location tile) or photo (photo tile); location and photo tiles have no rows."
+      description: "Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts read by the board's owner or an administrator. Everyone else (members and anonymous visitors of a shared board, kiosk links) gets only what the chart shows: requested fields outside the chart's fields are ignored, n is at most the chart's n, skip is ignored for gauge, bar and number tiles, range mode (start, end) is refused with 400 and day mode is accepted only by charts with datepick; location is sent only for map charts and comment only for line, smooth, column, stackedcolumn, boxplot, list and map charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows. With bucket_min and agg the rows are aggregated as in getSeries (buckets oldest first, rows empty; not with after_seq). By tile type the answer also carries what the tile draws besides rows: thresholds (timeline), location (location tile) or photo (photo tile); location and photo tiles have no rows."
       parameters:
         - name: "id"
           in: "path"
@@ -2837,7 +2849,7 @@ components:
           type: "string"
         code:
           type: "string"
-          description: "Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, not_implemented, internal"
+          description: "Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, insufficient_storage, not_implemented, internal"
         errors:
           type: "array"
           items:

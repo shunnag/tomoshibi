@@ -133,6 +133,8 @@ export function ImportDialog({
     alert = t.importDialog.duplicate;
   } else if (isStatus(error, 413)) {
     alert = t.importDialog.tooLarge;
+  } else if (isStatus(error, 507)) {
+    alert = t.importDialog.noRoom;
   } else if (error) {
     alert = errorMessage(t, error);
   }

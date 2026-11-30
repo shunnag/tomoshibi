@@ -9,7 +9,9 @@ import styles from "./ExportDialog.module.css";
 /**
  * ExportDialog asks for the period and the time format of a CSV download
  * (SPEC 4.8) and starts it. It is a modal <dialog>: focus moves into it and
- * Escape closes it.
+ * Escape closes it. The spreadsheet-safe form is the default: comments come
+ * from devices and imports, and a download started here usually ends in a
+ * spreadsheet (the API's default stays the raw form for round trips).
  */
 export function ExportDialog({
   channel,
@@ -23,13 +25,14 @@ export function ExportDialog({
   const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const safeHintId = useId();
   const [c, setC] = useState<ExportChoice>(() => ({
     all: false,
     start: today(),
     end: today(),
     time: "local",
     hideColumn: false,
-    spreadsheetSafe: false,
+    spreadsheetSafe: true,
   }));
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -156,12 +159,16 @@ export function ExportDialog({
             <input
               type="checkbox"
               checked={c.spreadsheetSafe}
+              aria-describedby={safeHintId}
               onChange={(e) => {
                 setC({ ...c, spreadsheetSafe: e.target.checked });
               }}
             />
             {t.exportDialog.spreadsheetSafe}
           </label>
+          <p id={safeHintId} className={formStyles.help}>
+            {t.exportDialog.spreadsheetSafeHint}
+          </p>
         </fieldset>
         {problem && (
           <p role="alert" className="error-text">

@@ -141,8 +141,9 @@ type Channels interface {
 	// DeviceKeys lists every device key of the user (getchannel lookup; the
 	// matching rules of SPEC 1.8 are applied by the caller).
 	DeviceKeys(ctx context.Context, userID int64) ([]DeviceKey, error)
-	// Delete removes the channel, its points, state, device keys and
-	// monitors. Boards and charts that reference it remain.
+	// Delete removes the channel, its points, state, device keys,
+	// monitors and import batches. Boards and charts that reference it
+	// remain.
 	Delete(ctx context.Context, id int64) error
 	// CountRejected increments the diagnostics counter of reason
 	// (too_fast, daily_cap, bad_key, too_large, bad_json).
@@ -507,6 +508,9 @@ type Imports interface {
 	// so that the same file can be uploaded again. ErrConflict for a
 	// committed batch (roll it back first).
 	DeleteBatch(ctx context.Context, batchID int64) error
+	// PreviewBatches returns every batch in the preview state, ordered by
+	// id (per-user limits and the purge of abandoned previews).
+	PreviewBatches(ctx context.Context) ([]domain.ImportBatch, error)
 }
 
 // Settings stores runtime settings (JSON-encoded values).

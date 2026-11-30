@@ -43,7 +43,9 @@ type Options struct {
 	WriteTimeout time.Duration
 	// MaxConnections caps the connections open at a time on the listeners
 	// passed to Serve (http.max_connections; 0 = no cap). When the cap is
-	// reached the oldest idle or head-less connection is given up.
+	// reached the oldest idle or head-less connection is given up, else the
+	// oldest whose reply has made no write progress for
+	// wire.DefaultWriteStall.
 	MaxConnections int
 	// MaxConnectionsPerIP caps the connections of one remote address
 	// (http.max_connections_per_ip; 0 = no limit); trusted proxies are
@@ -123,6 +125,7 @@ type App struct {
 	disk      *diskGuard
 	native    nativeServices
 	mon       *monitoring // --- m3-monitors ---
+	jobs      *jobs       // --- fix-data: scheduled backups, retention, import purge (jobs.go) ---
 	stopFlush chan struct{}
 	flushDone chan struct{}
 	stopOnce  sync.Once
@@ -204,6 +207,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	}
 	go a.flushLoop(interval)
 	a.startMonitoring() // --- m3-monitors ---
+	a.startJobs(ctx)    // --- fix-data ---
 	return a, nil
 }
 
@@ -318,6 +322,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 		err = a.conns.Wait(ctx)
 	}
 	a.stopMonitoring() // --- m3-monitors ---
+	a.stopJobs()       // --- fix-data ---
 	a.stopFlushLoop()
 	return errors.Join(err, a.FlushCounters(context.WithoutCancel(ctx)))
 }
@@ -327,6 +332,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 func (a *App) Close() error {
 	_ = a.srv.Close()
 	a.stopMonitoring() // --- m3-monitors ---
+	a.stopJobs()       // --- fix-data ---
 	a.stopFlushLoop()
 	return errors.Join(a.FlushCounters(context.Background()), a.Store.Close())
 }
