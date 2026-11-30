@@ -158,12 +158,26 @@ func (h *Handlers) startSession(w http.ResponseWriter, r *http.Request, u domain
 }
 
 type setupRequest struct {
-	Code     string `json:"code"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	Name     string `json:"name"`
-	Timezone string `json:"timezone"`
-	MapTiles string `json:"mapTiles"`
+	Code     *string `json:"code"`
+	Email    *string `json:"email"`
+	Password *string `json:"password"`
+	Name     string  `json:"name"`
+	Timezone string  `json:"timezone"`
+	MapTiles string  `json:"mapTiles"`
+}
+
+// required reports the members that are missing (sorted by name).
+func required(members map[string]*string) error {
+	var bad []domain.FieldError
+	for _, name := range []string{"code", "email", "password"} {
+		if v, ok := members[name]; ok && v == nil {
+			bad = append(bad, domain.FieldError{Field: name, Code: "required", Message: "required"})
+		}
+	}
+	if len(bad) > 0 {
+		return &domain.InvalidError{Fields: bad}
+	}
+	return nil
 }
 
 func (h *Handlers) setup(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +186,11 @@ func (h *Handlers) setup(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	u, err := h.Auth.CompleteSetup(r.Context(), auth.SetupInput{Code: in.Code, Email: in.Email, Password: in.Password,
+	if err := required(map[string]*string{"code": in.Code, "email": in.Email, "password": in.Password}); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	u, err := h.Auth.CompleteSetup(r.Context(), auth.SetupInput{Code: *in.Code, Email: *in.Email, Password: *in.Password,
 		Name: in.Name, Timezone: in.Timezone, MapTiles: in.MapTiles}, httpx.Source(r))
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -192,8 +210,8 @@ func (h *Handlers) setup(w http.ResponseWriter, r *http.Request) {
 }
 
 type loginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email    *string `json:"email"`
+	Password *string `json:"password"`
 }
 
 func (h *Handlers) login(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +220,11 @@ func (h *Handlers) login(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	u, err := h.Auth.Login(r.Context(), in.Email, in.Password, httpx.Source(r))
+	if err := required(map[string]*string{"email": in.Email, "password": in.Password}); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	u, err := h.Auth.Login(r.Context(), *in.Email, *in.Password, httpx.Source(r))
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

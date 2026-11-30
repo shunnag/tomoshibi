@@ -85,6 +85,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "409":
           "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
         "429":
           "$ref": "#/components/responses/TooManyRequests"
       security: []
@@ -112,6 +116,12 @@ paths:
           "$ref": "#/components/responses/BadRequest"
         "401":
           "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
         "429":
           "$ref": "#/components/responses/TooManyRequests"
       security: []
@@ -139,6 +149,8 @@ paths:
           description: "Done"
         "401":
           "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
       x-tomoshibi-milestone: "M2"
   "/me/sessions":
     get:
@@ -477,6 +489,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "409":
           "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
   "/channels/{ch}":
     get:
@@ -542,6 +558,10 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "404":
           "$ref": "#/components/responses/NotFound"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
     delete:
       tags: ["channels"]
@@ -978,21 +998,27 @@ paths:
         - name: "start"
           in: "query"
           required: false
-          description: "From (inclusive); default all"
+          description: "From (inclusive); default all. A date alone (YYYY-MM-DD) is the start of that day in the zone selected by time (local = the instance time zone); a date-time without offset is read in that zone too"
           schema:
-            type: "string"
-            format: "date-time"
+            anyOf:
+              - type: "string"
+                format: "date"
+              - type: "string"
+                format: "date-time"
         - name: "end"
           in: "query"
           required: false
-          description: "To (inclusive)"
+          description: "To (inclusive); default all. A date alone includes that whole day"
           schema:
-            type: "string"
-            format: "date-time"
+            anyOf:
+              - type: "string"
+                format: "date"
+              - type: "string"
+                format: "date-time"
         - name: "time"
           in: "query"
           required: false
-          description: "Timestamp column format"
+          description: "Timestamp column format: utc (YYYY-MM-DDTHH:mm:ss.sssZ) or local (YYYY-MM-DD HH:mm:ss.SSS in the instance time zone)"
           schema:
             type: "string"
             enum: ["utc", "local"]
@@ -1535,6 +1561,7 @@ paths:
       tags: ["charts"]
       summary: "Data of a chart, authorised by board visibility"
       operationId: "getChartData"
+      description: "Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows."
       parameters:
         - name: "id"
           in: "path"
@@ -1555,7 +1582,7 @@ paths:
         - name: "n"
           in: "query"
           required: false
-          description: "Rows in latest mode (capped at read.max_rows)"
+          description: "Rows in latest mode (capped at read.max_rows); default the chart's n"
           schema:
             type: "integer"
             format: "int64"
@@ -1600,14 +1627,14 @@ paths:
         - name: "fields"
           in: "query"
           required: false
-          description: "Comma-separated field numbers"
+          description: "Comma-separated field numbers; default the chart's fields (d1..d8 set to \"0\" or \"1\")"
           schema:
             type: "string"
             pattern: "^[1-8](,[1-8])*$"
         - name: "bucket_min"
           in: "query"
           required: false
-          description: "Aggregation bucket in minutes"
+          description: "Aggregation bucket in minutes. Not implemented yet: answers 400 invalid_input with an error of code not_supported"
           schema:
             type: "integer"
             format: "int64"
@@ -1615,7 +1642,7 @@ paths:
         - name: "agg"
           in: "query"
           required: false
-          description: "Aggregation function"
+          description: "Aggregation function. Not implemented yet: answers 400 invalid_input with an error of code not_supported"
           schema:
             type: "string"
             enum: ["average", "sum"]
@@ -2586,13 +2613,13 @@ components:
           schema:
             "$ref": "#/components/schemas/Problem"
     Unauthorized:
-      description: "No valid session (code unauthenticated)"
+      description: "No valid session (code unauthenticated); a failed login answers code invalid_credentials"
       content:
         "application/problem+json":
           schema:
             "$ref": "#/components/schemas/Problem"
     Forbidden:
-      description: "Not allowed for this user, or a failed CSRF/origin check (code forbidden)"
+      description: "Not allowed for this user, or a failed CSRF/origin check (code forbidden); a wrong setup code answers code invalid_setup_code"
       content:
         "application/problem+json":
           schema:
@@ -2604,13 +2631,19 @@ components:
           schema:
             "$ref": "#/components/schemas/Problem"
     Conflict:
-      description: "Uniqueness conflict (code conflict) or object quota reached (code quota_exceeded with limit and max)"
+      description: "Uniqueness conflict (code conflict), object quota reached (code quota_exceeded with limit and max), or the first-run setup is already done (code setup_done)"
       content:
         "application/problem+json":
           schema:
             "$ref": "#/components/schemas/Problem"
     PayloadTooLarge:
       description: "Request body too large (code too_large)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    UnsupportedMediaType:
+      description: "The request body is not application/json (code unsupported_media_type)"
       content:
         "application/problem+json":
           schema:
@@ -2641,7 +2674,7 @@ components:
           type: "string"
         code:
           type: "string"
-          description: "Stable error code, e.g. invalid_input, unauthenticated, forbidden, not_found, conflict, quota_exceeded, rate_limited, not_implemented"
+          description: "Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, not_implemented, internal"
         errors:
           type: "array"
           items:
@@ -3451,6 +3484,17 @@ components:
         channelMissing:
           type: "boolean"
           description: "The channel was deleted (\"no channel\" state)"
+        channelName:
+          type: "string"
+          maxLength: 80
+          description: "Name of the chart's channel (absent when channelMissing); viewers need it for labels"
+        fields:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Field"
+          minItems: 8
+          maxItems: 8
+          description: "Names and colours of the channel's fields d1..d8 (absent when channelMissing); never keys or other channel settings (DESIGN 11.6)"
         infotype:
           type: "string"
           enum: ["data", "loc", "photo"]

@@ -23,7 +23,7 @@ func TestHashVerify(t *testing.T) {
 	if ok, err := VerifyPassword(h, "correct horse batterx"); ok || err != nil {
 		t.Fatalf("wrong password verified: %v, %v", ok, err)
 	}
-	if HashPassword("x", cheap) == HashPassword("x", cheap) {
+	if a, b := HashPassword("x", cheap), HashPassword("x", cheap); a == b {
 		t.Fatal("salt is not random")
 	}
 }
