@@ -187,7 +187,10 @@ func (c *Conn) Close() error {
 // has not sent a complete request head yet, at once and without a
 // lingering close (there is no reply to protect), and releases its slot.
 // net/http, blocked in a read on it, sees the error and gives up the
-// connection; its own Close is then a no-op.
+// connection; its own Close is then a no-op. If the client's bytes are
+// still unread on the socket (net/http had not read the partial head yet),
+// the kernel answers the close with a reset instead of an end of stream;
+// either way the client gets no reply.
 func (c *Conn) evict() {
 	c.closeOnce.Do(func() {
 		_ = c.Conn.Close()

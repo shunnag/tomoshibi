@@ -4,12 +4,15 @@
 package wire
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -50,11 +53,45 @@ func fakeAddrs(t *testing.T, o serverOpts) (*testServer, func(ip string) net.Con
 }
 
 // closedWithoutAnswer reports whether the server closed c without sending
-// anything within d.
+// anything within d. The close shows as the end of the stream or, when
+// bytes the client sent were still unread on the server side, as a reset:
+// the kernel answers the close of a socket with unread input with RST
+// (Linux and macOS alike). Which one a test sees depends on whether the
+// server goroutine had read the partial head before the close; on a busy
+// machine it may not have. A read timeout (still open) never counts.
 func closedWithoutAnswer(c net.Conn, d time.Duration) bool {
 	_ = c.SetReadDeadline(time.Now().Add(d))
 	raw, err := io.ReadAll(c)
-	return len(raw) == 0 && err == nil
+	return len(raw) == 0 && (err == nil || errors.Is(err, syscall.ECONNRESET))
+}
+
+// waitStates waits until the connections holding a slot of s, oldest
+// first, are in the given states as net/http reported them (ConnState).
+// Tests use it instead of sleeping, so that a slow server goroutine on a
+// busy machine cannot make a busy connection look new and evictable.
+func waitStates(t *testing.T, s *Conns, want ...http.ConnState) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := slotStates(s)
+		if slices.Equal(got, want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("connection states %v, want %v", got, want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func slotStates(s *Conns) []http.ConnState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var st []http.ConnState
+	for e := s.slots.Front(); e != nil; e = e.Next() {
+		st = append(st, http.ConnState(e.Value.(*Conn).state.Load()))
+	}
+	return st
 }
 
 // silent reports whether c is still open and unanswered after d.
@@ -127,11 +164,7 @@ func TestCapWaitsForBusyConnections(t *testing.T) {
 	ts := startServer(t, serverOpts{direct: true, maxConns: 1})
 	a := ts.dial(t)
 	_, _ = io.WriteString(a, "POST /api/v2/channels/70001/data HTTP/1.1\r\nHost: a\r\nContent-Length: "+strconv.Itoa(len(body))+"\r\n\r\n"+body[:10])
-	deadline := time.Now().Add(5 * time.Second)
-	for ts.conns.Open() != 1 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	time.Sleep(100 * time.Millisecond) // let net/http report the head (StateActive)
+	waitStates(t, ts.conns, http.StateActive) // net/http has read the head
 	b := ts.dial(t)
 	_, _ = io.WriteString(b, "GET /api/v2/channels/2 HTTP/1.1\r\nHost: a\r\n\r\n")
 	if !silent(b, 300*time.Millisecond) {
@@ -158,7 +191,7 @@ func TestCapEvictsIdleKeepAlive(t *testing.T) {
 	}
 	busy := ts.dial(t)
 	_, _ = io.WriteString(busy, "POST /api/v2/channels/70001/data HTTP/1.1\r\nHost: a\r\nContent-Length: "+strconv.Itoa(len(body))+"\r\n\r\n"+body[:5])
-	time.Sleep(150 * time.Millisecond)
+	waitStates(t, ts.conns, http.StateIdle, http.StateActive)
 	if r := parse(t, get(ts.dial(t), "/api/v2/channels/3")); r.status != "HTTP/1.1 200 OK" {
 		t.Fatalf("new client: %q", r.status)
 	}
