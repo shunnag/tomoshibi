@@ -88,9 +88,10 @@ export function LocationPicker({
       m.setView([20, 0], 2);
     }
     if (tiles !== "none" && s?.tileUrl) {
-      L.tileLayer(s.tileUrl, { maxZoom: s.maxZoom ?? 19, attribution: s.attribution ?? "" }).addTo(
-        m,
-      );
+      L.tileLayer(s.tileUrl, {
+        maxZoom: s.maxZoom ?? 19,
+        attribution: escapeHtml(s.attribution ?? ""),
+      }).addTo(m);
     } else {
       const grid = L.layerGroup().addTo(m);
       const draw = () => {
