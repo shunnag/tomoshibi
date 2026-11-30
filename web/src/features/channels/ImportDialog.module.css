@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+ * Copyright (c) 2026 shunnag */
+.dialog {
+  width: min(48rem, calc(100vw - 2rem));
+}
+
+.title {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.field span {
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.table caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 0.25rem;
+}
+
+.table th,
+.table td {
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}

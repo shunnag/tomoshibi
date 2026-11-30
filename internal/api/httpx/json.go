@@ -51,6 +51,12 @@ func isJSON(r *http.Request) bool {
 	return err == nil && mt == "application/json"
 }
 
+// isMultipart reports whether the Content-Type is multipart/form-data.
+func isMultipart(r *http.Request) bool {
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && mt == "multipart/form-data"
+}
+
 // DecodeJSON reads a required JSON object into v: application/json only,
 // at most MaxJSONBytes, no unknown members, no trailing data. Errors are
 // answered by Error (415, 413 or 400 with the offending member).

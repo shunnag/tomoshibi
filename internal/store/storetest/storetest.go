@@ -72,6 +72,10 @@ var cases = []struct {
 	{"Imports", testImports},                             // DESIGN 14.2
 	{"MaintenanceExtra", testMaintenanceExtra},           // DESIGN 17.1
 	{"ConcurrentWriters", testConcurrentWriters},         // DESIGN 9.1
+	// --- m3-admin ---
+	{"PeekToken", testPeekToken},                       // DESIGN 11.2
+	{"ImportBatchLifecycle", testImportBatchLifecycle}, // DESIGN 14.2
+	// --- end m3-admin ---
 }
 
 func ctx(t *testing.T) context.Context { return t.Context() }

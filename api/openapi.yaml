@@ -372,6 +372,7 @@ paths:
       tags: ["account"]
       summary: "Change my password"
       operationId: "changePassword"
+      description: "The current password confirms the change (403 when wrong; repeated failures are throttled). The user's other sessions end."
       requestBody:
         required: true
         content:
@@ -387,6 +388,8 @@ paths:
           "$ref": "#/components/responses/Unauthorized"
         "403":
           "$ref": "#/components/responses/Forbidden"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
       x-tomoshibi-milestone: "M2"
   "/me/email":
     post:
@@ -1109,6 +1112,8 @@ paths:
           "$ref": "#/components/responses/Conflict"
         "413":
           "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
       x-tomoshibi-milestone: "M2"
   "/imports/{id}":
     get:
@@ -1166,6 +1171,7 @@ paths:
       tags: ["imports"]
       summary: "Commit an import batch"
       operationId: "commitImport"
+      description: "Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped."
       parameters:
         - name: "id"
           in: "path"
@@ -1175,6 +1181,17 @@ paths:
             type: "integer"
             format: "int64"
             minimum: 1
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              properties:
+                fieldNames:
+                  type: "boolean"
+                  description: "Name the channel's fields d1..d8 after the file's header"
+              additionalProperties: false
       responses:
         "200":
           description: "OK"
@@ -1182,6 +1199,8 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/ImportBatch"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -2312,6 +2331,7 @@ paths:
       tags: ["admin"]
       summary: "Delete a user and everything the user owns"
       operationId: "adminDeleteUser"
+      description: "Refused (409) for the caller's own account and for the last active administrator."
       parameters:
         - name: "id"
           in: "path"
@@ -2330,6 +2350,8 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "404":
           "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
       x-tomoshibi-milestone: "M2"
   "/admin/users/{id}/reset-link":
     post:
@@ -2490,6 +2512,8 @@ paths:
           "$ref": "#/components/responses/Unauthorized"
         "403":
           "$ref": "#/components/responses/Forbidden"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
       x-tomoshibi-milestone: "M2"
   "/admin/import/boards":
     post:
@@ -2579,13 +2603,13 @@ paths:
         - name: "name"
           in: "path"
           required: true
-          description: "Backup file name"
+          description: "Backup file name as listed; other names are 404"
           schema:
             type: "string"
             pattern: "^[A-Za-z0-9._-]+$"
       responses:
         "200":
-          description: "Backup archive"
+          description: "Backup archive (.tar.gz: tomoshibi.db snapshot, tomoshibi.toml and secrets.key when present)"
           content:
             "application/gzip":
               schema:
@@ -2598,6 +2622,28 @@ paths:
         "404":
           "$ref": "#/components/responses/NotFound"
       x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["admin"]
+      summary: "Delete a backup"
+      operationId: "adminDeleteBackup"
+      parameters:
+        - name: "name"
+          in: "path"
+          required: true
+          description: "Backup file name as listed; other names are 404"
+          schema:
+            type: "string"
+            pattern: "^[A-Za-z0-9._-]+$"
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M3"
   "/admin/smtp/test":
     post:
       tags: ["admin"]
@@ -2735,7 +2781,7 @@ components:
           enum: ["accepted"]
         link:
           type: "string"
-          description: "Shown instead of mailing when SMTP is not configured"
+          description: "Reserved; never sent: links are mailed, never shown to the caller (SPEC S-05)"
       required: ["status"]
       additionalProperties: false
     Meta:
@@ -2763,6 +2809,10 @@ components:
           type: "boolean"
         smtp:
           type: "boolean"
+          description: "SMTP is configured (smtp.host and a valid smtp.from)"
+        mailLinks:
+          type: "boolean"
+          description: "E-mail with links can be sent: SMTP is configured and server.public_url is set (open sign-up and password-reset e-mail need both)"
         map:
           type: "object"
           properties:
@@ -3371,12 +3421,41 @@ components:
         rows:
           type: "integer"
           format: "int64"
+          description: "Data rows in the file while a preview; rows stored once committed"
         dialect:
           type: "string"
+          description: "ambient-2016, ambient-2017, ambient-2024 or tomoshibi"
+        zone:
+          type: "string"
+          description: "IANA zone used for zone-less timestamps"
+        fields:
+          type: "array"
+          description: "Header names of d1..d8 (offered as field names)"
+          items:
+            type: "string"
         preview:
           type: "array"
+          description: "First rows of the file (seq 0) while a preview"
           items:
             "$ref": "#/components/schemas/Point"
+        errors:
+          type: "array"
+          description: "Rows that cannot be read (at most 20 listed)"
+          items:
+            type: "object"
+            properties:
+              line:
+                type: "integer"
+              message:
+                type: "string"
+            required: ["message"]
+            additionalProperties: false
+        errorCount:
+          type: "integer"
+        skipped:
+          type: "integer"
+          format: "int64"
+          description: "Rows not stored at commit because an identical row exists"
         warnings:
           type: "array"
           items:
@@ -3910,6 +3989,9 @@ components:
           type: "integer"
         hasUserKey:
           type: "boolean"
+        hasPassword:
+          type: "boolean"
+          description: "false: the account cannot log in until a reset link is used"
         paid:
           type: "boolean"
         quotas:
@@ -4049,8 +4131,13 @@ components:
       properties:
         key:
           type: "string"
+        tier:
+          type: "string"
+          enum: ["runtime", "bootstrap"]
+          description: "runtime: editable here; bootstrap: set at start-up (flags, environment, tomoshibi.toml), read-only"
         value:
           type: ["boolean", "integer", "string"]
+          description: "Current value; \"\" for a secret setting"
         default:
           type: ["boolean", "integer", "string"]
         kind:
@@ -4060,18 +4147,32 @@ components:
           type: "array"
           items:
             type: "string"
+        min:
+          type: "integer"
+          format: "int64"
+        max:
+          type: "integer"
+          format: "int64"
+        scope:
+          type: "string"
+          enum: ["channel", "user"]
+          description: "A per-channel or per-user override exists"
         pinned:
           type: "boolean"
           description: "Set in tomoshibi.toml or the environment; read-only"
         secret:
           type: "boolean"
+          description: "Never shown after being set; stored encrypted"
+        stored:
+          type: "boolean"
+          description: "A value is stored (otherwise the default applies)"
         strict:
           type: ["boolean", "integer", "string", "null"]
         doc:
           type: "string"
         spec:
           type: "string"
-      required: ["key", "value", "default", "kind", "pinned"]
+      required: ["key", "tier", "value", "default", "kind", "pinned", "stored"]
       additionalProperties: false
     AdminChannelPage:
       type: "object"
@@ -4117,9 +4218,14 @@ components:
       additionalProperties: false
     ChannelManifest:
       type: "object"
+      description: "Either channels or manifest. Each channel is imported on its own; an owner that does not exist is created as an active account without a password."
       properties:
+        manifest:
+          type: "string"
+          description: "Text of a manifest file in the command line's format: CSV with a header row (ch, owner, writeKey, readKey, name, d1..d8, devkeys) or a JSON array"
         channels:
           type: "array"
+          minItems: 1
           items:
             type: "object"
             properties:
@@ -4153,9 +4259,9 @@ components:
               userKey:
                 type: "string"
                 pattern: "^[A-Za-z0-9_-]{8,48}$"
+                description: "The owner's user key; set only when the owner has none"
             required: ["id", "owner", "writeKey"]
             additionalProperties: false
-      required: ["channels"]
       additionalProperties: false
     BoardManifest:
       type: "object"
@@ -4266,8 +4372,23 @@ components:
         users:
           type: "integer"
           format: "int64"
+        boards:
+          type: "integer"
+          format: "int64"
         dataDir:
           type: "string"
+        dataDirBytes:
+          type: "integer"
+          format: "int64"
+          description: "Bytes of all files in the data directory (database, backups, uploads)"
+        backupDir:
+          type: "string"
+        started:
+          type: "string"
+          format: "date-time"
+        uptimeSeconds:
+          type: "integer"
+          format: "int64"
         freeBytes:
           type: "integer"
           format: "int64"

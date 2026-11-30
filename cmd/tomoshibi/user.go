@@ -13,6 +13,7 @@ import (
 
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/domain"
+	"github.com/shunnag/tomoshibi/internal/importer"
 	"github.com/shunnag/tomoshibi/internal/store"
 )
 
@@ -51,14 +52,14 @@ func cmdUserCreate(ctx context.Context, args []string, stdin io.Reader, stdout, 
 	case !*pwStdin:
 		return usageProblem(stderr, newProblem("--password-stdin を付けて、パスワードを標準入力から渡してください。", "--password-stdin is required: the password is read from standard input"))
 	}
-	if p := checkEmail(*email); p != nil {
+	if p := importer.CheckEmail(*email); p != nil {
 		return report(stderr, p)
 	}
-	if p := checkText("--name", "表示名", *name, maxUserName); p != nil {
+	if p := importer.CheckText("--name", "表示名", *name, importer.MaxUserName); p != nil {
 		return report(stderr, p)
 	}
 	if *userKey != "" {
-		if p := checkUserKey(*userKey); p != nil {
+		if p := importer.CheckUserKey(*userKey); p != nil {
 			return report(stderr, p)
 		}
 	}

@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/argon2"
 
 	"github.com/shunnag/tomoshibi/internal/domain"
+	"github.com/shunnag/tomoshibi/internal/importer"
 	"github.com/shunnag/tomoshibi/internal/store"
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
 )
@@ -40,7 +41,7 @@ const (
 	userKey2   = "9f8e7d6c5b4a392817"
 	lockedJa   = "動いている Tomoshibi サーバーが使っています"
 	lockedEn   = "is in use by a running Tomoshibi server"
-	lockedWeb  = "web admin pages will offer the same function"
+	lockedWeb  = "On a running server, use the web UI instead"
 	devKey1    = "AA:BB:CC:DD:EE:01"
 	devKey2    = "AA:BB:CC:DD:EE:02"
 	nativeBase = 1_000_000
@@ -229,7 +230,7 @@ func TestChannelCreateAndList(t *testing.T) {
 		}
 		n, err := db.Channels().Get(t.Context(), native)
 		if err != nil || n.Fields[0].Name != "温度" || n.Fields[1].Name != "湿度" || n.Fields[2] != (domain.Field{Color: "3"}) ||
-			!isLowerHex(n.WriteKey, 16) || !isLowerHex(n.ReadKey, 16) || n.DefaultBoard == 0 {
+			!importer.IsLowerHex(n.WriteKey, 16) || !importer.IsLowerHex(n.ReadKey, 16) || n.DefaultBoard == 0 {
 			t.Errorf("native channel: %+v %v", n, err)
 		}
 		if _, err := db.Channels().Get(t.Context(), 70004); !errors.Is(err, store.ErrNotFound) {
@@ -299,7 +300,7 @@ func TestChannelImport(t *testing.T) {
 			t.Errorf("70001: %+v %v", c, err)
 		}
 		d, err := db.Channels().Get(t.Context(), 70002)
-		if err != nil || !isLowerHex(d.ReadKey, 16) || d.WriteKey != writeKey2 || len(d.DevKeys) != 0 {
+		if err != nil || !importer.IsLowerHex(d.ReadKey, 16) || d.WriteKey != writeKey2 || len(d.DevKeys) != 0 {
 			t.Errorf("70002: %+v %v", d, err)
 		}
 		if u, _ := db.Users().ByEmail(t.Context(), hanako); u.ID != d.UserID {
@@ -398,18 +399,18 @@ func TestImportRollback(t *testing.T) {
 		}
 		calls := 0
 		st := failingStore{Store: db, calls: &calls, failAt: 3}
-		p := newPlanner(st, settings, time.Now())
-		var plans []plannedChannel
+		p := importer.NewPlanner(st, settings, time.Now())
+		var plans []importer.PlannedChannel
 		for i, id := range []int64{70001, 70002, 70003} {
-			pc, _, errs := p.plan(ctx, channelSpec{ID: id, Owner: taro, WriteKey: writeKey1, DevKeys: []string{fmt.Sprint("k", i)}})
+			pc, _, errs := p.Plan(ctx, importer.ChannelSpec{ID: id, Owner: taro, WriteKey: writeKey1, DevKeys: []string{fmt.Sprint("k", i)}})
 			if len(errs) > 0 {
 				t.Fatal(errs)
 			}
 			plans = append(plans, pc)
 		}
-		_, err = createAll(ctx, st, plans)
+		_, err = importer.CreateAll(ctx, st, plans)
 		var pr *problem
-		if !errors.As(err, &pr) || !strings.Contains(pr.en, "injected failure") || !strings.Contains(pr.en, "removed again") {
+		if !errors.As(err, &pr) || !strings.Contains(pr.En, "injected failure") || !strings.Contains(pr.En, "removed again") {
 			t.Fatalf("createAll: %v", err)
 		}
 		for _, id := range []int64{70001, 70002, 70003} {

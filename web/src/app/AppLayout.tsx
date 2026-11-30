@@ -42,6 +42,9 @@ export function AppLayout() {
                 {t.nav.boards}
               </NavLink>
               {gallery && <NavLink to="/gallery">{t.nav.gallery}</NavLink>}
+              {/* --- m3-admin --- */}
+              {user.role === "admin" && <NavLink to="/admin/users">{t.admin.nav}</NavLink>}
+              {/* --- end m3-admin --- */}
             </>
           ) : (
             <>

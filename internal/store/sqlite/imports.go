@@ -128,6 +128,34 @@ func (i imports) Commit(ctx context.Context, batchID int64) error {
 	})
 }
 
+// BatchBySHA returns the channel's batch of a file.
+func (i imports) BatchBySHA(ctx context.Context, ch int64, sha []byte) (domain.ImportBatch, error) {
+	var id int64
+	if err := i.d.db.QueryRowContext(ctx, "SELECT id FROM import_batches WHERE ch = ? AND sha256 = ?", ch, sha).Scan(&id); err != nil {
+		return domain.ImportBatch{}, notFound(err)
+	}
+	return i.Batch(ctx, id)
+}
+
+// DeleteBatch removes a batch that is not committed, with its rows.
+func (i imports) DeleteBatch(ctx context.Context, batchID int64) error {
+	return i.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {
+		var ch int64
+		var state string
+		if err := tx.QueryRowContext(ctx, "SELECT ch, state FROM import_batches WHERE id = ?", batchID).Scan(&ch, &state); err != nil {
+			return notFound(err)
+		}
+		if state == string(domain.ImportCommitted) {
+			return fmt.Errorf("%w: import batch %d is committed", store.ErrConflict, batchID)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM points WHERE ch = ? AND batch = ?", ch, batchID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM import_batches WHERE id = ?", batchID)
+		return err
+	})
+}
+
 // Rollback deletes every row of the batch and marks it rolled back.
 func (i imports) Rollback(ctx context.Context, batchID int64) error {
 	return i.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {

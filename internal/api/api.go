@@ -9,11 +9,15 @@ import (
 	"net/http"
 
 	"github.com/shunnag/tomoshibi/internal/api/account"
+	"github.com/shunnag/tomoshibi/internal/api/admin"
 	"github.com/shunnag/tomoshibi/internal/api/boards"
 	"github.com/shunnag/tomoshibi/internal/api/channels"
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
+	"github.com/shunnag/tomoshibi/internal/api/imports"
 	"github.com/shunnag/tomoshibi/internal/auth"
 	"github.com/shunnag/tomoshibi/internal/core"
+	"github.com/shunnag/tomoshibi/internal/importer"
+	"github.com/shunnag/tomoshibi/internal/mailer"
 )
 
 // Prefix is the path of the native API.
@@ -31,6 +35,13 @@ type Deps struct {
 	Guard    httpx.Guard
 	Version  string
 	Log      *slog.Logger
+	// --- m3-admin ---
+	// Mailer sends account e-mail (nil = none); Admin serves /admin/*;
+	// Imports runs the CSV data import of channels.
+	Mailer  mailer.Mailer
+	Admin   *admin.Handlers
+	Imports *importer.DataImports
+	// --- end m3-admin ---
 }
 
 // New returns the handler of everything below /api/t1: the guard (CSRF
@@ -39,12 +50,21 @@ type Deps struct {
 // not_implemented as a problem document.
 func New(d Deps) http.Handler {
 	rt := httpx.NewRouter(Prefix, http.HandlerFunc(notImplemented))
-	(&account.Handlers{Auth: d.Auth, Settings: d.Settings, Reload: d.Reload, Version: d.Version, Guard: d.Guard}).Register(rt)
+	(&account.Handlers{Auth: d.Auth, Settings: d.Settings, Reload: d.Reload, Version: d.Version, Guard: d.Guard,
+		Mailer: d.Mailer, Log: d.Log}).Register(rt)
 	(&channels.Handlers{Channels: d.Channels, Export: d.Export, Points: d.Points, Log: d.Log}).Register(rt)
 	(&boards.Handlers{Boards: d.Boards}).Register(rt)
 	// --- charts: point edits and series reads (SPEC 4.7) ---
 	(&channels.PointHandlers{Points: d.Points}).Register(rt)
 	// --- end charts ---
+	// --- m3-admin ---
+	if d.Admin != nil {
+		d.Admin.Register(rt)
+	}
+	if d.Imports != nil {
+		(&imports.Handlers{Imports: d.Imports}).Register(rt)
+	}
+	// --- end m3-admin ---
 	return d.Guard.Wrap(httpx.WithSession(d.Auth, d.Guard, rt))
 }
 

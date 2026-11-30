@@ -11,6 +11,23 @@ import { BoardListPage } from "../features/boards/BoardListPage";
 import { BoardSettingsPage } from "../features/boards/BoardSettingsPage";
 import { DeviceKeysPage } from "../features/devkeys/DeviceKeysPage";
 import { SetupPage } from "../features/setup/SetupPage";
+// --- m3-admin ---
+import {
+  ActivatePage,
+  ForgotPasswordPage,
+  InvitePage,
+  ResetPasswordPage,
+  SignupPage,
+  SignupSentPage,
+} from "../features/auth/AccountPages";
+import { ProfilePage } from "../features/auth/ProfilePage";
+import { RequireAdmin } from "../features/admin/AdminParts";
+import { BackupsPage } from "../features/admin/BackupsPage";
+import { ImportPage } from "../features/admin/ImportPage";
+import { SettingsPage } from "../features/admin/SettingsPage";
+import { SystemPage } from "../features/admin/SystemPage";
+import { UsersPage } from "../features/admin/UsersPage";
+// --- end m3-admin ---
 import { AppLayout } from "./AppLayout";
 import { HomePage } from "./HomePage";
 import { Loading } from "./Loading";
@@ -43,21 +60,11 @@ const ChannelSettingsPage = lazy(() =>
 // --- end boards ---
 
 export const plannedRoutes: readonly { path: string; feature: string }[] = [
-  { path: "signup", feature: "auth" },
-  { path: "signup/sent", feature: "auth" },
-  { path: "activate", feature: "auth" },
-  { path: "password/*", feature: "auth" },
-  { path: "profile", feature: "auth" },
   { path: "boards/:id/tiles/:chart", feature: "boards" },
   { path: "gallery", feature: "gallery" },
   { path: "monitors/alive", feature: "monitors" },
   { path: "monitors/data", feature: "monitors" },
   { path: "notify", feature: "notify" },
-  { path: "admin/users", feature: "admin" },
-  { path: "admin/settings", feature: "admin" },
-  { path: "admin/import", feature: "admin" },
-  { path: "admin/system", feature: "admin" },
-  { path: "admin/backups", feature: "admin" },
   { path: "k/:token", feature: "kiosk" },
   { path: "help/*", feature: "help" },
 ];
@@ -139,6 +146,31 @@ export const routes: RouteObject[] = [
         ),
       },
       // --- end boards ---
+      // --- m3-admin ---
+      { path: "signup", element: <SignupPage /> },
+      { path: "signup/sent", element: <SignupSentPage /> },
+      { path: "activate", element: <ActivatePage /> },
+      { path: "password/forgot", element: <ForgotPasswordPage /> },
+      { path: "password/reset", element: <ResetPasswordPage /> },
+      { path: "invite", element: <InvitePage /> },
+      {
+        path: "profile",
+        element: (
+          <RequireAuth>
+            <ProfilePage />
+          </RequireAuth>
+        ),
+      },
+      ...(
+        [
+          ["admin/users", <UsersPage key="users" />],
+          ["admin/settings", <SettingsPage key="settings" />],
+          ["admin/import", <ImportPage key="import" />],
+          ["admin/system", <SystemPage key="system" />],
+          ["admin/backups", <BackupsPage key="backups" />],
+        ] as const
+      ).map(([path, page]) => ({ path, element: <RequireAdmin>{page}</RequireAdmin> })),
+      // --- end m3-admin ---
       ...plannedRoutes.map((r) => ({
         path: r.path,
         element: <PlaceholderPage feature={r.feature} />,

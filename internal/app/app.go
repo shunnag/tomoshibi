@@ -18,6 +18,7 @@ import (
 	"github.com/shunnag/tomoshibi/internal/compat"
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/core"
+	"github.com/shunnag/tomoshibi/internal/mailer"
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
 	"github.com/shunnag/tomoshibi/internal/webui"
 	"github.com/shunnag/tomoshibi/internal/wire"
@@ -68,6 +69,10 @@ type Options struct {
 	// PasswordParams are the argon2id parameters of new password hashes
 	// (zero value: auth.DefaultParams); tests use cheap ones.
 	PasswordParams auth.Params
+	// --- m3-admin ---
+	// Mailer replaces the SMTP mailer of the smtp.* settings (tests).
+	Mailer mailer.Mailer
+	// --- end m3-admin ---
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection
