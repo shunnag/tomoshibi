@@ -4,6 +4,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -29,6 +30,13 @@ const kioskTokenBytes = 16
 // Resolve reads it back to end the session once the link is revoked or
 // has expired.
 const kioskLinkMark = "kiosk-link/"
+
+// MaxKioskSessionsPerLink bounds the live sessions made from one kiosk
+// link: an exchange beyond it ends the oldest, so that whoever holds a link
+// cannot grow the sessions table without bound. Each display that opened
+// the link holds one session (a display that opens the link at every start
+// makes a new one each time; its older ones are the first to go).
+const MaxKioskSessionsPerLink = 20
 
 // ErrNoKioskLink is the answer to a token that names no usable kiosk link
 // (unknown, revoked or expired); the native API answers 404.
@@ -101,7 +109,33 @@ func (s *Service) ExchangeKioskToken(ctx context.Context, token, source string) 
 		}
 		return "", domain.Session{}, err
 	}
+	if err := s.boundKioskSessions(ctx, link.BoardID, sess.UA, sess.IDHash); err != nil {
+		return "", domain.Session{}, err
+	}
 	return session, sess, nil
+}
+
+// boundKioskSessions ends the oldest sessions of the kiosk link marked
+// mark beyond MaxKioskSessionsPerLink; the new session keep is never one
+// of them.
+func (s *Service) boundKioskSessions(ctx context.Context, board int64, mark string, keep []byte) error {
+	list, err := s.store.Sessions().ListByBoard(ctx, board)
+	if err != nil {
+		return err
+	}
+	own := []domain.Session{} // oldest first, the new one last
+	for _, x := range list {
+		if x.UA == mark && !bytes.Equal(x.IDHash, keep) {
+			own = append(own, x)
+		}
+	}
+	own = append(own, domain.Session{IDHash: keep})
+	for i := 0; i < len(own)-MaxKioskSessionsPerLink; i++ {
+		if err := s.store.Sessions().Delete(ctx, own[i].IDHash); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // kioskLinkLive reports whether the kiosk link a kiosk-link session was

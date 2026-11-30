@@ -76,6 +76,9 @@ var cases = []struct {
 	{"PeekToken", testPeekToken},                       // DESIGN 11.2
 	{"ImportBatchLifecycle", testImportBatchLifecycle}, // DESIGN 14.2
 	// --- end m3-admin ---
+	// --- fix-auth ---
+	{"KioskSessionsByBoard", testKioskSessionsByBoard}, // DESIGN 11.5
+	// --- end fix-auth ---
 }
 
 func ctx(t *testing.T) context.Context { return t.Context() }

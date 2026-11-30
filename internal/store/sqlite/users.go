@@ -385,6 +385,25 @@ func (s sessions) ListByUser(ctx context.Context, userID int64) ([]domain.Sessio
 	return out, rows.Err()
 }
 
+// ListByBoard returns the kiosk-link sessions of the board, oldest first.
+func (s sessions) ListByBoard(ctx context.Context, boardID int64) ([]domain.Session, error) {
+	rows, err := s.d.db.QueryContext(ctx, "SELECT "+sessionCols+" FROM sessions WHERE board_id = ? AND kind = ? ORDER BY created, rowid",
+		boardID, string(domain.SessionKioskLink))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []domain.Session{}
+	for rows.Next() {
+		x, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 func (s sessions) DeleteByUser(ctx context.Context, userID int64, except []byte) (int64, error) {
 	var n int64
 	err := s.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {

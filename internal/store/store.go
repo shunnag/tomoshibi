@@ -112,6 +112,10 @@ type Sessions interface {
 	// DeleteByUser removes the user's sessions except the one whose hash is
 	// except (nil = all) and returns how many were removed.
 	DeleteByUser(ctx context.Context, userID int64, except []byte) (int64, error)
+	// ListByBoard returns the kiosk-link sessions bound to the board,
+	// oldest first (by creation, then by insertion), so that the live
+	// sessions of a kiosk link can be bounded.
+	ListByBoard(ctx context.Context, boardID int64) ([]domain.Session, error)
 }
 
 // Channels stores channels, their device keys and derived state.
