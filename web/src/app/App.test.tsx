@@ -86,7 +86,7 @@ describe("routing", () => {
   });
 
   it("renders a placeholder for a planned route", async () => {
-    renderAt("/gallery");
+    renderAt("/help");
     expect(await screen.findByRole("heading", { name: ja.placeholder.title })).toBeTruthy();
   });
 
