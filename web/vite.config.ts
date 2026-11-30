@@ -14,6 +14,9 @@ export default defineConfig({
     sourcemap: false,
     // No inline <script>: the CSP is "script-src 'self'" (DESIGN 11.4).
     modulePreload: { polyfill: false },
+    // The chart library (tree-shaken ECharts, about 0.5 MB) is its own
+    // chunk, loaded only with the board page.
+    chunkSizeWarningLimit: 600,
   },
   server: {
     // During "npm run dev" API calls go to a locally running server.

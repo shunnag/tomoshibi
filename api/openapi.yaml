@@ -2722,6 +2722,9 @@ components:
         defaultLocale:
           type: "string"
           enum: ["ja", "en"]
+        timezone:
+          type: "string"
+          description: "Instance time zone (IANA name): date reads, the day counter and local CSV times"
         signup:
           type: "string"
           enum: ["closed", "invite", "open"]

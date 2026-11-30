@@ -41,6 +41,7 @@ type metaJSON struct {
 	Version       string       `json:"version"`
 	Locales       []string     `json:"locales"`
 	DefaultLocale string       `json:"defaultLocale"`
+	Timezone      string       `json:"timezone"`
 	Signup        string       `json:"signup"`
 	SetupNeeded   bool         `json:"setupNeeded"`
 	SMTP          bool         `json:"smtp"`
@@ -83,7 +84,8 @@ func (h *Handlers) meta(w http.ResponseWriter, r *http.Request) {
 	s := h.Settings.Settings()
 	httpx.WriteJSON(w, http.StatusOK, metaJSON{
 		Name: s.String(config.KeyInstanceName), Version: h.Version, Locales: []string{"ja", "en"},
-		DefaultLocale: s.String(config.KeyInstanceDefaultLocale), Signup: s.String(config.KeyAuthSignup),
+		DefaultLocale: s.String(config.KeyInstanceDefaultLocale), Timezone: s.String(config.KeyInstanceTimezone),
+		Signup:      s.String(config.KeyAuthSignup),
 		SetupNeeded: needed, SMTP: s.String(config.KeySMTPHost) != "",
 		Map: mapJSON{Tiles: s.String(config.KeyMapTiles), TileURL: s.String(config.KeyMapTileURL),
 			Attribution: s.String(config.KeyMapAttribution), MaxZoom: s.Int(config.KeyMapMaxZoom),

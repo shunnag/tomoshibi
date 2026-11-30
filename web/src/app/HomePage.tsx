@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Copyright (c) 2026 shunnag
-import { useT } from "../i18n";
-import styles from "./HomePage.module.css";
+import { Navigate } from "react-router";
+import { useSession } from "../features/auth/hooks";
+import { Loading } from "./Loading";
 
+/** HomePage sends logged-in users to their channels and others to the login page (SPEC 4.3). */
 export function HomePage() {
-  const t = useT();
-  return (
-    <section className={styles.hello}>
-      <h1>{t.home.title}</h1>
-      <p>{t.home.lead}</p>
-      <p className={styles.note}>{t.home.status}</p>
-    </section>
-  );
+  const session = useSession();
+  if (session.isPending) {
+    return <Loading />;
+  }
+  return <Navigate to={session.data?.kind === "full" ? "/channels" : "/login"} replace />;
 }
