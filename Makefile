@@ -133,20 +133,29 @@ test-acme:
 # --- end tls ---
 
 # --- e2e ---
-# End-to-end test of the vertical slice (web/e2e): builds bin/tomoshibi with
-# the embedded SPA, installs the Chromium build that Playwright drives
+# End-to-end test of the vertical slice (web/e2e): builds bin/tomoshibi-e2e
+# with the embedded SPA, installs the Chromium build that Playwright drives
 # (downloaded once per user, so the first run needs network access), starts
 # the binary on a temporary data directory and drives the UI with it.
 # Screenshots of every page go to web/e2e/screenshots/ (git-ignored).
-.PHONY: e2e e2e-browsers
+# The e2e binary is built with the build tag e2e, which adds the test hook
+# TOMOSHIBI_TEST_LOOPBACK_TARGETS (notification targets on 127.0.0.1 for
+# the mock receiver); bin/tomoshibi and release builds never have it.
+E2E_BIN := bin/tomoshibi-e2e
+
+.PHONY: e2e e2e-bin e2e-browsers
 
 ## e2e-browsers: install Playwright's Chromium (cached in the user's cache directory)
 e2e-browsers: web-deps
 	cd web && npx playwright install chromium
 
-## e2e: build the binary and run the Playwright end-to-end test
-e2e: build e2e-browsers
-	cd web && TOMOSHIBI_BIN="$(CURDIR)/$(BIN)" npx playwright test
+## e2e-bin: bin/tomoshibi-e2e, the binary with the end-to-end test hooks (build tag e2e)
+e2e-bin: web
+	$(GO) build -trimpath -tags e2e -ldflags "$(LDFLAGS)" -o $(E2E_BIN) ./cmd/tomoshibi
+
+## e2e: build the e2e binary and run the Playwright end-to-end test
+e2e: e2e-bin e2e-browsers
+	cd web && TOMOSHIBI_BIN="$(CURDIR)/$(E2E_BIN)" npx playwright test
 # --- end e2e ---
 
 # --- lab ---

@@ -6,7 +6,6 @@ package app
 import (
 	"context"
 	"net/http"
-	"os"
 
 	"github.com/shunnag/tomoshibi/internal/api/httpx"
 	"github.com/shunnag/tomoshibi/internal/core"
@@ -19,13 +18,6 @@ import (
 
 // Monitoring, notifications, public sharing and legacy URLs (SPEC 4.1,
 // 4.9, 4.11; DESIGN 10.4, 11.5, 11.6, 13).
-
-// LoopbackTargetsEnv names the environment variable that admits
-// notification targets on this machine's loopback address when it is
-// "1". It exists for the end-to-end test, whose mock receiver listens on
-// 127.0.0.1; production instances never set it (DESIGN 13.3 refuses
-// loopback targets).
-const LoopbackTargetsEnv = "TOMOSHIBI_TEST_LOOPBACK_TARGETS"
 
 // notifyKeyPurpose derives the key that encrypts notification target
 // parameters from the instance secret (<data>/secrets.key).
@@ -49,10 +41,7 @@ func (a *App) newMonitoring(o Options, mail mailer.Mailer) *monitoring {
 		mail = mailer.Disabled{}
 	}
 	m.worker = notifysvc.NewWorker(a.Store, a, a.clock, a.log, a.Store.SubKey(notifyKeyPurpose), mail)
-	if os.Getenv(LoopbackTargetsEnv) == "1" {
-		m.worker.AllowLoopback = true
-		a.log.Warn("notification targets on the loopback address are allowed (" + LoopbackTargetsEnv + "=1, for tests only)")
-	}
+	m.worker.AllowLoopback = o.loopbackTargets || allowLoopbackTargets(a.log) // --- fix-auth: the variable only with build tag e2e ---
 	m.runner = monitorsvc.NewRunner(a.Store, a, a.clock, a.log)
 	m.runner.Enqueue = m.worker.Enqueue
 	m.runner.PublicURL = o.PublicURL

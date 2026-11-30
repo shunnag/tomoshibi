@@ -91,6 +91,12 @@ type Options struct {
 	// (config.Loaded.Sources; a key that is absent has its default). The
 	// admin settings page shows them.
 	Sources map[string]config.Source
+	// --- fix-auth ---
+	// loopbackTargets admits notification targets on the loopback address
+	// (package tests, whose mock receivers listen on 127.0.0.1; the binary
+	// has the hook only with the e2e build tag, loopback_e2e.go).
+	loopbackTargets bool
+	// --- end fix-auth ---
 }
 
 // DefaultCounterFlushInterval is the default period of the rejection

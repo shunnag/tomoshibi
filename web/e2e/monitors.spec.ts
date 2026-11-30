@@ -3,7 +3,8 @@
 // Monitoring, notifications, public sharing, kiosks and legacy URLs
 // against the real binary, with a mock webhook receiver started by the
 // test on 127.0.0.1 (the server admits loopback targets only because the
-// test sets TOMOSHIBI_TEST_LOOPBACK_TARGETS=1). A receive monitor fires
+// test sets TOMOSHIBI_TEST_LOOPBACK_TARGETS=1, a hook that only the e2e
+// build of "make e2e" has). A receive monitor fires
 // once and re-arms, a data monitor fires on its threshold, the test button
 // delivers; a public board is visible logged out without keys and is
 // listed in the gallery; a kiosk link opens the board view-only and is

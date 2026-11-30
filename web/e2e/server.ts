@@ -39,7 +39,8 @@ export interface ServerOptions {
 }
 
 export async function startServer(opts: ServerOptions = {}): Promise<Server> {
-  const bin = process.env.TOMOSHIBI_BIN ?? path.resolve(import.meta.dirname, "../../bin/tomoshibi");
+  // "make e2e" builds bin/tomoshibi-e2e (build tag e2e: the test hooks).
+  const bin = process.env.TOMOSHIBI_BIN ?? path.resolve(import.meta.dirname, "../../bin/tomoshibi-e2e");
   const dataDir = mkdtempSync(path.join(tmpdir(), "tomoshibi-e2e-"));
   const port = await freePort();
   const child = spawn(bin, ["serve", "--listen", "127.0.0.1:" + String(port), "--data", dataDir], {

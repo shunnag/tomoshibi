@@ -94,11 +94,11 @@ type monitorsFixture struct {
 
 func newMonitorsFixture(t *testing.T) *monitorsFixture {
 	t.Helper()
-	t.Setenv(LoopbackTargetsEnv, "1") // the mock receiver listens on 127.0.0.1
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	clock := core.NewFakeClock(time.Date(2026, 11, 30, 3, 0, 0, 0, time.UTC))
 	a, err := New(t.Context(), Options{DataDir: t.TempDir(), Clock: clock, Logger: quiet, Version: "test",
-		PasswordParams: auth.Params{MemoryKiB: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}})
+		PasswordParams:  auth.Params{MemoryKiB: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32},
+		loopbackTargets: true}) // the mock receiver listens on 127.0.0.1
 	if err != nil {
 		t.Fatal(err)
 	}

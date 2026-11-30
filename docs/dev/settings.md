@@ -52,7 +52,7 @@ source: the file and line, the environment variable or the flag, for example
 Secret values are never quoted. **Unknown keys** in the file (with their line) and unknown `TOMOSHIBI_`
 variables are logged as warnings and ignored; the variables of the Compose files (`TOMOSHIBI_IMAGE`,
 `TOMOSHIBI_DOMAIN`, `TOMOSHIBI_EMAIL`) and of the tests (`TOMOSHIBI_BIN`, `TOMOSHIBI_PERF`,
-`TOMOSHIBI_TEST_LOOPBACK_TARGETS`) are not settings and are not reported. Settings without effect in this
+`TOMOSHIBI_TEST_LOOPBACK_TARGETS`, which only the e2e build of `make e2e` (build tag `e2e`, `bin/tomoshibi-e2e`) reads) are not settings and are not reported. Settings without effect in this
 version (`admin.listen`, `log.access`, `setup.admin_email`, `setup.admin_password_file`) warn when set.
 An address of `http.listen` or `http.tls_listen` given by flag, variable or file is explicit: when it
 cannot be bound the server stops instead of falling back to `:8080` or `:8443`.
