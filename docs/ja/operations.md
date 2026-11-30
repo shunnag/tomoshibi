@@ -96,6 +96,7 @@ sudo systemctl start tomoshibi
 > 今のデータは、手順の中で別の名前にして残すか、消します。大事なデータが残っていないか、先に確かめてください。
 
 ここでは、管理画面でダウンロードしたバックアップのファイルの名前を `tomoshibi-backup.tar.gz` に変えてから使います（ファイル名を変えないときは、コマンドの中の名前を実際の名前に置きかえてください）。
+「サーバーを止めて丸ごとコピーする」方法で作った `tomoshibi-full.tar.gz` も、同じ手順で戻せます（コマンドの中のファイル名を置きかえます。Windows では、コピーしておいた `tomoshibi-data` フォルダーを元の場所に戻します）。
 
 ### Docker の場合
 
@@ -248,13 +249,29 @@ Tomoshibi の設定は 2 種類あります。
 | `tls.mode` | `TOMOSHIBI_TLS_MODE` | `acme` | HTTPS の方法（`off`、`acme`、`selfsigned`、`files`） |
 | `tls.domains` | `TOMOSHIBI_TLS_DOMAINS` | `tomoshibi.example.com` | HTTPS の証明書の名前 |
 | `tls.email` | `TOMOSHIBI_TLS_EMAIL` | `you@example.com` | Let's Encrypt に登録する連絡先 |
+| `log.level` | `TOMOSHIBI_LOG_LEVEL` | `debug` | ログの細かさ（`debug`、`info`、`warn`、`error`） |
 | `instance.timezone` | `TOMOSHIBI_INSTANCE_TIMEZONE` | `Asia/Tokyo` | サーバーのタイムゾーン（画面の「設定」の項目） |
+| `notify.allow_private` | `TOMOSHIBI_NOTIFY_ALLOW_PRIVATE` | `true` | LAN の中の Webhook への通知を許可する（画面の「設定」の項目。[使い方](guide.md#lan-の中の送り先node-red-など)） |
+
+オンとオフの設定は `true` と `false` で書きます。
+
+> **`server.public_url` を決めるときの注意:** 決めたアドレス以外（たとえば `http://localhost/`）で画面を開くと、安全のための確認で、ログインや保存ができなくなります。決めたら、画面はいつもそのアドレスで開いてください。LAN の中だけで使うときは、ふつうは決めなくてかまいません。
 
 すべての設定と既定値は、次のコマンドで一覧にできます。英語の説明は [Settings](../dev/settings.md) にあります。
 
 ```sh
 tomoshibi config defaults
 ```
+
+今使われている値と、それぞれがどこで決まったか（既定値、設定ファイルの何行目、環境変数、起動オプション）は、次のコマンドで確かめられます。パスワードなどは表示しません。
+
+```sh
+tomoshibi config show
+```
+
+Docker では `docker compose exec tomoshibi /usr/local/bin/tomoshibi config show` を使います。
+
+設定の値が間違っていると（数字のところに文字を書いた、など）、Tomoshibi は起動せず、どの設定がどこで間違っているかを日本語と英語で表示します。直してから起動し直してください。知らない名前の設定は、警告を出して無視します。
 
 設定ファイル `tomoshibi.toml` の例です。`[ ]` の中が名前の前半（`.` の前）、その下が後半です。
 
@@ -271,6 +288,8 @@ email = "you@example.com"
 timezone = "Asia/Tokyo"
 ```
 
+`--data` で決めたデータディレクトリの中の `tomoshibi.toml` では、データディレクトリ（`storage.data_dir`）は変えられません。
+
 > **画面で変える設定を、環境変数や設定ファイルで決めた場合:** その値が使われ、「管理」→「設定」の画面では変えられなくなります（読み取り専用で表示されます）。
 > 画面で変えたいときは、環境変数や設定ファイルからその設定を消して、サーバーを再起動します。
 
@@ -282,12 +301,14 @@ timezone = "Asia/Tokyo"
 services:
   tomoshibi:
     environment:
-      TOMOSHIBI_SERVER_PUBLIC_URL: "http://192.168.1.10"
+      TOMOSHIBI_INSTANCE_NAME: "理科室の Tomoshibi"
 ```
 
-作ったら `docker compose up -d` で反映します。
+作ったら `docker compose up -d` で反映します。この例では、画面の左上に表示されるサーバーの名前が変わり、「管理」→「設定」の「サーバーの名前」は読み取り専用になります。
 
-- Docker のイメージは `--listen` と `--data` を起動オプションで指定しています。HTTPS の追加設定（`compose.https.yaml`）は `--tls-mode` などを起動オプションで指定しています。起動オプションは環境変数より優先されるので、これらは環境変数では変わりません。変えるときは `command:` の行を書きかえます（[Docker の手引き](quickstart-docker.md#lan-の中で-https-を使う自己署名証明書) の例を見てください）。
+- `compose.yaml` の `environment:` にも、よく使う設定の例が `#` 付きで書かれています。
+- コンテナの中で待ち受けるポート（8080 と 8443）とデータの場所（`/data`）は、イメージの中の環境変数で決まっています。これらは変えないでください。パソコン側のポートを変えるときは、`ports:` の左側の番号を変えます。
+- HTTPS の追加設定（`compose.https.yaml`）は、`.env` の `TOMOSHIBI_DOMAIN` などを、`TOMOSHIBI_TLS_DOMAINS` などの環境変数にして渡します。`.env` に書いた変数は、そのままでは Tomoshibi に渡りません。
 - すでに `compose.override.yaml` があるときは、同じファイルの `tomoshibi:` の下に `environment:` を書き足します。
 
 ### systemd で環境変数を使う
@@ -314,7 +335,7 @@ sudo systemctl restart tomoshibi
 PowerShell で、起動する前に指定します。
 
 ```powershell
-$env:TOMOSHIBI_SERVER_PUBLIC_URL = "http://192.168.1.10"
+$env:TOMOSHIBI_INSTANCE_NAME = "理科室の Tomoshibi"
 .\tomoshibi.exe serve --data .\tomoshibi-data
 ```
 
@@ -330,6 +351,7 @@ $env:TOMOSHIBI_SERVER_PUBLIC_URL = "http://192.168.1.10"
 
 新しいログを流し続けて見るときは、Docker は `docker compose logs -f`、systemd は `journalctl -u tomoshibi -f` を使います（`Ctrl` + `C` で終わります）。
 Docker のログは、10 MB のファイル 3 つまで残ります。
+原因を調べるために、もっと細かいログがほしいときは、`log.level` を `debug` にします（環境変数 `TOMOSHIBI_LOG_LEVEL=debug`。[4 節](#4-設定を変える環境変数設定ファイル)）。終わったら元に戻します。
 
 よく出る表示:
 
@@ -366,7 +388,7 @@ Docker のログは、10 MB のファイル 3 つまで残ります。
 | 自分で用意した証明書を使う | 証明書と鍵のファイル（`files`、`tls.cert` と `tls.key`） | 下の説明 |
 
 自分で用意した証明書を使うときは、`tls.mode` を `files` にし、`tls.cert` に証明書（チェーン）のファイル、`tls.key` に秘密鍵のファイルを指定します。
-証明書を更新したら、Tomoshibi に読み込み直させます（再起動は要りません）。
+証明書を更新したら、Tomoshibi に読み込み直させます（再起動は要りません。この操作は `files` のときだけ使います。ほかの方法のときは Tomoshibi が止まります）。
 
 ```sh
 sudo systemctl kill -s HUP tomoshibi
