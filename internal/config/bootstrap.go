@@ -27,7 +27,8 @@ type StorageConfig struct {
 // HTTPConfig is the [http] section.
 type HTTPConfig struct {
 	Listen          []string `toml:"listen"`
-	ReadTimeoutS    int      `toml:"read_timeout_s"` // minimum 30 (SPEC T17)
+	ReadTimeoutS    int      `toml:"read_timeout_s"`  // minimum 30 (SPEC T17)
+	WriteTimeoutS   int      `toml:"write_timeout_s"` // minimum 10 (SPEC A5)
 	MaxConnections  int      `toml:"max_connections"`
 	TrustedProxies  []string `toml:"trusted_proxies"`
 	UIRedirectHTTPS bool     `toml:"ui_redirect_https"`
@@ -72,7 +73,7 @@ type SetupConfig struct {
 func DefaultBootstrap() Bootstrap {
 	return Bootstrap{
 		Storage: StorageConfig{DataDir: "./tomoshibi-data", Engine: "sqlite", SQLiteSynchronous: "normal", SQLiteReaders: 4, MinFreeMB: 200},
-		HTTP:    HTTPConfig{Listen: []string{":80"}, ReadTimeoutS: 60, MaxConnections: 2048, TrustedProxies: []string{}},
+		HTTP:    HTTPConfig{Listen: []string{":80"}, ReadTimeoutS: 60, WriteTimeoutS: 60, MaxConnections: 2048, TrustedProxies: []string{}},
 		TLS:     TLSConfig{Mode: "off", Listen: ":443", Hosts: []string{}},
 		Log:     LogConfig{Level: "info", Format: "text", Access: true},
 	}

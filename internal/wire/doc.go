@@ -5,7 +5,7 @@
 // net/http behind a listener wrapper that repairs the request head, the
 // dispatch of /api/v2 targets before any http.ServeMux, the net/http
 // adapter that calls the pure handlers of internal/compat, lingering close,
-// read deadlines and the connection cap.
+// read and write deadlines and the connection cap.
 //
 // Pieces:
 //
@@ -18,7 +18,8 @@
 //     head over MaxHeadBytes with a framed 431, close with a half-close and
 //     a background drain (DefaultLinger), and cap open connections.
 //   - NewServer, Dispatch and HTTPHandler (adapter.go) build the
-//     http.Server (read deadlines, SPEC T17), route /api/v2 first and write
+//     http.Server (read deadlines, SPEC T17; a write deadline on every
+//     response, SPEC A5), route /api/v2 first and write
 //     every /api/v2 response with Content-Length, Connection: close and
 //     Access-Control-Allow-Origin: * (never chunked, compressed or
 //     redirected).

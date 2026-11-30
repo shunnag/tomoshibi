@@ -33,6 +33,10 @@ type Options struct {
 	// http.read_timeout_s; default 60 s). The command line enforces the
 	// 30 s minimum; tests may use shorter values.
 	ReadTimeout time.Duration
+	// WriteTimeout bounds writing each response (SPEC A5,
+	// http.write_timeout_s; default 60 s). The command line enforces the
+	// 10 s minimum; tests may use shorter values.
+	WriteTimeout time.Duration
 	// MaxConnections caps the connections open at a time on the listeners
 	// passed to Serve (http.max_connections; 0 = no cap).
 	MaxConnections int
@@ -110,8 +114,9 @@ func New(ctx context.Context, o Options) (*App, error) {
 	mux.Handle("/", webui.Handler())
 	a.handler = wire.Dispatch(api, mux)
 	a.srv = wire.NewServer(a.handler, wire.ServerConfig{
-		ReadTimeout: o.ReadTimeout,
-		ErrorLog:    slog.NewLogLogger(o.Logger.Handler(), slog.LevelDebug),
+		ReadTimeout:  o.ReadTimeout,
+		WriteTimeout: o.WriteTimeout,
+		ErrorLog:     slog.NewLogLogger(o.Logger.Handler(), slog.LevelDebug),
 	})
 	a.conns = wire.NewConns(o.MaxConnections)
 	interval := o.CounterFlushInterval

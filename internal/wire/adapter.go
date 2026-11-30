@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -26,12 +27,27 @@ const (
 	MinReadTimeout     = 30 * time.Second
 )
 
+// Write timeouts of every response (SPEC A5, http.write_timeout_s): a
+// client that reads its reply too slowly loses the connection instead of
+// holding a connection slot indefinitely.
+const (
+	DefaultWriteTimeout = 60 * time.Second
+	MinWriteTimeout     = 10 * time.Second
+)
+
 // ServerConfig holds the transport settings of NewServer.
 type ServerConfig struct {
 	// ReadTimeout bounds reading a request head and its body together;
 	// 0 means DefaultReadTimeout. Callers enforce MinReadTimeout on
 	// configured values (tests use shorter ones).
 	ReadTimeout time.Duration
+	// WriteTimeout bounds writing a response, counted from the moment the
+	// response starts: for /api/v2 when the request body has been read
+	// (a slow sender within ReadTimeout keeps its full write time), for
+	// everything else when the request head has been read. 0 means
+	// DefaultWriteTimeout; callers enforce MinWriteTimeout on configured
+	// values (tests use shorter ones).
+	WriteTimeout time.Duration
 	// IdleTimeout bounds the wait for the next request on a kept-alive
 	// (non-/api/v2) connection; 0 means two minutes.
 	IdleTimeout time.Duration
@@ -40,15 +56,21 @@ type ServerConfig struct {
 
 // NewServer returns the http.Server of every listener: plain HTTP/1.x,
 // head and body read deadlines from ReadTimeout (slow senders that stay
-// within it are served, SPEC T17), heads up to MaxHeadBytes on kept-alive
-// connections (the first head of a connection is limited by Conn), the
-// ConnContext hook that HeadFromContext needs, and keep-alive for
-// everything that is not /api/v2. Serve it on listeners from
-// Conns.Listener.
+// within it are served, SPEC T17), a write deadline on every response from
+// WriteTimeout (SPEC A5; net/http arms it when a request head has been
+// read, HTTPHandler re-arms it when an /api/v2 reply starts), heads up to
+// MaxHeadBytes on kept-alive connections (the first head of a connection
+// is limited by Conn), the ConnContext hook that HeadFromContext needs, and
+// keep-alive for everything that is not /api/v2. Serve it on listeners
+// from Conns.Listener.
 func NewServer(h http.Handler, cfg ServerConfig) *http.Server {
 	rt := cfg.ReadTimeout
 	if rt <= 0 {
 		rt = DefaultReadTimeout
+	}
+	wt := cfg.WriteTimeout
+	if wt <= 0 {
+		wt = DefaultWriteTimeout
 	}
 	it := cfg.IdleTimeout
 	if it <= 0 {
@@ -58,11 +80,31 @@ func NewServer(h http.Handler, cfg ServerConfig) *http.Server {
 		Handler:           h,
 		ReadHeaderTimeout: rt,
 		ReadTimeout:       rt,
+		WriteTimeout:      wt,
 		IdleTimeout:       it,
 		MaxHeaderBytes:    MaxHeadBytes,
-		ConnContext:       ConnContext,
-		ErrorLog:          cfg.ErrorLog,
+		BaseContext: func(net.Listener) context.Context {
+			return context.WithValue(context.Background(), writeTimeoutKey{}, wt)
+		},
+		ConnContext: ConnContext,
+		ErrorLog:    cfg.ErrorLog,
 	}
+}
+
+type writeTimeoutKey struct{}
+
+// armWriteDeadline sets the write deadline of the connection that carries
+// r to now plus the server's WriteTimeout. HTTPHandler calls it when the
+// reply is about to be written, so that the time a slow client took to send
+// its body does not shorten the time for the reply. Without a server
+// timeout in the context, or on a ResponseWriter without deadlines (tests),
+// it does nothing.
+func armWriteDeadline(w http.ResponseWriter, r *http.Request) {
+	d, ok := r.Context().Value(writeTimeoutKey{}).(time.Duration)
+	if !ok || d <= 0 {
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(d))
 }
 
 // Dispatch sends every request whose path IsAPIPath to api and everything
@@ -100,6 +142,10 @@ func Dispatch(api, rest http.Handler) http.Handler {
 // side after sending the request (simple socket senders do): net/http
 // reads that EOF as a dead connection and cancels the request context,
 // but the request is complete and its answer can still be delivered.
+//
+// The write deadline is re-armed (WriteTimeout of NewServer) after the body
+// has been read and the handler has answered, right before the reply is
+// written (SPEC A5).
 func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received := now()
@@ -130,6 +176,7 @@ func HTTPHandler(s Server, maxBody func() int64, now func() time.Time) http.Hand
 			}
 		}
 		resp := s.Serve(context.WithoutCancel(r.Context()), req)
+		armWriteDeadline(w, r)
 		WriteHTTP(w, resp)
 	})
 }

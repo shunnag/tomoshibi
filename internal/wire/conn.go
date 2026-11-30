@@ -136,6 +136,9 @@ func (c *Conn) headTooLarge() {
 		"Content-Length: " + strconv.Itoa(len(body)) + "\r\n" +
 		"Access-Control-Allow-Origin: *\r\n" +
 		"Connection: close\r\n\r\n" + body
+	// The reply fits in any socket buffer; the deadline only guarantees
+	// that this write can never hold the connection (SPEC A5).
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(MinWriteTimeout))
 	_, _ = io.WriteString(c.Conn, resp)
 	c.pending, c.pendErr = nil, io.EOF
 }
@@ -170,6 +173,13 @@ func (c *Conn) Close() error {
 
 func (c *Conn) drain(d time.Duration) {
 	defer c.owner.release(c.slot)
+	// net/http may still move the read deadline after it called Close: when
+	// a write fails (a slow reader past its write deadline, SPEC A5) it
+	// closes the connection from inside the handler and then clears the
+	// deadline while it aborts its background read. A timer therefore
+	// bounds the drain as well.
+	stop := time.AfterFunc(d, func() { _ = c.Conn.Close() })
+	defer stop.Stop()
 	_ = c.SetReadDeadline(time.Now().Add(d)) // Conn does not override deadlines
 	buf := make([]byte, 2048)
 	for {

@@ -4,8 +4,8 @@
 // Command tomoshibi is the single Tomoshibi binary: a self-hosted server
 // compatible with the device API of the former Ambient service.
 //
-//	tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--max-connections N]
-//	                                                  run the server (default)
+//	tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--write-timeout-s N]
+//	                 [--max-connections N]            run the server (default)
 //	tomoshibi version                                 print the version
 //	tomoshibi config defaults                         print every setting with its default
 //

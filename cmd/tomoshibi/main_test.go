@@ -34,6 +34,7 @@ func TestVersionAndConfig(t *testing.T) {
 func TestServeFlagErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"serve", "--read-timeout-s", "29"},
+		{"serve", "--write-timeout-s", "9"},
 		{"serve", "--max-connections", "0"},
 		{"serve", "--listen", ""},
 		{"serve", "extra"},

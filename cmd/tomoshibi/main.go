@@ -75,8 +75,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--max-connections N]
-                                                    run the server (default command)
+  tomoshibi [serve] [--listen ADDR]... [--data DIR] [--read-timeout-s N] [--write-timeout-s N]
+                   [--max-connections N]            run the server (default command)
   tomoshibi version                                 print the version
   tomoshibi config defaults                         print every setting with its default
 `)
@@ -108,6 +108,8 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	dataDir := fs.String("data", def.Storage.DataDir, "data directory")
 	readTimeout := fs.Int("read-timeout-s", def.HTTP.ReadTimeoutS,
 		fmt.Sprintf("read timeout for a request head and body in seconds (minimum %d)", int(wire.MinReadTimeout/time.Second)))
+	writeTimeout := fs.Int("write-timeout-s", def.HTTP.WriteTimeoutS,
+		fmt.Sprintf("write timeout for each response in seconds (minimum %d)", int(wire.MinWriteTimeout/time.Second)))
 	maxConns := fs.Int("max-connections", def.HTTP.MaxConnections, "maximum number of open connections")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -119,6 +121,12 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if time.Duration(*readTimeout)*time.Second < wire.MinReadTimeout {
 		// SPEC T17: slow devices pause for seconds; shorter timeouts drop them.
 		fmt.Fprintf(stderr, "tomoshibi serve: --read-timeout-s must be at least %d\n", int(wire.MinReadTimeout/time.Second))
+		return 2
+	}
+	if time.Duration(*writeTimeout)*time.Second < wire.MinWriteTimeout {
+		// SPEC A5: every response has a write deadline; too short a one
+		// cuts off large replies to slow links.
+		fmt.Fprintf(stderr, "tomoshibi serve: --write-timeout-s must be at least %d\n", int(wire.MinWriteTimeout/time.Second))
 		return 2
 	}
 	if *maxConns < 1 {
@@ -133,7 +141,8 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	a, err := app.New(ctx, app.Options{DataDir: abs, Version: version, Logger: logger,
-		ReadTimeout: time.Duration(*readTimeout) * time.Second, MaxConnections: *maxConns})
+		ReadTimeout: time.Duration(*readTimeout) * time.Second, WriteTimeout: time.Duration(*writeTimeout) * time.Second,
+		MaxConnections: *maxConns})
 	if err != nil {
 		logger.Error("cannot open the data directory", "dir", abs, "err", err)
 		return 1

@@ -40,6 +40,9 @@ func (s *stub) Serve(ctx context.Context, r *compat.Request) compat.Response {
 		return compat.Preflight()
 	case r.BodyTooLarge:
 		return compat.Text(http.StatusRequestEntityTooLarge)
+	case strings.HasPrefix(r.RawQuery, "big="):
+		n, _ := strconv.Atoi(strings.TrimPrefix(r.RawQuery, "big="))
+		return compat.Response{Status: 200, ContentType: compat.ContentTypeText, Body: bytes.Repeat([]byte("x"), n)}
 	}
 	body := fmt.Sprintf("%s %s %s %d", r.Proto, r.Path, r.RawQuery, len(r.Body))
 	return compat.Response{Status: 200, ContentType: compat.ContentTypeText, Body: []byte(body)}
@@ -59,10 +62,11 @@ type testServer struct {
 }
 
 type serverOpts struct {
-	direct      bool
-	maxBody     int64
-	readTimeout time.Duration
-	maxConns    int
+	direct       bool
+	maxBody      int64
+	readTimeout  time.Duration
+	writeTimeout time.Duration
+	maxConns     int
 }
 
 // startServer runs the shipped composition of the wire layer (NewServer,
@@ -82,7 +86,7 @@ func startServer(t *testing.T, o serverOpts) *testServer {
 		fmt.Fprintf(w, "ui %s host=%q", r.Proto, r.Host)
 	})
 	ts := &testServer{addr: ln.Addr().String(), stub: st, conns: NewConns(o.maxConns),
-		srv: NewServer(Dispatch(api, ui), ServerConfig{ReadTimeout: o.readTimeout})}
+		srv: NewServer(Dispatch(api, ui), ServerConfig{ReadTimeout: o.readTimeout, WriteTimeout: o.writeTimeout})}
 	go func() { _ = ts.srv.Serve(ts.conns.Listener(ln, Options{Direct: o.direct})) }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -525,5 +529,72 @@ func TestKeepAliveOutsideAPI(t *testing.T) {
 	// An HTTP/1.1 UI request without Host is served too (empty Host).
 	if raw := ts.exchange(t, "GET / HTTP/1.1\r\nConnection: close\r\n\r\n"); !strings.Contains(raw, "ui HTTP/1.1 host=\"\"") {
 		t.Errorf("UI without Host: %q", raw)
+	}
+}
+
+// TestWriteDeadlineSlowReader: a client that never reads its reply loses
+// the connection once the write deadline passes, and its connection slot
+// is released (SPEC A5). Without the deadline the server's write would
+// block for as long as the client keeps the connection open.
+func TestWriteDeadlineSlowReader(t *testing.T) {
+	t.Parallel()
+	const wt = 300 * time.Millisecond
+	ts := startServer(t, serverOpts{direct: true, writeTimeout: wt})
+	const size = 32 << 20 // far more than the loopback socket buffers hold
+	c := ts.dial(t)
+	start := time.Now()
+	if _, err := io.WriteString(c, "GET /api/v2/channels/70001/data?big="+strconv.Itoa(size)+" HTTP/1.1\r\nHost: a\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Read nothing; wait for the server to give up and close (the
+	// lingering close then drains for DefaultLinger).
+	deadline := start.Add(wt + DefaultLinger + 5*time.Second)
+	for len(ts.stub.requests()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the request never reached the handler")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for ts.conns.Open() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("connection still open %v after the request: the reply write never timed out", time.Since(start))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if took := time.Since(start); took < wt {
+		t.Fatalf("connection released after %v, before the write timeout %v", took, wt)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got, _ := io.Copy(io.Discard, c) // what the socket buffers held; reset or EOF ends it
+	if got >= size {
+		t.Fatalf("client received the whole %d-byte reply although it never read in time", got)
+	}
+}
+
+// TestWriteDeadlineAfterSlowBody: the write deadline counts from the start
+// of the reply, not from the request head, so a sender that pauses inside
+// its body for longer than the write timeout (but within the read
+// timeout, SPEC T17) still gets its answer.
+func TestWriteDeadlineAfterSlowBody(t *testing.T) {
+	t.Parallel()
+	const wt = 200 * time.Millisecond
+	ts := startServer(t, serverOpts{direct: true, writeTimeout: wt, readTimeout: 5 * time.Second})
+	c := ts.dial(t)
+	body := strings.Repeat("y", 10)
+	if _, err := io.WriteString(c, "POST /api/v2/channels/70001/data?big=200000 HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * wt)
+	if _, err := io.WriteString(c, body); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(c)
+	if err != nil {
+		t.Fatalf("read: %v after %d bytes", err, len(raw))
+	}
+	r := parse(t, string(raw))
+	checkFraming(t, r)
+	if r.status != "HTTP/1.1 200 OK" || len(r.body) != 200000 {
+		t.Fatalf("got %q with a %d-byte body", r.status, len(r.body))
 	}
 }
