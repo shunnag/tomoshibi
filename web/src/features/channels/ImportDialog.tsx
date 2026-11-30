@@ -194,6 +194,11 @@ export function ImportDialog({
               dialect: batch.dialect ?? "-",
             })}
           </p>
+          {/* --- last-data: notes on the file, e.g. rows beyond the retention --- */}
+          {(batch.warnings ?? []).map((w, i) => (
+            <Alert key={i}>{w}</Alert>
+          ))}
+          {/* --- end last-data --- */}
           {(batch.errorCount ?? 0) > 0 && (
             <div className="error-text">
               {fmt(t.importDialog.rowErrors, { count: batch.errorCount ?? 0 })}

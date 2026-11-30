@@ -40,7 +40,8 @@ import (
 // server, an account keeps at most MaxPreviewsPerUser previews (a further
 // upload discards the oldest), the import directory holds at most
 // MaxStagedBytes and an upload needs storage.min_free_bytes to remain
-// free. Sweep purges abandoned previews and staged files.
+// free; so does every chunk of a commit (a commit short of space is rolled
+// back). Sweep purges abandoned previews and staged files.
 
 // Limits of a data import.
 const (
@@ -88,7 +89,7 @@ var (
 )
 
 // SpaceError: the import directory or its volume cannot take another
-// upload (507).
+// upload, or the volume cannot take the rows of a commit (507).
 type SpaceError struct{ Reason string }
 
 func (e *SpaceError) Error() string { return "importer: " + e.Reason }
@@ -119,6 +120,9 @@ type Preview struct {
 	Errors     []RowProblem
 	ErrorCount int
 	Skipped    int64 // rows not stored at commit (identical to existing rows)
+	// Warnings of the preview (last-data: rows older than the channel's
+	// retention).
+	Warnings []*Problem
 }
 
 // DataImports runs the data imports.
@@ -164,6 +168,11 @@ type summary struct {
 	First      []csvdialect.Row `json:"first"`
 	Errors     []RowProblem     `json:"errors"`
 	ErrorCount int              `json:"errorCount"`
+	// --- last-data: rows older than the channel's effective retention
+	// when the file was uploaded, and that retention in days ---
+	Old           int   `json:"old,omitempty"`
+	RetentionDays int64 `json:"retentionDays,omitempty"`
+	// --- end last-data ---
 }
 
 func (d *DataImports) paths(id int64) (file, meta string) {
@@ -337,8 +346,55 @@ func previewOf(b domain.ImportBatch, zone string, s summary) Preview {
 	for _, r := range s.First {
 		p.First = append(p.First, point(r))
 	}
+	// --- last-data ---
+	if s.Old > 0 {
+		p.Warnings = append(p.Warnings, NewProblem(
+			"%d 行は、このチャネルのデータの保存日数（%d 日）より古いデータです。取り込んでも、毎晩 4:00 の古いデータの削除で消えます。",
+			"%d rows are older than this channel's retention (%d days): once imported, they are deleted by the nightly removal of old data at 04:00.",
+			s.Old, s.RetentionDays))
+	}
+	// --- end last-data ---
 	return p
 }
+
+// --- last-data: retention and the disk guard ---
+
+// epoch2000 is 2000-01-01T00:00:00Z in epoch ms: rows created before it
+// are pruned by their arrival, not by created (SPEC 2.5).
+var epoch2000 = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+
+// maxRetentionDays bounds the retention in the cutoff computation (as the
+// pruner does).
+const maxRetentionDays = 100_000
+
+// retentionCutoff returns the effective retention of channel c in days
+// (its own value, else retention.days; 0 = kept forever) and the created
+// time (epoch ms) before which a row from 2000 on is older than it.
+func (d *DataImports) retentionCutoff(c domain.Channel) (days, cutoff int64) {
+	days = d.Settings().Int(config.KeyRetentionDays)
+	if c.RetentionDays != nil {
+		days = *c.RetentionDays
+	}
+	if days <= 0 {
+		return 0, 0
+	}
+	return days, d.Now().Add(-time.Duration(min(days, maxRetentionDays)) * 24 * time.Hour).UnixMilli()
+}
+
+// commitRoom reports (as a *SpaceError) whether the data volume keeps
+// storage.min_free_bytes free for the next chunk of a commit, the rule of
+// device ingest. A volume whose free space cannot be measured passes.
+func (d *DataImports) commitRoom() error {
+	if d.FreeBytes == nil || d.MinFreeBytes <= 0 {
+		return nil
+	}
+	if free, err := d.FreeBytes(d.Dir); err == nil && free < uint64(d.MinFreeBytes) {
+		return &SpaceError{Reason: "not enough free disk space on the server to store the imported rows; free some space and try again"}
+	}
+	return nil
+}
+
+// --- end last-data ---
 
 // Begin reserves the account's one import operation: an upload, from
 // before its file is received until its preview is stored. With upload it
@@ -494,7 +550,19 @@ func (d *DataImports) Upload(ctx context.Context, a domain.Actor, ch int64, file
 	if err != nil {
 		return Preview{}, err
 	}
-	res, err := scanFile(s.path, loc, nil)
+	// --- last-data: count the rows the next retention run would delete ---
+	days, cutoff := d.retentionCutoff(c)
+	old := 0
+	res, err := scanFile(s.path, loc, func(r csvdialect.Row) error {
+		if days > 0 && r.Created >= epoch2000 && r.Created < cutoff {
+			old++
+		}
+		return nil
+	})
+	if old > 0 {
+		res.Old, res.RetentionDays = old, days
+	}
+	// --- end last-data ---
 	release()
 	if err != nil {
 		return Preview{}, err
@@ -667,6 +735,11 @@ func (d *DataImports) Commit(ctx context.Context, a domain.Actor, id int64, fiel
 		if len(rows) == 0 {
 			return nil
 		}
+		// --- last-data: storage.min_free_bytes before every chunk ---
+		if err := d.commitRoom(); err != nil {
+			return err
+		}
+		// --- end last-data ---
 		appended = true
 		n, err := d.Store.Imports().AppendRows(ctx, b.ID, rows, true)
 		if err != nil {

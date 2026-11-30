@@ -508,7 +508,7 @@ export interface paths {
         put?: never;
         /**
          * Commit an import batch
-         * @description Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped. 429 (with Retry-After) while another upload or commit of the account is in progress or the server is busy with imports.
+         * @description Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped. 429 (with Retry-After) while another upload or commit of the account is in progress or the server is busy with imports. Every chunk of rows needs storage.min_free_bytes to remain free on the data volume (507 otherwise; the rows stored so far are rolled back).
          */
         post: operations["commitImport"];
         delete?: never;
@@ -1460,6 +1460,7 @@ export interface components {
              * @description Rows not stored at commit because an identical row exists
              */
             skipped?: number;
+            /** @description Notes on a preview in the caller's language, e.g. rows older than the channel's retention, which the nightly run deletes */
             warnings?: string[];
             /** Format: date-time */
             created: string;
@@ -3059,6 +3060,15 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+            /** @description The data volume is short of storage.min_free_bytes; rows stored so far are rolled back (code insufficient_storage) */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listBoards: {

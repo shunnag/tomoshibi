@@ -118,10 +118,12 @@ type batchJSON struct {
 	Errors     []rowErrorJSON `json:"errors,omitempty"`
 	ErrorCount int            `json:"errorCount"`
 	Skipped    int64          `json:"skipped"`
+	Warnings   []string       `json:"warnings,omitempty"` // last-data
 	Created    string         `json:"created"`
 }
 
-func batchOf(p importer.Preview) batchJSON {
+// batchOf renders a batch; warnings are worded in lang ("ja" or "en").
+func batchOf(p importer.Preview, lang string) batchJSON {
 	b := p.Batch
 	out := batchJSON{ID: b.ID, Channel: b.Channel, Filename: b.Filename, State: string(b.State), Rows: b.Rows,
 		Dialect: p.Dialect, Zone: p.Zone, Fields: p.Fields, ErrorCount: p.ErrorCount, Skipped: p.Skipped,
@@ -144,6 +146,11 @@ func batchOf(p importer.Preview) batchJSON {
 	for _, e := range p.Errors {
 		out.Errors = append(out.Errors, rowErrorJSON{Line: e.Line, Message: e.Msg})
 	}
+	// --- last-data ---
+	for _, w := range p.Warnings {
+		out.Warnings = append(out.Warnings, w.Text(lang))
+	}
+	// --- end last-data ---
 	return out
 }
 
@@ -246,7 +253,7 @@ func (h *Handlers) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", fmt.Sprintf("/api/t1/imports/%d", pv.Batch.ID))
-	httpx.WriteJSON(w, http.StatusCreated, batchOf(pv))
+	httpx.WriteJSON(w, http.StatusCreated, batchOf(pv, p.User.Locale))
 }
 
 // uploadError keeps the size limit of the body reader recognisable.
@@ -273,7 +280,7 @@ func (h *Handlers) get(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, batchOf(pv))
+	httpx.WriteJSON(w, http.StatusOK, batchOf(pv, p.User.Locale))
 }
 
 type commitRequest struct {
@@ -300,7 +307,7 @@ func (h *Handlers) commit(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, batchOf(pv))
+	httpx.WriteJSON(w, http.StatusOK, batchOf(pv, p.User.Locale))
 }
 
 func (h *Handlers) rollback(w http.ResponseWriter, r *http.Request) {

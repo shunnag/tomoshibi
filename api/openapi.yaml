@@ -1182,7 +1182,7 @@ paths:
       tags: ["imports"]
       summary: "Commit an import batch"
       operationId: "commitImport"
-      description: "Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped. 429 (with Retry-After) while another upload or commit of the account is in progress or the server is busy with imports."
+      description: "Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped. 429 (with Retry-After) while another upload or commit of the account is in progress or the server is busy with imports. Every chunk of rows needs storage.min_free_bytes to remain free on the data volume (507 otherwise; the rows stored so far are rolled back)."
       parameters:
         - name: "id"
           in: "path"
@@ -1222,6 +1222,12 @@ paths:
           "$ref": "#/components/responses/Conflict"
         "429":
           "$ref": "#/components/responses/TooManyRequests"
+        "507":
+          description: "The data volume is short of storage.min_free_bytes; rows stored so far are rolled back (code insufficient_storage)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
       x-tomoshibi-milestone: "M2"
   "/boards":
     get:
@@ -3560,6 +3566,7 @@ components:
           description: "Rows not stored at commit because an identical row exists"
         warnings:
           type: "array"
+          description: "Notes on a preview in the caller's language, e.g. rows older than the channel's retention, which the nightly run deletes"
           items:
             type: "string"
         created:
