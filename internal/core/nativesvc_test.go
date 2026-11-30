@@ -6,6 +6,7 @@ package core_test
 import (
 	"bytes"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -89,17 +90,9 @@ func pt(created time.Time, fields map[int]float64) domain.Point {
 	return p
 }
 
-func isHex16(s string) bool {
-	if len(s) != 16 {
-		return false
-	}
-	for _, c := range s {
-		if !strings.ContainsRune("0123456789abcdef", c) {
-			return false
-		}
-	}
-	return true
-}
+var hex16 = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+func isHex16(s string) bool { return hex16.MatchString(s) }
 
 func TestChannelCreateAndAccess(t *testing.T) {
 	n := newNative(t, nil)
