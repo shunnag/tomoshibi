@@ -25,10 +25,10 @@ func TestResetInvalidatesOtherLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.ResetPassword(ctx, first.Token, "a new battery staple"); err != nil {
+	if _, err := f.svc.ResetPassword(ctx, first.Token, "a new battery staple", "192.0.2.1"); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
-	if _, err := f.svc.ResetPassword(ctx, second.Token, "an attacker password"); !errors.Is(err, ErrLinkInvalid) {
+	if _, err := f.svc.ResetPassword(ctx, second.Token, "an attacker password", "192.0.2.1"); !errors.Is(err, ErrLinkInvalid) {
 		t.Fatalf("second link after a reset: %v, want ErrLinkInvalid", err)
 	}
 
@@ -43,7 +43,7 @@ func TestResetInvalidatesOtherLinks(t *testing.T) {
 	if err := f.svc.ChangePassword(ctx, u, "a new battery staple", "yet another staple", nil); err != nil {
 		t.Fatalf("change: %v", err)
 	}
-	if _, err := f.svc.ResetPassword(ctx, third.Token, "an attacker password"); !errors.Is(err, ErrLinkInvalid) {
+	if _, err := f.svc.ResetPassword(ctx, third.Token, "an attacker password", "192.0.2.1"); !errors.Is(err, ErrLinkInvalid) {
 		t.Fatalf("reset link after a password change: %v, want ErrLinkInvalid", err)
 	}
 }

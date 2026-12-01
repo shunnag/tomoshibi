@@ -160,7 +160,7 @@ func (h *Handlers) activate(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	u, err := h.Auth.Activate(r.Context(), *in.Token, *in.Password)
+	u, err := h.Auth.Activate(r.Context(), *in.Token, *in.Password, httpx.Source(r))
 	if errors.Is(err, auth.ErrLinkInvalid) {
 		linkGone(w)
 		return
@@ -235,7 +235,7 @@ func (h *Handlers) reset(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
-	u, err := h.Auth.ResetPassword(r.Context(), *in.Token, *in.Password)
+	u, err := h.Auth.ResetPassword(r.Context(), *in.Token, *in.Password, httpx.Source(r))
 	if errors.Is(err, auth.ErrLinkInvalid) {
 		linkGone(w)
 		return
@@ -266,7 +266,7 @@ func (h *Handlers) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := h.Auth.AcceptInvite(r.Context(), *in.Token, *in.Password, in.Name,
-		h.Settings.Settings().String(config.KeyInstanceDefaultLocale))
+		h.Settings.Settings().String(config.KeyInstanceDefaultLocale), httpx.Source(r))
 	switch {
 	case errors.Is(err, auth.ErrLinkInvalid):
 		linkGone(w)

@@ -215,4 +215,33 @@ func TestInviteTakesOverPendingSignup(t *testing.T) {
 	e.owner.expect("POST", "/api/t1/admin/invites", map[string]any{"email": "invitee@example.invalid"}, nil, 409)
 }
 
+// TestResetRestoresLoginBehindProxy: behind a trusted proxy, the owner who
+// redeems a reset link while the account-wide count of the account holds
+// logs in with the new password from the same client at once (the review's
+// reproduction: "too many attempts; retry after 2m25s"). The handler passes
+// the client address of the request, not the proxy's.
+func TestResetRestoresLoginBehindProxy(t *testing.T) {
+	e := newAdminEnvWith(t, func(o *Options) { o.TrustedProxies = []string{"127.0.0.1"} })
+	var link struct{ URL string }
+	e.owner.expect("POST", fmt.Sprintf("/api/t1/admin/users/%d/reset-link", e.me.ID), nil, nil, 200).json(t, &link)
+	token := link.URL[strings.Index(link.URL, "?t=")+3:]
+	attacker := e.client()
+	for i := range 130 {
+		r := attacker.do("POST", "/api/t1/session", map[string]any{"email": "owner@example.invalid",
+			"password": "guess " + fmt.Sprint(i)}, xff(fmt.Sprintf("2001:db8:%x::1", 0x100+i)))
+		if r.status != 401 && r.status != 429 {
+			t.Fatalf("guess %d: %d %s", i, r.status, r.body)
+		}
+	}
+	home := xff("203.0.113.77")
+	owner := e.client()
+	owner.expect("POST", "/api/t1/session", map[string]any{"email": "owner@example.invalid",
+		"password": "correct horse battery"}, home, 429)
+	owner.expect("POST", "/api/t1/password/reset", map[string]any{"token": token, "password": "a new battery staple"}, home, 204)
+	owner.expect("POST", "/api/t1/session", map[string]any{"email": "owner@example.invalid",
+		"password": "a new battery staple"}, home, 200)
+	e.client().expect("POST", "/api/t1/session", map[string]any{"email": "owner@example.invalid",
+		"password": "a new battery staple"}, xff("2001:db8:ffff::1"), 200)
+}
+
 // --- end last-auth ---

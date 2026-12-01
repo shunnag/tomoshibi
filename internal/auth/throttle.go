@@ -22,6 +22,12 @@ type Throttle struct {
 	max    time.Duration
 	forget time.Duration
 	limit  int
+	// --- last-auth: a count that fades ---
+	// leak, when set, forgets one failure every leak, also while failures
+	// go on; ceiling, when set, bounds the count.
+	leak    time.Duration
+	ceiling int
+	// --- end last-auth ---
 
 	mu   sync.Mutex
 	keys map[string]*throttleEntry
@@ -31,6 +37,7 @@ type throttleEntry struct {
 	failures int
 	last     time.Time
 	until    time.Time
+	drained  time.Time // leak: failures have leaked out up to this time
 }
 
 // NewThrottle returns a throttle that allows free failures per key before
@@ -55,6 +62,10 @@ func (t *Throttle) Wait(key string) time.Duration {
 		delete(t.keys, key)
 		return 0
 	}
+	t.drain(e, now) // --- last-auth ---
+	if e.failures <= t.free {
+		return 0
+	}
 	if d := e.until.Sub(now); d > 0 {
 		return d
 	}
@@ -75,10 +86,15 @@ func (t *Throttle) Fail(key string) int {
 		if len(t.keys) >= t.limit {
 			t.evict(now)
 		}
-		e = &throttleEntry{}
+		e = &throttleEntry{drained: now}
 		t.keys[key] = e
 	}
-	e.failures++
+	// --- last-auth ---
+	t.drain(e, now)
+	if e.failures++; t.ceiling > 0 && e.failures > t.ceiling {
+		e.failures = t.ceiling
+	}
+	// --- end last-auth ---
 	e.last = now
 	if over := e.failures - t.free; over > 0 {
 		d := t.max
@@ -89,6 +105,26 @@ func (t *Throttle) Fail(key string) int {
 	}
 	return e.failures
 }
+
+// --- last-auth ---
+
+// drain forgets the failures of e that leaked out by now (leak set).
+func (t *Throttle) drain(e *throttleEntry, now time.Time) {
+	if t.leak <= 0 {
+		return
+	}
+	n := now.Sub(e.drained) / t.leak
+	switch {
+	case n <= 0:
+	case n >= time.Duration(e.failures):
+		e.failures, e.drained = 0, now
+	default:
+		e.failures -= int(n)
+		e.drained = e.drained.Add(n * t.leak)
+	}
+}
+
+// --- end last-auth ---
 
 // Reset forgets key (after a successful attempt).
 func (t *Throttle) Reset(key string) {

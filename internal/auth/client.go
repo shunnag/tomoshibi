@@ -34,7 +34,8 @@ func sourcePrefix(source string) string {
 
 // Known clients of the account-wide login throttle: the prefixes from
 // which an account started a session (a successful login, the setup, an
-// activation or an accepted invitation) are remembered for knownFor, at
+// activation or an accepted invitation) or redeemed a reset link
+// (Service.mailboxProven) are remembered for knownFor, at
 // most knownPerAccount per account and knownAccounts accounts. The live
 // sessions of the account are consulted too (Service.knownClient), so the
 // networks the owner uses survive a restart.

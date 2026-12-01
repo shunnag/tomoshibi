@@ -12,9 +12,12 @@
 // The throttles of logins, setup codes, sign-up and reset mail and kiosk
 // exchanges key on the client's prefix: the /64 of an IPv6 address, the
 // full IPv4 address. Past about 100 failed logins of one account, clients
-// that have not started a session of the account before wait as well
-// (the owner's known networks never do). Sign-ups that were never
-// activated are deleted once their links have expired (ReapPending).
+// that have not started a session of the account before wait as well, at
+// most a minute per attempt, while the count fades even as failures go on
+// (the owner's known networks never wait, and redeeming a reset,
+// activation or invitation link makes a network known). Sign-ups that
+// were never activated are deleted once their links have expired
+// (ReapPending).
 //
 // Deferred: the legacy kiosk URL login (S-03) and its weak-password flag.
 // Dependency direction: imports store (interfaces), domain, config and
