@@ -850,6 +850,14 @@ export const en: Messages = {
       "A scheduled backup's name is dated in the future: it was written while the clock was wrong, or copied in. The schedule ignores it; check the clock and delete the file.",
     backupNoSpace:
       "There is not enough free disk space for a backup: it needs the size of the database plus storage.min_free_bytes. Delete old backups or free some space.",
+    retentionWarnClockHold:
+      "Old data is not being deleted: the clock is more than 48 hours past the last check that could be trusted (the server was stopped or asleep that long, or its clock is wrong). Check the server's clock. Deletion resumes once the clock has run for 48 hours without jumping.",
+    retentionWarnBackupHold:
+      "Old data is not being deleted because no scheduled backup has been written since the last backup time (03:30). Check the log and the backup folder; deletion resumes when a scheduled backup has been written.",
+    retentionWarnNoBackupSpace:
+      "Old data was deleted without a fresh backup: the scheduled backup was skipped for lack of free space, and deleting old data is what frees space, so only this failure does not hold it. Free some space or set backup.dir to a larger disk.",
+    retentionWarnCutoffLimited:
+      "Deleting old data is catching up: each run deletes at most 48 hours more than the one before (the clock was ahead, the server was stopped for long, or it was restored from an older backup). If the server's clock is wrong, correct it.",
     // --- end last-data ---
     sysVersion: "Version",
     sysUptime: "Running for",

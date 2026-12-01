@@ -115,8 +115,9 @@ func TestBackupStorageGuard(t *testing.T) {
 // TestScheduledBackupStorageGuard: short of space the scheduled backup
 // first deletes the scheduled backups that the rotation after it would
 // delete when that frees enough; otherwise it is skipped with a clear log
-// line, and the pruner does not run in the same check. Leftovers of
-// interrupted backups are removed at start.
+// line, and the pruner runs without it (pruning is what frees space; the
+// log line and the system page say so). Leftovers of interrupted backups
+// are removed at start.
 func TestScheduledBackupStorageGuard(t *testing.T) {
 	dir := t.TempDir()
 	backups := filepath.Join(dir, "backups")
@@ -189,8 +190,8 @@ func TestScheduledBackupStorageGuard(t *testing.T) {
 	if len(got) != 1 || !strings.HasPrefix(got[0], "tomoshibi-20261129-183100Z") {
 		t.Fatalf("after rotating first: %v (before %v)\n%s", got, old, logs)
 	}
-	// Short of space that no rotation frees: skipped, logged, and the
-	// catch-up pruning of the same check does not run.
+	// Short of space that no rotation frees: skipped and logged; the
+	// catch-up pruning of the same check runs all the same.
 	tight.Store(true)
 	j.lastPrune = time.Time{}
 	tick(time.Date(2026, 12, 1, 3, 31, 0, 0, jst), 24*time.Hour+31*time.Minute)
@@ -200,7 +201,11 @@ func TestScheduledBackupStorageGuard(t *testing.T) {
 	if !strings.Contains(logs.String(), "scheduled backup skipped: not enough free space") {
 		t.Fatalf("no log line:\n%s", logs)
 	}
-	if n := len(createdOf(t, a, 70001)); n != 200 {
-		t.Fatalf("pruned in the check of a skipped backup: %d rows", n)
+	if n := len(createdOf(t, a, 70001)); n >= 200 {
+		t.Fatalf("not pruned after a backup skipped for lack of space: %d rows", n)
+	}
+	if !strings.Contains(logs.String(), "retention: pruning without a scheduled backup") ||
+		!slices.Equal(j.retentionWarnings(), []string{warnNoBackupSpace}) {
+		t.Fatalf("warnings %v, logs:\n%s", j.retentionWarnings(), logs)
 	}
 }

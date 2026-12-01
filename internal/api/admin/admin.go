@@ -65,6 +65,12 @@ type Handlers struct {
 	// listener other hosts can reach is served (nil = never).
 	PublicURLWarning func() bool
 	// --- end fix-auth ---
+	// --- last-data ---
+	// RetentionWarnings returns the conditions of the retention pruner
+	// for the system page (components/schemas/SystemInfo
+	// retentionWarnings; nil = none).
+	RetentionWarnings func() []string
+	// --- end last-data ---
 }
 
 // Register adds the routes to r.

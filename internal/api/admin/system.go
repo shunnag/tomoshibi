@@ -39,7 +39,8 @@ type systemJSON struct {
 	PublicURLWarning bool `json:"publicUrlWarning"`
 	// --- end fix-auth ---
 	// --- last-data ---
-	BackupWarnings []string `json:"backupWarnings,omitempty"`
+	BackupWarnings    []string `json:"backupWarnings,omitempty"`
+	RetentionWarnings []string `json:"retentionWarnings,omitempty"`
 	// --- end last-data ---
 }
 
@@ -84,6 +85,9 @@ func (h *Handlers) system(w http.ResponseWriter, r *http.Request, _ httpx.Princi
 	}
 	if h.PublicURLWarning != nil { // --- fix-auth ---
 		out.PublicURLWarning = h.PublicURLWarning()
+	}
+	if h.RetentionWarnings != nil { // --- last-data ---
+		out.RetentionWarnings = h.RetentionWarnings()
 	}
 	if h.Backups != nil {
 		out.BackupDir = h.Backups.Dir()

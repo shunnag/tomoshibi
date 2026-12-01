@@ -118,7 +118,8 @@ func (a *App) newAdmin(o Options, n *nativeServices) adminServices {
 			s.admin.Bootstrap[i].Source = src
 		}
 	}
-	s.admin.PublicURLWarning = a.publicURLWarning // --- fix-auth ---
+	s.admin.PublicURLWarning = a.publicURLWarning        // --- fix-auth ---
+	s.admin.RetentionWarnings = a.jobs.retentionWarnings // --- last-data ---
 	return s
 }
 

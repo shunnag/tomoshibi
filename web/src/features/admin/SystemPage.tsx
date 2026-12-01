@@ -37,6 +37,18 @@ export function SystemPage() {
       {s?.backupWarnings?.includes("future_backup") && (
         <Alert>{t.admin.backupWarnFutureBackup}</Alert>
       )}
+      {s?.retentionWarnings?.includes("clock_hold") && (
+        <Alert>{t.admin.retentionWarnClockHold}</Alert>
+      )}
+      {s?.retentionWarnings?.includes("backup_hold") && (
+        <Alert>{t.admin.retentionWarnBackupHold}</Alert>
+      )}
+      {s?.retentionWarnings?.includes("no_backup_space") && (
+        <Alert>{t.admin.retentionWarnNoBackupSpace}</Alert>
+      )}
+      {s?.retentionWarnings?.includes("cutoff_limited") && (
+        <Alert>{t.admin.retentionWarnCutoffLimited}</Alert>
+      )}
       {/* --- end last-data --- */}
       {s && (
         <dl className={styles.facts}>

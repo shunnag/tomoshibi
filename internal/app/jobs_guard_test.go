@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,13 +83,13 @@ func retentionChannel(t *testing.T, a *App, at time.Time, days int64, n int) {
 	}
 }
 
-// TestRetentionDistrustsClock: the pruner skips a run, with a warning,
+// TestRetentionDistrustsClock: the pruner holds a run, with a warning,
 // when the wall clock moved more than an hour further than the monotonic
 // clock since the previous check (a clock set years ahead for one minute
-// deleted every row of every channel with a retention), and when now is
-// more than two days after the newest arrival recorded in the database
-// (a server started with a wrong clock). A skipped run is not made up at
-// the next check: the clock may still be wrong.
+// deleted every row of every channel with a retention), and while now is
+// more than 48 hours after the last trusted check (the checks after the
+// jump, and a server started with a wrong clock). With the clock right
+// again the night's run prunes.
 func TestRetentionDistrustsClock(t *testing.T) {
 	start := time.Date(2026, 11, 30, 3, 0, 0, 0, jst)
 	a, clock := jobsApp(t, start)
@@ -108,25 +109,27 @@ func TestRetentionDistrustsClock(t *testing.T) {
 	if n := rows(); n != 200 {
 		t.Fatalf("after a clock jump of ten years: %d rows, want 200", n)
 	}
-	if !strings.Contains(logs.String(), "retention: run skipped") || !strings.Contains(logs.String(), "clock") {
+	if !strings.Contains(logs.String(), "retention: run held") || !strings.Contains(logs.String(), "clock") {
 		t.Fatalf("no warning about the clock:\n%s", logs)
 	}
-	// The next checks look consistent again; the run is not made up.
+	// The next checks look consistent again, but they are years after the
+	// last trusted check: the run waits.
 	tick(time.Date(2036, 1, 1, 4, 31, 0, 0, jst), time.Hour+time.Minute)
 	tick(time.Date(2036, 1, 1, 4, 32, 0, 0, jst), time.Hour+2*time.Minute)
 	if n := rows(); n != 200 {
 		t.Fatalf("the check after the jump: %d rows, want 200", n)
 	}
 
-	// A start with the clock in 2036: the catch-up run after an hour finds
-	// the newest arrival ten years back and skips.
-	j.lastTick, j.lastUp, j.lastPrune = time.Date(2036, 1, 2, 12, 0, 0, 0, jst), 0, time.Time{}
+	if !strings.Contains(logs.String(), "48 hours after the last check") {
+		t.Fatalf("no warning about the last trusted check:\n%s", logs)
+	}
+
+	// A start with the clock in 2036: the catch-up run after an hour is
+	// held, the last trusted check being ten years back.
+	j.begin(t.Context(), time.Date(2036, 1, 2, 12, 0, 0, 0, jst))
 	tick(time.Date(2036, 1, 2, 13, 0, 0, 0, jst), time.Hour)
 	if n := rows(); n != 200 {
 		t.Fatalf("catch-up with the clock in 2036: %d rows, want 200", n)
-	}
-	if !strings.Contains(logs.String(), "newest arrival") {
-		t.Fatalf("no warning about the newest arrival:\n%s", logs)
 	}
 
 	// With the clock right again the night's run prunes: rows older than
@@ -135,7 +138,7 @@ func TestRetentionDistrustsClock(t *testing.T) {
 	if _, err := a.Store.Channels().Update(t.Context(), 70001, store.ChannelPatch{RetentionDays: &days, Now: start}); err != nil {
 		t.Fatal(err)
 	}
-	j.lastTick, j.lastUp, j.lastPrune = time.Date(2026, 12, 1, 3, 0, 0, 0, jst), 0, time.Time{}
+	j.begin(t.Context(), time.Date(2026, 12, 1, 3, 0, 0, 0, jst))
 	tick(time.Date(2026, 12, 1, 3, 59, 0, 0, jst), 59*time.Minute)
 	tick(time.Date(2026, 12, 1, 4, 0, 30, 0, jst), time.Hour)
 	want := 0
@@ -152,8 +155,8 @@ func TestRetentionDistrustsClock(t *testing.T) {
 
 // TestRetentionNotAfterFailedBackup: with scheduled backups on, the
 // pruner does not run in a check whose scheduled backup failed (here the
-// catch-up after a start, where both are due); the run is left to the
-// next night.
+// catch-up after a start, where both are due); the run waits for a
+// backup.
 func TestRetentionNotAfterFailedBackup(t *testing.T) {
 	start := time.Date(2026, 11, 30, 11, 0, 0, 0, jst)
 	a, clock := jobsApp(t, start)
@@ -170,8 +173,11 @@ func TestRetentionNotAfterFailedBackup(t *testing.T) {
 	if n := len(createdOf(t, a, 70001)); n != 200 {
 		t.Fatalf("pruned in the check of a failed backup: %d rows, want 200", n)
 	}
-	if !strings.Contains(logs.String(), "scheduled backup") || !strings.Contains(logs.String(), "retention: run skipped") {
+	if !strings.Contains(logs.String(), "scheduled backup") || !strings.Contains(logs.String(), "retention: run held") {
 		t.Fatalf("logs:\n%s", logs)
+	}
+	if w := j.retentionWarnings(); !slices.Equal(w, []string{warnBackupHold}) {
+		t.Fatalf("warnings while held for a backup: %v", w)
 	}
 	// With scheduled backups off the same check prunes.
 	setEnum(t, a, config.KeyBackupSchedule, "off")

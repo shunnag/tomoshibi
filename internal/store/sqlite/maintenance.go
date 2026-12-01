@@ -107,6 +107,29 @@ func (m maintenance) LastArrival(ctx context.Context) (int64, error) {
 	return last, err
 }
 
+// jobMarkPrefix keeps the marks of the background jobs apart from the
+// store's own rows of instance_meta (macCheckName).
+const jobMarkPrefix = "job:"
+
+// JobMark returns the instance_meta row job:<name>.
+func (m maintenance) JobMark(ctx context.Context, name string) (int64, bool, error) {
+	var v int64
+	err := m.d.db.QueryRowContext(ctx, "SELECT value FROM instance_meta WHERE name = ?", jobMarkPrefix+name).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return v, err == nil, err
+}
+
+// SetJobMark writes the instance_meta row job:<name>.
+func (m maintenance) SetJobMark(ctx context.Context, name string, v int64) error {
+	return m.d.write(ctx, 0, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO instance_meta(name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+			jobMarkPrefix+name, v)
+		return err
+	})
+}
+
 // --- end last-data ---
 
 func (m maintenance) ReapSessions(ctx context.Context, now time.Time) (int64, error) {

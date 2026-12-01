@@ -82,6 +82,7 @@ var cases = []struct {
 	// --- last-data ---
 	{"LastArrival", testLastArrival},                     // retention clock check
 	{"SnapshotIntoEmptyFile", testSnapshotIntoEmptyFile}, // private backup snapshots
+	{"JobMarks", testJobMarks},                           // retention clock trust
 	// --- end last-data ---
 	// --- last-auth ---
 	{"ReapPendingUsers", testReapPendingUsers}, // SPEC 2.1 activation links

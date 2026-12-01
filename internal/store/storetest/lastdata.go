@@ -51,6 +51,43 @@ func testLastArrival(t *testing.T, open Opener) {
 	}
 }
 
+// testJobMarks: a mark of the background jobs is unset until it is
+// stored, then reads back the last value stored under its name; names are
+// independent.
+func testJobMarks(t *testing.T, open Opener) {
+	s := open(t)
+	mark := func(name string) (int64, bool) {
+		t.Helper()
+		v, ok, err := s.Maintenance().JobMark(ctx(t), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v, ok
+	}
+	set := func(name string, v int64) {
+		t.Helper()
+		if err := s.Maintenance().SetJobMark(ctx(t), name, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, ok := mark("retention.trusted"); ok || v != 0 {
+		t.Fatalf("unset mark: %d %t", v, ok)
+	}
+	set("retention.trusted", nowMs)
+	set("retention.base", nowMs-1)
+	set("retention.trusted", nowMs+60_000)
+	if v, ok := mark("retention.trusted"); !ok || v != nowMs+60_000 {
+		t.Fatalf("mark after two writes: %d %t", v, ok)
+	}
+	if v, ok := mark("retention.base"); !ok || v != nowMs-1 {
+		t.Fatalf("second mark: %d %t", v, ok)
+	}
+	set("negative", -5)
+	if v, ok := mark("negative"); !ok || v != -5 {
+		t.Fatalf("negative mark: %d %t", v, ok)
+	}
+}
+
 // testSnapshotIntoEmptyFile: Snapshot takes an empty file created
 // beforehand and keeps its mode (backups create it 0600 so that the
 // uncompressed copy is never readable by others); a file that is not

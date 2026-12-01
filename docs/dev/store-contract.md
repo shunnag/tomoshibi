@@ -49,6 +49,7 @@ methods (see the package documentation).
 | Maintenance.SchemaVersion / Ping / SetNativeStart / QuickCheck | migrations, /healthz, ids.native_start, integrity check after unclean stop (9.5) | M0 |
 | Maintenance.Snapshot / Vacuum / Stats / ReapSessions / ReapTokens | backups (17.1; Snapshot also takes an empty file created beforehand and keeps its mode), incremental vacuum, admin system page, housekeeping | |
 | Maintenance.LastArrival | newest arrival over all channels (largest LastPost; imports do not count): the retention pruner's clock check | |
+| Maintenance.JobMark / SetJobMark | marks of the background jobs kept across restarts (instance_meta rows `job:<name>`): the retention pruner's last trusted wall time and the cutoff base of its last run | |
 | Maintenance.ReapPendingUsers | hourly purge of sign-ups never activated whose links have expired (pending, no live token, owning nothing; SPEC 2.1) | |
 
 Deferred (no method yet, docs/ROADMAP.md): audit log, uploads, adopt-mode list, API tokens, OIDC

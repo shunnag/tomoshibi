@@ -544,6 +544,13 @@ type Maintenance interface {
 	// 0 when no channel has received any. The retention pruner checks the
 	// clock against it.
 	LastArrival(ctx context.Context) (int64, error)
+	// JobMark returns a mark of the background jobs (an epoch ms value)
+	// and whether it is set. Marks are instance state kept in the database
+	// so that they survive a restart: the retention pruner keeps the wall
+	// time of its last trusted check and the cutoff base of its last run.
+	JobMark(ctx context.Context, name string) (int64, bool, error)
+	// SetJobMark stores a mark of the background jobs.
+	SetJobMark(ctx context.Context, name string, v int64) error
 	// --- end last-data ---
 	ReapSessions(ctx context.Context, now time.Time) (int64, error)
 	ReapTokens(ctx context.Context, now time.Time) (int64, error)
