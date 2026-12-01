@@ -165,13 +165,18 @@ func TestPendingSignupsExpire(t *testing.T) {
 	e.owner.expect("PATCH", "/api/t1/admin/settings", map[string]any{"auth.signup": "open", "smtp.host": "127.0.0.1",
 		"smtp.from": "tomoshibi@example.invalid"}, nil, 200)
 	ctx := t.Context()
+	// The jobs as started: the wall clock runs with the uptime (the purge
+	// waits after a clock jump).
+	j, start := e.a.jobs, e.clock.Now()
+	j.lastTick, j.lastUp = start, 0
+	tick := func() { j.tick(ctx, e.clock.Now(), e.clock.Now().Sub(start)) }
 	e.client().expect("POST", "/api/t1/signup", map[string]any{"email": "stale@example.invalid"}, nil, 202)
 	e.client().expect("POST", "/api/t1/signup", map[string]any{"email": "late@example.invalid"}, nil, 202)
 	e.clock.Advance(20 * time.Hour)
 	// The owner of the second address asks again: a new link, valid 24 h.
 	e.client().expect("POST", "/api/t1/signup", map[string]any{"email": "late@example.invalid"}, nil, 202)
 	e.clock.Advance(5 * time.Hour) // 25 h after the first links
-	e.a.jobs.tick(ctx, e.clock.Now(), time.Minute)
+	tick()
 	if _, err := e.a.Store.Users().ByEmail(ctx, "stale@example.invalid"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("pending account after its link expired: %v", err)
 	}
@@ -182,7 +187,7 @@ func TestPendingSignupsExpire(t *testing.T) {
 		t.Fatalf("active account: %v", err)
 	}
 	e.clock.Advance(20 * time.Hour)
-	e.a.jobs.tick(ctx, e.clock.Now(), time.Minute)
+	tick()
 	if _, err := e.a.Store.Users().ByEmail(ctx, "late@example.invalid"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("pending account after its second link expired: %v", err)
 	}

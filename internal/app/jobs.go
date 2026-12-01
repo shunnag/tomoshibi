@@ -48,7 +48,9 @@ import (
 //     start and every hour (importer.DataImports.Sweep).
 //   - Sign-ups (last-auth): accounts that were signed up for and never
 //     activated are deleted once their activation links have expired, at
-//     the first tick and every hour (auth.Service.ReapPending).
+//     the first tick and every hour (auth.Service.ReapPending); after a
+//     check in which the wall clock jumped as above, only once the clock
+//     has run steadily for a day of uptime.
 //
 // Times come from the app clock (a fake clock in tests); the uptime that
 // allows catching up is real time.
@@ -107,7 +109,8 @@ type jobs struct {
 	lastUp       time.Duration   // uptime at the previous tick (0 before the first)
 	// --- end last-data ---
 	// --- last-auth ---
-	lastReap time.Time // app clock of the last purge of expired sign-ups
+	lastReap time.Time     // app clock of the last purge of expired sign-ups
+	reapHeld time.Duration // uptime before which the purge waits (a clock jump)
 	// --- end last-auth ---
 }
 
@@ -193,7 +196,7 @@ func (j *jobs) tick(ctx context.Context, now time.Time, up time.Duration) {
 			j.log.Warn("import directory not purged", "err", err)
 		}
 	}
-	j.reapSignupsIfDue(ctx, now) // --- last-auth ---
+	j.reapSignupsIfDue(ctx, now, up, drift) // --- last-auth ---
 }
 
 // instanceLocation is the instance time zone; an unknown name falls back
