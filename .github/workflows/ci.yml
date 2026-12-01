@@ -4,9 +4,10 @@
 # CI for every push and pull request (DESIGN 20, ADR 0002).
 # Runners: GitHub-hosted ubuntu-latest; GitHub-hosted windows-latest only while
 # the repository is public (job "windows"; while it is private, Windows is
-# covered by the cross-compile check only); and, only while the repository is
-# private and only when the repository variable ENABLE_SELF_HOSTED_MACOS is
-# "true", the self-hosted macOS arm64 runners (label shunnag-arm64).
+# covered by the cross-compile check only); and the self-hosted macOS arm64
+# runners (label shunnag-arm64) when the repository variable
+# ENABLE_SELF_HOSTED_MACOS is "true". Nothing in this file enforces the rule
+# below; it depends on that variable being unset.
 #
 # !!! ENABLE_SELF_HOSTED_MACOS MUST NEVER BE "true" WHILE THE REPOSITORY IS PUBLIC !!!
 # The self-hosted runners are the maintainer's own machines. In a public

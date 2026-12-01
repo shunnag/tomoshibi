@@ -1428,7 +1428,7 @@ plain HTTP, because deployed firmware cannot change.
 | S-12 | Notification targets = arbitrary outbound URLs/tokens (new in Tomoshibi: generic webhooks) | server-side request forgery; secret tokens at rest | block loopback/link-local/metadata destinations by default (private LAN ranges allowed by setting, since on-prem hooks are legitimate); timeouts; store parameters encrypted or at least never return them in full to the UI | FU 8.1 |
 | S-13 | Web server exposed directory listings; dead code in a page contained third-party credentials | information disclosure | no directory listings; no secrets in static assets | FU 0, FU 15 |
 | S-14 | Abuse handled by hand-editing a page; no per-client protection | one misbehaving device degraded the service for all | limits of 1.6, constant-time key comparison, optional per-IP throttling of failed-key requests, body/row limits, diagnostics | FU 4, WB 8 |
-| S-15 | Single server, no backup obligation, no status page; a long outage in 2026 | total data loss / long outage | documented backup and restore, upgrade path, least-privilege container defaults, health endpoint | CM 0, CM 8, DF 8 |
+| S-15 | Single server, no backup obligation, no status page; an outage in 2026 | total data loss / long outage | documented backup and restore, upgrade path, least-privilege container defaults, health endpoint | CM 0, CM 8, DF 8 |
 | S-16 | (Migration technique) answering for `ambidata.io` via local DNS or routing the legacy IP | legitimate only inside the operator's own network; cannot and must not be done for HTTPS without owning the name | guide restricts DNS/route overrides to the operator's own LAN/router; HTTPS clients must change their base URL (Appendix B) | PL 1, CW 2.2 |
 
 ---

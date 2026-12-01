@@ -57,15 +57,17 @@ func fakeAddrs(t *testing.T, o serverOpts) (*testServer, func(ip string) net.Con
 // anything within d. The close shows as the end of the stream or, when
 // bytes the client sent were still unread on the server side, as a reset:
 // the kernel answers the close of a socket with unread input with RST
-// (Linux and macOS alike; Windows reports it as WSAECONNRESET, 10054). Which one a test sees depends on whether the
-// server goroutine had read the partial head before the close; on a busy
-// machine it may not have. A read timeout (still open) never counts.
+// (Linux and macOS alike; Windows reports WSAECONNRESET or WSAECONNABORTED,
+// as net/error_windows.go reads them). Which one a test sees depends on
+// whether the server goroutine had read the partial head before the close;
+// on a busy machine it may not have. A read timeout (still open) never
+// counts.
 func closedWithoutAnswer(c net.Conn, d time.Duration) bool {
 	_ = c.SetReadDeadline(time.Now().Add(d))
 	raw, err := io.ReadAll(c)
 	var errno syscall.Errno
 	reset := errors.Is(err, syscall.ECONNRESET) ||
-		(runtime.GOOS == "windows" && errors.As(err, &errno) && errno == 10054) // WSAECONNRESET
+		(runtime.GOOS == "windows" && errors.As(err, &errno) && (errno == 10054 || errno == 10053)) // WSAECONNRESET, WSAECONNABORTED
 	return len(raw) == 0 && (err == nil || reset)
 }
 
