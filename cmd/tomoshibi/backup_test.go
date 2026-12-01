@@ -6,6 +6,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -71,8 +72,11 @@ func TestBackupRestoreForceForeignDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := tree(t, foreign)
-	failCLI(t, 1, "", []string{"backup", "restore", "--from", src, "--data", foreign, "--force"},
+	errOut := failCLI(t, 1, "", []string{"backup", "restore", "--from", src, "--data", foreign, "--force"},
 		"Tomoshibi のデータディレクトリではありません", "not a Tomoshibi data directory", "Documents")
+	if strings.Contains(errOut, "%!") {
+		t.Errorf("malformed message:\n%s", errOut)
+	}
 	if got := tree(t, foreign); strings.Join(got, " ") != strings.Join(before, " ") {
 		t.Fatalf("foreign directory changed: %v, was %v", got, before)
 	}
@@ -155,6 +159,127 @@ func TestBackupRestoreForceCarriesState(t *testing.T) {
 	if !strings.Contains(out, "Destination: "+data) || !strings.Contains(out, "Previous data: ") {
 		t.Errorf("output:\n%s", out)
 	}
+}
+
+// populate writes files (slash-separated paths relative to dir).
+func populate(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestBackupRestoreForceCarriesEveryEntry: when one entry of the previous
+// data cannot be moved (here acme, a folder without write permission), the
+// others are still carried over, the output names what was moved and
+// what was not, and says that the restore itself is complete, in both
+// languages (review: the carry-over stopped at the first failure and
+// left tls and tomoshibi.toml behind with only an error line).
+func TestBackupRestoreForceCarriesEveryEntry(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that the user cannot move (POSIX permissions, not root)")
+	}
+	src := t.TempDir()
+	withStore(t, src, func(*sqlite.DB) {})
+	data := filepath.Join(t.TempDir(), "data")
+	withStore(t, data, func(*sqlite.DB) {})
+	populate(t, data, map[string]string{
+		"backups/tomoshibi-20261130-033000Z-scheduled.tar.gz": "archive",
+		"acme/account.json": "account", "tls/cert.pem": "cert", "tomoshibi.toml": "# kept\n",
+	})
+	acme := filepath.Join(data, "acme")
+	if err := os.Chmod(acme, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	var previous string
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(previous, "acme"), 0o700); _ = os.Chmod(acme, 0o700) })
+	code, out, errOut := cli(t, "", "backup", "restore", "--from", src, "--data", data, "--force")
+	if code != 1 {
+		t.Fatalf("exit %d, want 1\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	_, rest, _ := strings.Cut(out, "Previous data: ")
+	previous, _, _ = strings.Cut(rest, "\n")
+	for _, name := range []string{"backups", "tls", "tomoshibi.toml"} {
+		if !strings.Contains(out, "Moved from the previous data: "+filepath.Join(data, name)) {
+			t.Errorf("output does not name %s as moved:\n%s", name, out)
+		}
+	}
+	for _, want := range []string{"Not moved from the previous data: " + filepath.Join(previous, "acme"), "permission denied", "移せなかったもの",
+		"復元そのものは完了", "The restore itself is complete"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+	for _, want := range []string{"復元は完了しました", "the restore is complete", "acme", previous, "by hand"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, errOut)
+		}
+	}
+	for name, want := range map[string]string{
+		"backups/tomoshibi-20261130-033000Z-scheduled.tar.gz": "archive", "tls/cert.pem": "cert", "tomoshibi.toml": "# kept\n",
+	} {
+		if b, err := os.ReadFile(filepath.Join(data, filepath.FromSlash(name))); err != nil || string(b) != want {
+			t.Errorf("restored directory: %s = %q, %v", name, b, err)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(previous, "acme", "account.json")); err != nil || string(b) != "account" {
+		t.Errorf("acme left in the previous data: %q, %v", b, err)
+	}
+}
+
+// TestBackupRestoreForceCarriesBackupDir: a backup.dir set through the
+// admin settings (stored in the database, always within the data
+// directory) or in the environment is carried over with its archives;
+// other entries stay in the previous data (review: only the folder named
+// backups was carried, and deleting the previous data deleted every
+// archive of a custom backup.dir).
+func TestBackupRestoreForceCarriesBackupDir(t *testing.T) {
+	src := t.TempDir()
+	withStore(t, src, func(*sqlite.DB) {})
+	archive := "tomoshibi-20261130-033000Z-scheduled.tar.gz"
+	t.Run("stored", func(t *testing.T) {
+		data := filepath.Join(t.TempDir(), "data")
+		withStore(t, data, func(db *sqlite.DB) {
+			if err := db.Settings().Set(t.Context(), "backup.dir", `"mybackups"`, 0, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		})
+		populate(t, data, map[string]string{"backups/" + archive: "default", "mybackups/" + archive: "custom",
+			"acme/account.json": "account", "tls/cert.pem": "cert", "tomoshibi.toml": "# kept\n", "NOTES.txt": "notes"})
+		out := mustCLI(t, "", "backup", "restore", "--from", src, "--data", data, "--force")
+		for _, name := range []string{"backups", "mybackups", "acme", "tls", "tomoshibi.toml"} {
+			if !strings.Contains(out, "Moved from the previous data: "+filepath.Join(data, name)) {
+				t.Errorf("output does not name %s:\n%s", name, out)
+			}
+		}
+		if b, err := os.ReadFile(filepath.Join(data, "mybackups", archive)); err != nil || string(b) != "custom" {
+			t.Errorf("the archive of backup.dir: %q, %v", b, err)
+		}
+		if _, err := os.Stat(filepath.Join(data, "NOTES.txt")); err == nil {
+			t.Error("NOTES.txt carried over")
+		}
+	})
+	t.Run("environment", func(t *testing.T) {
+		data := filepath.Join(t.TempDir(), "data")
+		withStore(t, data, func(*sqlite.DB) {})
+		populate(t, data, map[string]string{"archive/nas/" + archive: "pinned"})
+		old := environ
+		environ = func() []string { return []string{"TOMOSHIBI_BACKUP_DIR=" + filepath.Join(data, "archive", "nas")} }
+		t.Cleanup(func() { environ = old })
+		out := mustCLI(t, "", "backup", "restore", "--from", src, "--data", data, "--force")
+		if !strings.Contains(out, "Moved from the previous data: "+filepath.Join(data, "archive")) {
+			t.Errorf("output does not name archive:\n%s", out)
+		}
+		if b, err := os.ReadFile(filepath.Join(data, "archive", "nas", archive)); err != nil || string(b) != "pinned" {
+			t.Errorf("the archive of the pinned backup.dir: %q, %v", b, err)
+		}
+	})
 }
 
 // TestBackupRestoreSecretsKeyHelp: a backup with sealed settings but no

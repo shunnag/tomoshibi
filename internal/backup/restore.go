@@ -8,13 +8,17 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
+	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/store/sqlite"
 )
 
@@ -34,7 +38,12 @@ const (
 // of its own: the backup archives, the ACME account and certificates, the
 // self-signed certificate and the bootstrap file. A backup never holds
 // the folders, and holds tomoshibi.toml only when the instance had one.
+// The folder of the replaced instance's backup.dir is carried as well
+// when it lies within the data directory (backupDirEntry).
 var carried = []string{"backups", "acme", "tls", ConfigName}
+
+// rename moves an entry during the carry-over (tests replace it).
+var rename = os.Rename
 
 // RestoreOptions configure Restore.
 type RestoreOptions struct {
@@ -49,6 +58,12 @@ type RestoreOptions struct {
 	// FreeBytes measures the free space of a volume; nil or an error =
 	// the database member is not bounded by the free space.
 	FreeBytes func(dir string) (uint64, error)
+	// BackupDir is backup.dir of the replaced instance when tomoshibi.toml
+	// or the environment sets it (nil: not set there; Restore then reads
+	// the value stored in the replaced database, as the server would).
+	// When it lies within the data directory, outside its reserved
+	// folders, the folder that holds it is carried over like backups.
+	BackupDir *string
 }
 
 // Result describes a restore.
@@ -60,6 +75,45 @@ type Result struct {
 	Previous string
 	// Carried are the entries moved from Previous into Data (see carried).
 	Carried []string
+	// NotCarried are the entries that stayed in Previous because they
+	// could not be moved (Restore then returns a *CarryError).
+	NotCarried []CarryFailure
+}
+
+// CarryFailure is an entry of the replaced data directory that could not
+// be moved into the restored one.
+type CarryFailure struct {
+	Name string
+	Err  error
+	// MountPoint: the move failed with EBUSY or EXDEV, as it does for a
+	// mount point (another volume); it stays mounted inside Previous.
+	MountPoint bool
+}
+
+// CarryError: the restore itself is complete (Data holds the restored
+// instance, Previous the replaced one), but some entries of the replaced
+// directory could not be carried over and remain in Previous, to be moved
+// by hand.
+type CarryError struct {
+	Data, Previous string
+	Carried        []string
+	NotCarried     []CarryFailure
+}
+
+func (e *CarryError) Error() string {
+	var parts []string
+	for _, f := range e.NotCarried {
+		parts = append(parts, fmt.Sprintf("%s (%v)", f.Name, f.Err))
+	}
+	return fmt.Sprintf("restored %s, but could not move from the previous data %s: %s", e.Data, e.Previous, strings.Join(parts, ", "))
+}
+
+func (e *CarryError) Unwrap() []error {
+	out := make([]error, 0, len(e.NotCarried))
+	for _, f := range e.NotCarried {
+		out = append(out, f.Err)
+	}
+	return out
 }
 
 // ForeignDirError: Force was given for a populated directory that is not
@@ -104,8 +158,11 @@ func (e *MemberError) Error() string {
 // while a server uses it) and held until the end. The backup is unpacked
 // beside the destination (members bounded), verified and migrated, then
 // published. When o.Force replaced a populated directory, Result.Previous
-// names its retained copy, and the entries of carried that the backup
-// lacks are moved from there into the restored directory.
+// names its retained copy, and the entries of carried (with the folder of
+// the replaced instance's backup.dir) that the backup lacks are moved from
+// there into the restored directory. Every entry is tried; those that
+// cannot be moved are returned in a *CarryError after the restore itself
+// has completed.
 func Restore(ctx context.Context, o RestoreOptions) (res Result, err error) {
 	if o.From == "" || o.Data == "" {
 		return res, errors.New("restore requires a backup source and a data directory")
@@ -125,6 +182,12 @@ func Restore(ctx context.Context, o RestoreOptions) (res Result, err error) {
 	}
 	if lock != nil {
 		defer func() { _ = lock.Close() }()
+	}
+	// The folder of the replaced instance's backup.dir, read while that
+	// instance is still in place (its server lock is held).
+	var backupEntry string
+	if populated {
+		backupEntry = backupDirEntry(ctx, data, o.BackupDir)
 	}
 
 	stage, err := os.MkdirTemp(parent, ".tomoshibi-restore-")
@@ -193,24 +256,77 @@ func Restore(ctx context.Context, o RestoreOptions) (res Result, err error) {
 		return res, err
 	}
 	// Keep the state the backup does not carry with the restored data:
-	// moved within one file system, so nothing is copied.
-	for _, name := range carried {
+	// moved within one file system, so nothing is copied. Every entry is
+	// tried: one that cannot be moved stays in Previous and is reported.
+	names := carried
+	if backupEntry != "" {
+		names = append(append([]string{}, carried...), backupEntry)
+	}
+	for _, name := range names {
 		if staged[name] {
 			continue
 		}
 		from := filepath.Join(res.Previous, name)
-		if _, err := os.Lstat(from); err != nil {
+		_, lerr := os.Lstat(from)
+		if errors.Is(lerr, fs.ErrNotExist) {
 			continue
 		}
-		if err := os.Rename(from, filepath.Join(data, name)); err != nil {
-			return res, fmt.Errorf("move %s from the previous data into %s: %w", name, data, err)
+		merr := lerr
+		if merr == nil {
+			merr = rename(from, filepath.Join(data, name))
 		}
-		res.Carried = append(res.Carried, name)
+		if merr == nil {
+			res.Carried = append(res.Carried, name)
+			continue
+		}
+		res.NotCarried = append(res.NotCarried, CarryFailure{Name: name, Err: merr,
+			MountPoint: errors.Is(merr, syscall.EBUSY) || errors.Is(merr, syscall.EXDEV)})
 	}
 	if len(res.Carried) > 0 {
 		err = errors.Join(syncDir(data), syncDir(res.Previous))
 	}
+	if len(res.NotCarried) > 0 {
+		return res, errors.Join(&CarryError{Data: data, Previous: res.Previous, Carried: res.Carried, NotCarried: res.NotCarried}, err)
+	}
 	return res, err
+}
+
+// backupDirEntry returns the entry of the data directory data that holds
+// the backup directory of the instance in it, when that lies within data
+// and is not already carried: backup.dir from pinned (tomoshibi.toml or
+// the environment; nil = not pinned) or else as stored in its database.
+// As the server does, a stored value outside data, and any value inside
+// a reserved folder, leaves the backups in the default folder. "" when
+// there is nothing more to carry.
+func backupDirEntry(ctx context.Context, data string, pinned *string) string {
+	var dir string
+	if pinned != nil {
+		dir = *pinned
+	} else {
+		raw, ok, err := sqlite.StoredSetting(ctx, data, config.KeyBackupDir)
+		if err != nil || !ok || json.Unmarshal([]byte(raw), &dir) != nil {
+			return ""
+		}
+	}
+	if dir == "" || !Within(data, dir) || Reserved(data, dir) {
+		return ""
+	}
+	p := dir
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(data, p)
+	}
+	rel, err := filepath.Rel(filepath.Clean(data), filepath.Clean(p))
+	if err != nil || rel == "." {
+		return ""
+	}
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	for _, name := range append([]string{DatabaseName, DatabaseName + "-wal", DatabaseName + "-shm", DatabaseName + "-journal",
+		SecretsName, sqlite.LockName}, carried...) {
+		if strings.EqualFold(first, name) {
+			return ""
+		}
+	}
+	return first
 }
 
 // checkDestination checks the destination data directory before anything

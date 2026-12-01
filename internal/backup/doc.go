@@ -18,5 +18,7 @@
 // destination first (empty, or a Tomoshibi data directory with --force,
 // whose server lock it holds), bounds the members it unpacks, uses the
 // SQLite store to verify the staged database, and carries backups/, acme/,
-// tls/ and tomoshibi.toml over from a replaced directory.
+// tls/, tomoshibi.toml and the folder of a backup.dir within the data
+// directory over from a replaced directory, trying every entry and
+// reporting those it could not move (CarryError).
 package backup

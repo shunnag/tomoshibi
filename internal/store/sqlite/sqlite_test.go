@@ -340,3 +340,55 @@ func TestLookupHashes(t *testing.T) {
 		t.Fatalf("damaged secret: %v", err)
 	}
 }
+
+// --- last-data ---
+
+// TestStoredSetting: the restore command reads a stored setting of the
+// instance it replaces without opening the store: from a cleanly closed
+// database (read as immutable: no -wal or -shm file appears beside it)
+// and from one with a write-ahead log; a setting that is not stored is
+// not found, and a directory without a database is an error. The job
+// marks survive a reopen.
+func TestStoredSetting(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sqlite.Open(t.Context(), sqlite.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Settings().Set(t.Context(), "backup.dir", `"mybackups"`, 0, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Maintenance().SetJobMark(t.Context(), "retention.trusted", 42); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok, err := sqlite.StoredSetting(t.Context(), dir, "backup.dir"); err != nil || !ok || v != `"mybackups"` {
+		t.Fatalf("with a write-ahead log: %q %t %v", v, ok, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok, err := sqlite.StoredSetting(t.Context(), dir, "backup.dir"); err != nil || !ok || v != `"mybackups"` {
+		t.Fatalf("closed: %q %t %v", v, ok, err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(filepath.Join(dir, sqlite.FileName+suffix)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s beside the closed database: %v", suffix, err)
+		}
+	}
+	if _, ok, err := sqlite.StoredSetting(t.Context(), dir, "site.name"); err != nil || ok {
+		t.Fatalf("a setting that is not stored: %t %v", ok, err)
+	}
+	if _, _, err := sqlite.StoredSetting(t.Context(), t.TempDir(), "backup.dir"); err == nil {
+		t.Fatal("no database: no error")
+	}
+	db, err = sqlite.Open(t.Context(), sqlite.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if v, ok, err := db.Maintenance().JobMark(t.Context(), "retention.trusted"); err != nil || !ok || v != 42 {
+		t.Fatalf("job mark after a reopen: %d %t %v", v, ok, err)
+	}
+}
+
+// --- end last-data ---
