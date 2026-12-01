@@ -1,0 +1,4650 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# Tomoshibi native API /api/t1, version 0 (milestone M0 contract).
+# Owned by the orchestrator: implementers never edit it to make a test pass.
+# Each operation names the milestone that implements it in x-tomoshibi-milestone.
+# Regenerate the web types after a change: (cd web && npm run gen:api).
+openapi: "3.1.0"
+info:
+  title: "Tomoshibi native API"
+  version: "0.1.0"
+  summary: "API of the Tomoshibi web UI (/api/t1)"
+  description: "Native API used by the Tomoshibi single-page application (DESIGN 10.2). It is not the device API: devices use /api/v2, which is specified by SPEC section 1 and frozen by the compatibility vectors. Conventions: JSON bodies; ids are JSON numbers; timestamps are ISO-8601 UTC with milliseconds; errors are RFC 9457 problem documents with a stable code; quota errors are 409 with code quota_exceeded and the members limit and max; PATCH merges. Authentication is the session cookie only; no CORS headers are sent. State-changing requests (POST, PUT, PATCH, DELETE) must carry the header X-Tomoshibi-Request: 1, a JSON content type (or multipart for uploads of import files) and a same-origin Origin or Sec-Fetch-Site. Deferred and absent in this version: uploads, server-sent events, adopt mode, the audit log, API tokens, OIDC."
+  license:
+    name: "MIT OR Apache-2.0"
+    identifier: "MIT OR Apache-2.0"
+servers:
+  - url: "/api/t1"
+    description: "Same origin as the web UI"
+security:
+  - sessionCookie: []
+tags:
+  - name: "instance"
+    description: "Instance information and first-run setup"
+  - name: "session"
+    description: "Login, logout and session management"
+  - name: "account"
+    description: "Sign-up, activation, password reset and the own account"
+  - name: "channels"
+    description: "Channels, keys and device keys"
+  - name: "points"
+    description: "Data rows, chart series and CSV export"
+  - name: "imports"
+    description: "Data import from CSV and JSON files"
+  - name: "boards"
+    description: "Boards, layout and the public gallery"
+  - name: "charts"
+    description: "Board tiles and their data"
+  - name: "kiosk"
+    description: "Read-only kiosk links for wall displays"
+  - name: "monitors"
+    description: "Receive and data monitors"
+  - name: "notifications"
+    description: "Notification targets and delivery log"
+  - name: "admin"
+    description: "Instance administration"
+paths:
+  "/meta":
+    get:
+      tags: ["instance"]
+      summary: "Instance information for the UI"
+      operationId: "getMeta"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Meta"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+      security: []
+      x-tomoshibi-milestone: "M2"
+  "/setup":
+    post:
+      tags: ["instance"]
+      summary: "Create the instance owner with the one-time setup code"
+      operationId: "postSetup"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/SetupRequest"
+      responses:
+        "201":
+          description: "Owner created and logged in"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Me"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+      security: []
+      x-tomoshibi-milestone: "M2"
+  "/session":
+    post:
+      tags: ["session"]
+      summary: "Log in"
+      operationId: "createSession"
+      description: "Answers identically for unknown e-mail addresses and wrong passwords (SPEC S-05). Throttled per account and per source."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: "Logged in; the session cookie is set"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Session"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+      security: []
+      x-tomoshibi-milestone: "M2"
+    get:
+      tags: ["session"]
+      summary: "Current session"
+      operationId: "getSession"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Session"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["session"]
+      summary: "Log out"
+      operationId: "deleteSession"
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M2"
+  "/me/sessions":
+    get:
+      tags: ["session"]
+      summary: "List my sessions"
+      operationId: "listMySessions"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/SessionInfo"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M2"
+  "/me/sessions/{id}":
+    delete:
+      tags: ["session"]
+      summary: "Revoke one of my sessions"
+      operationId: "revokeMySession"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+          description: "Session identifier as listed (not the token)"
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/signup":
+    post:
+      tags: ["account"]
+      summary: "Sign up (when auth.signup allows it)"
+      operationId: "signup"
+      description: "Identical answer whether or not the address is already registered (SPEC S-05)."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/SignupRequest"
+      responses:
+        "202":
+          description: "Accepted; an activation link is mailed or shown"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Accepted"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+      security: []
+      x-tomoshibi-milestone: "M2"
+  "/signup/activate":
+    post:
+      tags: ["account"]
+      summary: "Activate an account with the mailed token"
+      operationId: "activateAccount"
+      description: "The link holder chooses the password here; the sign-up request keeps none."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ActivateRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Me"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      security: []
+      x-tomoshibi-milestone: "M2"
+  "/password/forgot":
+    post:
+      tags: ["account"]
+      summary: "Request a password-reset link"
+      operationId: "forgotPassword"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ForgotRequest"
+      responses:
+        "202":
+          description: "Accepted"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Accepted"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+      security: []
+      x-tomoshibi-milestone: "M2"
+  "/password/reset":
+    post:
+      tags: ["account"]
+      summary: "Set a new password with a reset token"
+      operationId: "resetPassword"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ResetRequest"
+      responses:
+        "204":
+          description: "Done"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      security: []
+      x-tomoshibi-milestone: "M2"
+  "/invites/accept":
+    post:
+      tags: ["account"]
+      summary: "Accept an invitation and create the account"
+      operationId: "acceptInvite"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/InviteAccept"
+      responses:
+        "201":
+          description: "Account created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Me"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+      security: []
+      x-tomoshibi-milestone: "M2"
+  "/me":
+    get:
+      tags: ["account"]
+      summary: "My account"
+      operationId: "getMe"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Me"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M2"
+    patch:
+      tags: ["account"]
+      summary: "Change my display name or language"
+      operationId: "patchMe"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/MePatch"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Me"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["account"]
+      summary: "Delete my account and everything I own"
+      operationId: "deleteMe"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PasswordConfirm"
+      responses:
+        "204":
+          description: "Done"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M2"
+  "/me/password":
+    post:
+      tags: ["account"]
+      summary: "Change my password"
+      operationId: "changePassword"
+      description: "The current password confirms the change (403 when wrong; repeated failures are throttled). The user's other sessions end."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PasswordChange"
+      responses:
+        "204":
+          description: "Done"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+      x-tomoshibi-milestone: "M2"
+  "/me/email":
+    post:
+      tags: ["account"]
+      summary: "Change my e-mail address (re-verified)"
+      operationId: "changeEmail"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/EmailChange"
+      responses:
+        "202":
+          description: "Verification sent"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Accepted"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+      x-tomoshibi-milestone: "M2"
+  "/me/user-key":
+    get:
+      tags: ["account"]
+      summary: "Reveal my user key"
+      operationId: "getUserKey"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/UserKey"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+    post:
+      tags: ["account"]
+      summary: "Generate or regenerate my user key"
+      operationId: "regenerateUserKey"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/UserKey"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M2"
+  "/channels":
+    get:
+      tags: ["channels"]
+      summary: "List my channels"
+      operationId: "listChannels"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/Channel"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M2"
+    post:
+      tags: ["channels"]
+      summary: "Create a channel (with its default board)"
+      operationId: "createChannel"
+      description: "Keys are generated; the default board is created and linked in the same call and never counts toward maxBd (SPEC 2.2). Quota: 409 quota_exceeded with limit maxCh."
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ChannelInput"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Channel"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}":
+    get:
+      tags: ["channels"]
+      summary: "One channel"
+      operationId: "getChannel"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Channel"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+    patch:
+      tags: ["channels"]
+      summary: "Change channel settings (merge)"
+      operationId: "patchChannel"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ChannelInput"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Channel"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["channels"]
+      summary: "Delete a channel and its data"
+      operationId: "deleteChannel"
+      description: "Irreversible: deletes the channel with its data, device keys and monitors. Boards and charts that reference the channel remain; their charts show the no-channel state (SPEC 2.2)."
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/keys":
+    get:
+      tags: ["channels"]
+      summary: "Reveal the channel keys"
+      operationId: "getChannelKeys"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ChannelKeys"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/keys/{which}/regenerate":
+    post:
+      tags: ["channels"]
+      summary: "Regenerate the read or write key"
+      operationId: "regenerateChannelKey"
+      description: "Replaces the chosen key with a new generated one and answers with both keys revealed; the old key stops working at once, so devices must be updated (SPEC 2.4). A key name other than read or write is 404."
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+        - name: "which"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            enum: ["read", "write"]
+          description: "Which key"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ChannelKeys"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/device-keys":
+    put:
+      tags: ["channels"]
+      summary: "Replace the device keys"
+      operationId: "putDeviceKeys"
+      description: "At most quota.devkeys_per_channel keys of 1..20 bytes; unique per user (SPEC 2.3): a key used by another of my channels is 409 conflict."
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/DeviceKeys"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/DeviceKeys"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/diagnostics":
+    get:
+      tags: ["channels"]
+      summary: "Receive log and counters"
+      operationId: "getDiagnostics"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Diagnostics"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/points":
+    get:
+      tags: ["points"]
+      summary: "Rows newest first with their seq"
+      operationId: "listPoints"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+        - name: "n"
+          in: "query"
+          required: false
+          description: "Newest n rows (capped at read.max_rows)"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+        - name: "skip"
+          in: "query"
+          required: false
+          description: "Skip the newest rows first"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 0
+        - name: "date"
+          in: "query"
+          required: false
+          description: "One instance-zone calendar day"
+          schema:
+            type: "string"
+            format: "date"
+        - name: "start"
+          in: "query"
+          required: false
+          description: "Range start (inclusive)"
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "Range end (inclusive)"
+          schema:
+            type: "string"
+            format: "date-time"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/Point"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["points"]
+      summary: "Delete all data of the channel"
+      operationId: "deleteAllPoints"
+      description: "Irreversible; keeps the day counter and lastpost (SPEC 1.10)."
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/points/{ts}/{seq}":
+    patch:
+      tags: ["points"]
+      summary: "Edit the comment or hide flag of one row"
+      operationId: "patchPoint"
+      description: "Owner or administrator (list chart, SPEC 4.7). Other accounts get 404. comment \"\" removes the comment; an empty object changes nothing. Answers the row as stored afterwards."
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+        - name: "ts"
+          in: "path"
+          required: true
+          description: "created as epoch milliseconds"
+          schema:
+            type: "integer"
+            format: "int64"
+        - name: "seq"
+          in: "path"
+          required: true
+          description: "Row sequence number"
+          schema:
+            type: "integer"
+            format: "int64"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PointPatch"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Point"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/series":
+    get:
+      tags: ["points"]
+      summary: "Rows or aggregated buckets for a chart"
+      operationId: "getSeries"
+      description: "Owner or administrator. With bucket_min and agg the rows are aggregated into buckets aligned to the clock of tz (default the instance zone): hidden rows are excluded, the average divides by the rows that carry the field, rows is empty and buckets are oldest first (SPEC 4.7). Aggregation does not combine with after_seq (400): read the window again."
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+        - name: "mode"
+          in: "query"
+          required: false
+          description: "Selection mode"
+          schema:
+            type: "string"
+            enum: ["latest", "day", "range"]
+            default: "latest"
+        - name: "n"
+          in: "query"
+          required: false
+          description: "Rows in latest mode (capped at read.max_rows)"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+        - name: "skip"
+          in: "query"
+          required: false
+          description: "Paging in latest mode"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 0
+        - name: "date"
+          in: "query"
+          required: false
+          description: "Day mode: calendar day in tz"
+          schema:
+            type: "string"
+            format: "date"
+        - name: "start"
+          in: "query"
+          required: false
+          description: "Range start"
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "Range end"
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "after_seq"
+          in: "query"
+          required: false
+          description: "Only rows newer than this seq (incremental polling)"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 0
+        - name: "fields"
+          in: "query"
+          required: false
+          description: "Comma-separated field numbers"
+          schema:
+            type: "string"
+            pattern: "^[1-8](,[1-8])*$"
+        - name: "bucket_min"
+          in: "query"
+          required: false
+          description: "Aggregation bucket in minutes"
+          schema:
+            type: "integer"
+            format: "int64"
+            enum: [10, 15, 20, 30, 60]
+        - name: "agg"
+          in: "query"
+          required: false
+          description: "Aggregation function"
+          schema:
+            type: "string"
+            enum: ["average", "sum"]
+        - name: "tz"
+          in: "query"
+          required: false
+          description: "Viewer IANA time zone; default the instance zone"
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Series"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/export.csv":
+    get:
+      tags: ["points"]
+      summary: "Download the data as CSV"
+      operationId: "exportCsv"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+        - name: "start"
+          in: "query"
+          required: false
+          description: "From (inclusive); default all. A date alone (YYYY-MM-DD) is the start of that day in the zone selected by time (local = the instance time zone); a date-time without offset is read in that zone too"
+          schema:
+            anyOf:
+              - type: "string"
+                format: "date"
+              - type: "string"
+                format: "date-time"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "To (inclusive); default all. A date alone includes that whole day"
+          schema:
+            anyOf:
+              - type: "string"
+                format: "date"
+              - type: "string"
+                format: "date-time"
+        - name: "time"
+          in: "query"
+          required: false
+          description: "Timestamp column format: utc (YYYY-MM-DDTHH:mm:ss.sssZ) or local (YYYY-MM-DD HH:mm:ss.SSS in the instance time zone)"
+          schema:
+            type: "string"
+            enum: ["utc", "local"]
+            default: "utc"
+        - name: "hide_column"
+          in: "query"
+          required: false
+          description: "Add a hide column"
+          schema:
+            type: "boolean"
+            default: false
+        - name: "spreadsheet_safe"
+          in: "query"
+          required: false
+          description: "Prefix cells that spreadsheets would evaluate"
+          schema:
+            type: "boolean"
+            default: false
+      responses:
+        "200":
+          description: "CSV of SPEC 4.8 (UTF-8 with BOM, CRLF), streamed"
+          content:
+            "text/csv":
+              schema:
+                type: "string"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/channels/{ch}/imports":
+    post:
+      tags: ["imports"]
+      summary: "Upload a file for import and get a preview"
+      operationId: "createImport"
+      description: "The file (at most 64 MiB and 1,000,000 data rows) is read once; its preview is stored with it until it is committed or discarded. An account has one upload or commit in progress at a time (429 otherwise, with Retry-After) and at most three previews waiting: a further upload discards the account's oldest preview. Previews not committed within 24 hours are discarded. The upload is refused (507) while the files waiting for review would exceed 512 MiB or the data volume would keep less than storage.min_free_bytes."
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              type: "object"
+              properties:
+                file:
+                  type: "string"
+                  contentMediaType: "application/octet-stream"
+                zone:
+                  type: "string"
+                  description: "IANA zone of zone-less timestamps"
+              required: ["file"]
+              additionalProperties: false
+      responses:
+        "201":
+          description: "Preview created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ImportBatch"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+        "507":
+          description: "No room for the file: too many files wait for review, or the data volume is short of storage.min_free_bytes (code insufficient_storage)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+      x-tomoshibi-milestone: "M2"
+  "/imports/{id}":
+    get:
+      tags: ["imports"]
+      summary: "Import batch and its preview"
+      operationId: "getImport"
+      description: "A preview answers the summary stored at upload; the file is not read again."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Import batch id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ImportBatch"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["imports"]
+      summary: "Roll back an import batch"
+      operationId: "rollbackImport"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Import batch id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/imports/{id}/commit":
+    post:
+      tags: ["imports"]
+      summary: "Commit an import batch"
+      operationId: "commitImport"
+      description: "Stores the rows of the file; a row identical to an existing row (same time, values, location and comment) is skipped. 429 (with Retry-After) while another upload or commit of the account is in progress or the server is busy with imports. Every chunk of rows needs storage.min_free_bytes to remain free on the data volume (507 otherwise; the rows stored so far are rolled back)."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Import batch id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              properties:
+                fieldNames:
+                  type: "boolean"
+                  description: "Name the channel's fields d1..d8 after the file's header"
+              additionalProperties: false
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ImportBatch"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+        "507":
+          description: "The data volume is short of storage.min_free_bytes; rows stored so far are rolled back (code insufficient_storage)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+      x-tomoshibi-milestone: "M2"
+  "/boards":
+    get:
+      tags: ["boards"]
+      summary: "List boards"
+      operationId: "listBoards"
+      description: "scope=my: the caller's own boards by id. scope=members: boards of other users that logged-in accounts may read (visibility members, and public while public.boards is on), by score, then id."
+      parameters:
+        - name: "scope"
+          in: "query"
+          required: false
+          description: "My boards or boards shared with members"
+          schema:
+            type: "string"
+            enum: ["my", "members"]
+            default: "my"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/Board"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M2"
+    post:
+      tags: ["boards"]
+      summary: "Create a board (idempotent with ch)"
+      operationId: "createBoard"
+      description: "With channel the call returns the default board of that channel unchanged (200) or creates and links it (201); default boards are exempt from maxBd (SPEC 3.3). Without it a board of the caller is created (201); quota: 409 quota_exceeded with limit maxBd. Viewer accounts cannot own boards (403)."
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/BoardInput"
+      responses:
+        "200":
+          description: "Existing default board of the channel"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Board"
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Board"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+      x-tomoshibi-milestone: "M2"
+  "/boards/{id}":
+    get:
+      tags: ["boards"]
+      summary: "One board"
+      operationId: "getBoard"
+      description: "Readable by the owner, by members when visibility is members, by anyone when public (unless public.require_login)."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Board"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      security:
+        - {}
+        - sessionCookie: []
+      x-tomoshibi-milestone: "M2"
+    patch:
+      tags: ["boards"]
+      summary: "Change board settings (merge)"
+      operationId: "patchBoard"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/BoardInput"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Board"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["boards"]
+      summary: "Delete a board and its charts"
+      operationId: "deleteBoard"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/boards/{id}/layout":
+    patch:
+      tags: ["boards"]
+      summary: "Move or resize tiles in one gesture"
+      operationId: "patchLayout"
+      description: "One move or resize gesture in one request: positions and widths of the listed tiles and, when given, the board's chartHeight (the one tile height of the board). Every tile must be a chart of the board, at most once; left + width must not exceed 12."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Layout"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Board"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+      x-tomoshibi-milestone: "M2"
+  "/boards/{id}/share":
+    get:
+      tags: ["boards"]
+      summary: "Sharing state of a board"
+      operationId: "getBoardShare"
+      description: "Visibility, the view token of a public board (S-07) and whether the board is readable without login and listed in the gallery now. Owner or administrator."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/BoardShare"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+    put:
+      tags: ["boards"]
+      summary: "Publish or unpublish a board"
+      operationId: "putBoardShare"
+      description: "Sets the visibility. A board that becomes public gets a fresh view token; a board that stops being public loses it (SPEC 4.9, S-07). Owner or administrator."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/BoardShareInput"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/BoardShare"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+  "/gallery":
+    get:
+      tags: ["boards"]
+      summary: "Public boards ordered by recent data"
+      operationId: "getGallery"
+      parameters:
+        - name: "page"
+          in: "query"
+          required: false
+          description: "Page (16 boards per page)"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            default: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/GalleryPage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      security:
+        - {}
+        - sessionCookie: []
+      x-tomoshibi-milestone: "M4"
+  "/boards/{id}/charts":
+    get:
+      tags: ["charts"]
+      summary: "Charts of a board ordered by id"
+      operationId: "listCharts"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/Chart"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      security:
+        - {}
+        - sessionCookie: []
+      x-tomoshibi-milestone: "M2"
+    post:
+      tags: ["charts"]
+      summary: "Add a chart"
+      operationId: "createChart"
+      description: "Adds a tile: infotype data (with type), loc or photo (fixed afterwards). The channel must be one of the board owner's channels; loc tiles need a channel location, photo tiles a channel photo. Without left and top the tile goes to the first free area; the default width is 4. Options are validated by the rules of SPEC 4.7 and stored in canonical form (see ChartOptions). Quota: 409 quota_exceeded with limit maxCharts. The first chart added by hand ends the first-time state of a default board."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ChartInput"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Chart"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+      x-tomoshibi-milestone: "M2"
+  "/charts/{id}":
+    get:
+      tags: ["charts"]
+      summary: "One chart"
+      operationId: "getChart"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Chart id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Chart"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      security:
+        - {}
+        - sessionCookie: []
+      x-tomoshibi-milestone: "M2"
+    patch:
+      tags: ["charts"]
+      summary: "Change a chart (merge)"
+      operationId: "patchChart"
+      description: "Merges the members sent; options are merged member by member and only the rules the request touches are checked, so that stored legacy objects never block an unrelated edit. infotype is immutable."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Chart id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ChartInput"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Chart"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+        "415":
+          "$ref": "#/components/responses/UnsupportedMediaType"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["charts"]
+      summary: "Delete a chart"
+      operationId: "deleteChart"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Chart id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/charts/{id}/data":
+    get:
+      tags: ["charts"]
+      summary: "Data of a chart, authorised by board visibility"
+      operationId: "getChartData"
+      description: "Rows newest first. Without mode, date selects day mode, start or end range mode, else latest mode. Hidden rows are left out except for list charts read by the board's owner or an administrator. Everyone else (members and anonymous visitors of a shared board, kiosk links) gets only what the chart shows: requested fields outside the chart's fields are ignored, n is at most the chart's n, skip is ignored for gauge, bar and number tiles, range mode (start, end) is refused with 400 and day mode is accepted only by charts with datepick; location is sent only for map charts and comment only for line, smooth, column, stackedcolumn, boxplot, list and map charts. lastSeq is the highest seq returned, or after_seq when no row matched; pass it as after_seq to poll for new rows. With bucket_min and agg the rows are aggregated as in getSeries (buckets oldest first, rows empty; not with after_seq). By tile type the answer also carries what the tile draws besides rows: thresholds (timeline), location (location tile) or photo (photo tile); location and photo tiles have no rows."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Chart id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+        - name: "mode"
+          in: "query"
+          required: false
+          description: "Selection mode"
+          schema:
+            type: "string"
+            enum: ["latest", "day", "range"]
+            default: "latest"
+        - name: "n"
+          in: "query"
+          required: false
+          description: "Rows in latest mode (capped at read.max_rows); default the chart's n"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+        - name: "skip"
+          in: "query"
+          required: false
+          description: "Paging in latest mode"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 0
+        - name: "date"
+          in: "query"
+          required: false
+          description: "Day mode: calendar day in tz"
+          schema:
+            type: "string"
+            format: "date"
+        - name: "start"
+          in: "query"
+          required: false
+          description: "Range start"
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "end"
+          in: "query"
+          required: false
+          description: "Range end"
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "after_seq"
+          in: "query"
+          required: false
+          description: "Only rows newer than this seq (incremental polling)"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 0
+        - name: "fields"
+          in: "query"
+          required: false
+          description: "Comma-separated field numbers; default the chart's fields (d1..d8 set to \"0\" or \"1\")"
+          schema:
+            type: "string"
+            pattern: "^[1-8](,[1-8])*$"
+        - name: "bucket_min"
+          in: "query"
+          required: false
+          description: "Aggregation bucket in minutes; requires agg"
+          schema:
+            type: "integer"
+            format: "int64"
+            enum: [10, 15, 20, 30, 60]
+        - name: "agg"
+          in: "query"
+          required: false
+          description: "Aggregation function; requires bucket_min"
+          schema:
+            type: "string"
+            enum: ["average", "sum"]
+        - name: "tz"
+          in: "query"
+          required: false
+          description: "Viewer IANA time zone; default the instance zone"
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Series"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      security:
+        - {}
+        - sessionCookie: []
+      x-tomoshibi-milestone: "M2"
+  "/boards/{id}/kiosk-links":
+    get:
+      tags: ["kiosk"]
+      summary: "Kiosk links of a board"
+      operationId: "listKioskLinks"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/KioskLink"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+    post:
+      tags: ["kiosk"]
+      summary: "Create a kiosk link (the token is shown once)"
+      operationId: "createKioskLink"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Board id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/KioskLinkInput"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/KioskLinkCreated"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+  "/kiosk-links/{id}":
+    delete:
+      tags: ["kiosk"]
+      summary: "Revoke a kiosk link"
+      operationId: "revokeKioskLink"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Kiosk link id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+  "/kiosk/{token}/session":
+    post:
+      tags: ["kiosk"]
+      summary: "Exchange a kiosk link for a view session"
+      operationId: "exchangeKioskLink"
+      parameters:
+        - name: "token"
+          in: "path"
+          required: true
+          description: "Kiosk link token"
+          schema:
+            type: "string"
+            pattern: "^[0-9a-f]{32}$"
+      responses:
+        "200":
+          description: "View session started; the cookie is set"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Session"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+      security: []
+      x-tomoshibi-milestone: "M4"
+  "/monitors":
+    get:
+      tags: ["monitors"]
+      summary: "Monitors of all my channels"
+      operationId: "listMonitors"
+      description: "Every channel of the caller in id order with its last arrival, receive monitor and data-monitor rules (the monitor pages)."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/ChannelMonitors"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M4"
+  "/channels/{ch}/monitors/alive":
+    get:
+      tags: ["monitors"]
+      summary: "Receive monitor of a channel"
+      operationId: "getAliveMonitor"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AliveMonitor"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+    put:
+      tags: ["monitors"]
+      summary: "Create or change the receive monitor"
+      operationId: "putAliveMonitor"
+      description: "Numbers may arrive as numeric strings and are stored as numbers (SPEC 2.9); editing resets the latch and keeps the switch."
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AliveMonitorInput"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AliveMonitor"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+    delete:
+      tags: ["monitors"]
+      summary: "Remove the receive monitor"
+      operationId: "deleteAliveMonitor"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+  "/channels/{ch}/monitors/data":
+    get:
+      tags: ["monitors"]
+      summary: "Data-monitor rules of a channel"
+      operationId: "listDataMonitors"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/DataMonitor"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+    post:
+      tags: ["monitors"]
+      summary: "Add a data-monitor rule"
+      operationId: "createDataMonitor"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/DataMonitorInput"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/DataMonitor"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+  "/channels/{ch}/monitors/data/{index}":
+    patch:
+      tags: ["monitors"]
+      summary: "Change a data-monitor rule"
+      operationId: "patchDataMonitor"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+        - name: "index"
+          in: "path"
+          required: true
+          description: "Rule position (0-based)"
+          schema:
+            type: "integer"
+            minimum: 0
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/DataMonitorInput"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/DataMonitor"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+    delete:
+      tags: ["monitors"]
+      summary: "Remove a data-monitor rule"
+      operationId: "deleteDataMonitor"
+      parameters:
+        - name: "ch"
+          in: "path"
+          required: true
+          description: "Channel id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            maximum: 2147483647
+        - name: "index"
+          in: "path"
+          required: true
+          description: "Rule position (0-based)"
+          schema:
+            type: "integer"
+            minimum: 0
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+  "/notify-targets":
+    get:
+      tags: ["notifications"]
+      summary: "My notification targets"
+      operationId: "listNotifyTargets"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/NotifyTarget"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+      x-tomoshibi-milestone: "M4"
+    post:
+      tags: ["notifications"]
+      summary: "Add a notification target"
+      operationId: "createNotifyTarget"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/NotifyTargetInput"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/NotifyTarget"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+      x-tomoshibi-milestone: "M4"
+  "/notify-targets/{id}":
+    patch:
+      tags: ["notifications"]
+      summary: "Change a notification target"
+      operationId: "patchNotifyTarget"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Target id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/NotifyTargetPatch"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/NotifyTarget"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+    delete:
+      tags: ["notifications"]
+      summary: "Delete a notification target"
+      operationId: "deleteNotifyTarget"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Target id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+  "/notify-targets/{id}/test":
+    post:
+      tags: ["notifications"]
+      summary: "Send a test notification"
+      operationId: "testNotifyTarget"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Target id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/DeliveryResult"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "429":
+          "$ref": "#/components/responses/TooManyRequests"
+      x-tomoshibi-milestone: "M4"
+  "/notify-targets/{id}/log":
+    get:
+      tags: ["notifications"]
+      summary: "Delivery log of a target"
+      operationId: "getNotifyLog"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Target id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/DeliveryLogEntry"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M4"
+  "/admin/users":
+    get:
+      tags: ["admin"]
+      summary: "List users"
+      operationId: "adminListUsers"
+      parameters:
+        - name: "q"
+          in: "query"
+          required: false
+          description: "Plain substring of e-mail or name"
+          schema:
+            type: "string"
+        - name: "page"
+          in: "query"
+          required: false
+          description: "Page"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            default: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AdminUserPage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M2"
+    post:
+      tags: ["admin"]
+      summary: "Create a user"
+      operationId: "adminCreateUser"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AdminUserCreate"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AdminUser"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+      x-tomoshibi-milestone: "M2"
+  "/admin/users/{id}":
+    patch:
+      tags: ["admin"]
+      summary: "Change a user (role, state, quotas, user key import)"
+      operationId: "adminPatchUser"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "User id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AdminUserPatch"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AdminUser"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["admin"]
+      summary: "Delete a user and everything the user owns"
+      operationId: "adminDeleteUser"
+      description: "Refused (409) for the caller's own account and for the last active administrator."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "User id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+      x-tomoshibi-milestone: "M2"
+  "/admin/users/{id}/reset-link":
+    post:
+      tags: ["admin"]
+      summary: "Create a password-reset link to hand over"
+      operationId: "adminResetLink"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "User id"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Link"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+  "/admin/invites":
+    post:
+      tags: ["admin"]
+      summary: "Create an invitation link"
+      operationId: "adminCreateInvite"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/InviteInput"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Link"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+      x-tomoshibi-milestone: "M2"
+  "/admin/settings":
+    get:
+      tags: ["admin"]
+      summary: "Runtime settings with defaults and pins"
+      operationId: "adminGetSettings"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/SettingView"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M2"
+    patch:
+      tags: ["admin"]
+      summary: "Change runtime settings"
+      operationId: "adminPatchSettings"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              description: "Setting key to new value (bool, integer or string); null restores the default"
+              additionalProperties:
+                type: ["boolean", "integer", "string", "null"]
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/SettingView"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+      x-tomoshibi-milestone: "M2"
+  "/admin/channels":
+    get:
+      tags: ["admin"]
+      summary: "All channels of the instance"
+      operationId: "adminListChannels"
+      parameters:
+        - name: "page"
+          in: "query"
+          required: false
+          description: "Page"
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 1
+            default: 1
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/AdminChannelPage"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M2"
+  "/admin/import/channels":
+    post:
+      tags: ["admin"]
+      summary: "Import channels with chosen ids and keys"
+      operationId: "adminImportChannels"
+      description: "Conflicting ids are rejected per item, never renumbered (SPEC 2.11, C-34)."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ChannelManifest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ImportReport"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "413":
+          "$ref": "#/components/responses/PayloadTooLarge"
+      x-tomoshibi-milestone: "M2"
+  "/admin/import/boards":
+    post:
+      tags: ["admin"]
+      summary: "Import boards and charts with chosen ids"
+      operationId: "adminImportBoards"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/BoardManifest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ImportReport"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M2"
+  "/admin/system":
+    get:
+      tags: ["admin"]
+      summary: "Version, database, listeners, backups"
+      operationId: "adminSystem"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/SystemInfo"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M2"
+  "/admin/backups":
+    get:
+      tags: ["admin"]
+      summary: "List backups"
+      operationId: "adminListBackups"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  "$ref": "#/components/schemas/Backup"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M2"
+    post:
+      tags: ["admin"]
+      summary: "Create a backup now"
+      operationId: "adminCreateBackup"
+      description: "Needs the size of the database plus storage.min_free_bytes free on the volume of the backup directory (507 otherwise)."
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Backup"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "409":
+          "$ref": "#/components/responses/Conflict"
+        "507":
+          description: "Not enough free space for a backup (code insufficient_storage)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+      x-tomoshibi-milestone: "M2"
+  "/admin/backups/{name}":
+    get:
+      tags: ["admin"]
+      summary: "Download a backup"
+      operationId: "adminGetBackup"
+      parameters:
+        - name: "name"
+          in: "path"
+          required: true
+          description: "Backup file name as listed; other names are 404"
+          schema:
+            type: "string"
+            pattern: "^[A-Za-z0-9._-]+$"
+      responses:
+        "200":
+          description: "Backup archive (.tar.gz: tomoshibi.db snapshot, tomoshibi.toml and secrets.key when present)"
+          content:
+            "application/gzip":
+              schema:
+                type: "string"
+                contentMediaType: "application/gzip"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M2"
+    delete:
+      tags: ["admin"]
+      summary: "Delete a backup"
+      operationId: "adminDeleteBackup"
+      parameters:
+        - name: "name"
+          in: "path"
+          required: true
+          description: "Backup file name as listed; other names are 404"
+          schema:
+            type: "string"
+            pattern: "^[A-Za-z0-9._-]+$"
+      responses:
+        "204":
+          description: "Done"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          "$ref": "#/components/responses/NotFound"
+      x-tomoshibi-milestone: "M3"
+  "/admin/smtp/test":
+    post:
+      tags: ["admin"]
+      summary: "Send a test e-mail"
+      operationId: "adminSmtpTest"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              properties:
+                to:
+                  type: "string"
+                  format: "email"
+              required: ["to"]
+              additionalProperties: false
+      responses:
+        "200":
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/DeliveryResult"
+        "400":
+          "$ref": "#/components/responses/BadRequest"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+      x-tomoshibi-milestone: "M4"
+components:
+  securitySchemes:
+    sessionCookie:
+      type: "apiKey"
+      in: "cookie"
+      name: "tomoshibi_session"
+      description: "Session cookie (HttpOnly, SameSite=Lax; Secure and the __Host- prefix over HTTPS)"
+  responses:
+    BadRequest:
+      description: "Invalid input (code invalid_input; errors lists the fields)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    Unauthorized:
+      description: "No valid session (code unauthenticated); a failed login answers code invalid_credentials"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    Forbidden:
+      description: "Not allowed for this user, or a failed CSRF/origin check (code forbidden); a wrong setup code answers code invalid_setup_code"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    NotFound:
+      description: "No such object, or not visible to the caller (code not_found)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    Conflict:
+      description: "Uniqueness conflict (code conflict), object quota reached (code quota_exceeded with limit and max), or the first-run setup is already done (code setup_done)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: "Request body too large (code too_large)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    UnsupportedMediaType:
+      description: "The request body is not application/json (code unsupported_media_type)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    TooManyRequests:
+      description: "Throttled (code rate_limited)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+  schemas:
+    Problem:
+      type: "object"
+      description: "RFC 9457 problem document with a stable machine-readable code"
+      required: ["type", "title", "status", "code"]
+      properties:
+        type:
+          type: "string"
+          format: "uri-reference"
+          default: "about:blank"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        instance:
+          type: "string"
+        code:
+          type: "string"
+          description: "Stable error code, e.g. invalid_input, unauthenticated, invalid_credentials, forbidden, invalid_setup_code, not_found, method_not_allowed, conflict, setup_done, quota_exceeded, too_large, unsupported_media_type, rate_limited, insufficient_storage, not_implemented, internal"
+        errors:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              field:
+                type: "string"
+              code:
+                type: "string"
+              message:
+                type: "string"
+            required: ["code"]
+            additionalProperties: false
+        limit:
+          type: "string"
+          enum: ["maxCh", "maxBd", "maxCharts", "maxNtf"]
+          description: "quota_exceeded only"
+        max:
+          type: "integer"
+          format: "int64"
+          description: "quota_exceeded only"
+    Accepted:
+      type: "object"
+      properties:
+        status:
+          type: "string"
+          enum: ["accepted"]
+        link:
+          type: "string"
+          description: "Reserved; never sent: links are mailed, never shown to the caller (SPEC S-05)"
+      required: ["status"]
+      additionalProperties: false
+    Meta:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+        version:
+          type: "string"
+        locales:
+          type: "array"
+          items:
+            type: "string"
+            enum: ["ja", "en"]
+        defaultLocale:
+          type: "string"
+          enum: ["ja", "en"]
+        timezone:
+          type: "string"
+          description: "Instance time zone (IANA name): date reads, the day counter and local CSV times"
+        signup:
+          type: "string"
+          enum: ["closed", "invite", "open"]
+        setupNeeded:
+          type: "boolean"
+        smtp:
+          type: "boolean"
+          description: "SMTP is configured (smtp.host and a valid smtp.from)"
+        mailLinks:
+          type: "boolean"
+          description: "E-mail with links can be sent: SMTP is configured and server.public_url is set (open sign-up and password-reset e-mail need both)"
+        map:
+          type: "object"
+          properties:
+            tiles:
+              type: "string"
+              enum: ["osm", "custom", "none"]
+            tileUrl:
+              type: "string"
+            attribution:
+              type: "string"
+            maxZoom:
+              type: "integer"
+            defaultCenter:
+              type: "string"
+          required: ["tiles"]
+          additionalProperties: false
+        limits:
+          type: "object"
+          properties:
+            maxCh:
+              type: "integer"
+              format: "int64"
+            maxBd:
+              type: "integer"
+              format: "int64"
+            maxCharts:
+              type: "integer"
+              format: "int64"
+            maxNtf:
+              type: "integer"
+              format: "int64"
+            devkeysPerChannel:
+              type: "integer"
+              format: "int64"
+            readMaxRows:
+              type: "integer"
+              format: "int64"
+            pollMinS:
+              type: "integer"
+              format: "int64"
+            pollMaxS:
+              type: "integer"
+              format: "int64"
+          additionalProperties: false
+        features:
+          type: "object"
+          properties:
+            gallery:
+              type: "boolean"
+            publicBoards:
+              type: "boolean"
+            requireLogin:
+              type: "boolean"
+          additionalProperties: false
+      required: ["name", "version", "setupNeeded"]
+      additionalProperties: false
+    SetupRequest:
+      type: "object"
+      properties:
+        code:
+          type: "string"
+        email:
+          type: "string"
+          format: "email"
+        password:
+          type: "string"
+          minLength: 8
+        name:
+          type: "string"
+          maxLength: 32
+        timezone:
+          type: "string"
+          default: "Asia/Tokyo"
+        mapTiles:
+          type: "string"
+          enum: ["osm", "none"]
+      required: ["code", "email", "password"]
+      additionalProperties: false
+    LoginRequest:
+      type: "object"
+      properties:
+        email:
+          type: "string"
+          format: "email"
+        password:
+          type: "string"
+      required: ["email", "password"]
+      additionalProperties: false
+    Session:
+      type: "object"
+      properties:
+        user:
+          oneOf:
+            - "$ref": "#/components/schemas/Me"
+            - type: "null"
+        kind:
+          type: "string"
+          enum: ["full", "kiosk_link"]
+        board:
+          type: "integer"
+          format: "int64"
+          description: "kiosk_link sessions: the only readable board"
+        expires:
+          type: "string"
+          format: "date-time"
+      required: ["kind", "expires"]
+      additionalProperties: false
+    SessionInfo:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+        current:
+          type: "boolean"
+        created:
+          type: "string"
+          format: "date-time"
+        lastSeen:
+          type: "string"
+          format: "date-time"
+        ip:
+          type: "string"
+        userAgent:
+          type: "string"
+      required: ["id", "current", "created", "lastSeen"]
+      additionalProperties: false
+    SignupRequest:
+      type: "object"
+      properties:
+        email:
+          type: "string"
+          format: "email"
+        password:
+          type: "string"
+          deprecated: true
+          description: "Ignored: the password is chosen at activation (accepted from older clients)"
+      required: ["email"]
+      additionalProperties: false
+    ActivateRequest:
+      type: "object"
+      properties:
+        token:
+          type: "string"
+        password:
+          type: "string"
+          minLength: 8
+      required: ["token", "password"]
+      additionalProperties: false
+    ForgotRequest:
+      type: "object"
+      properties:
+        email:
+          type: "string"
+          format: "email"
+      required: ["email"]
+      additionalProperties: false
+    ResetRequest:
+      type: "object"
+      properties:
+        token:
+          type: "string"
+        password:
+          type: "string"
+          minLength: 8
+      required: ["token", "password"]
+      additionalProperties: false
+    InviteAccept:
+      type: "object"
+      properties:
+        token:
+          type: "string"
+        password:
+          type: "string"
+          minLength: 8
+        name:
+          type: "string"
+          maxLength: 32
+      required: ["token", "password"]
+      additionalProperties: false
+    Me:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        email:
+          type: "string"
+          format: "email"
+        name:
+          type: "string"
+          maxLength: 32
+        role:
+          type: "string"
+          enum: ["admin", "member", "viewer"]
+        locale:
+          type: "string"
+          enum: ["ja", "en"]
+        hasUserKey:
+          type: "boolean"
+        created:
+          type: "string"
+          format: "date-time"
+        lastLogin:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+      required: ["id", "email", "name", "role", "locale", "hasUserKey"]
+      additionalProperties: false
+    MePatch:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 32
+        locale:
+          type: "string"
+          enum: ["ja", "en"]
+      additionalProperties: false
+    PasswordConfirm:
+      type: "object"
+      properties:
+        password:
+          type: "string"
+      required: ["password"]
+      additionalProperties: false
+    PasswordChange:
+      type: "object"
+      properties:
+        current:
+          type: "string"
+        password:
+          type: "string"
+          minLength: 8
+      required: ["current", "password"]
+      additionalProperties: false
+    EmailChange:
+      type: "object"
+      properties:
+        password:
+          type: "string"
+        email:
+          type: "string"
+          format: "email"
+      required: ["password", "email"]
+      additionalProperties: false
+    UserKey:
+      type: "object"
+      properties:
+        userKey:
+          type: "string"
+          description: "Generated: 18 lower-case hex; imported: 8..48 of [A-Za-z0-9_-]"
+      required: ["userKey"]
+      additionalProperties: false
+    Field:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 80
+        color:
+          type: "string"
+          enum: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+      required: ["name", "color"]
+      additionalProperties: false
+    Channel:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        owner:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 80
+        description:
+          type: "string"
+          maxLength: 256
+        fields:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Field"
+          minItems: 8
+          maxItems: 8
+        thresholds:
+          type: "object"
+          description: "Timeline threshold per field (\"d1\"..\"d8\"); absent = 0.5"
+          additionalProperties:
+            type: "number"
+          propertyNames:
+            type: "string"
+            pattern: "^d[1-8]$"
+        public:
+          type: "boolean"
+          description: "Key-less read on /api/v2 (SPEC 1.7)"
+        showLocation:
+          type: "boolean"
+        location:
+          oneOf:
+            - type: "array"
+              items:
+                type: "number"
+              minItems: 2
+              maxItems: 2
+              description: "[lng, lat]"
+            - type: "null"
+        photo:
+          type: "string"
+          description: "https image URL or share link"
+        defaultBoard:
+          oneOf:
+            - type: "integer"
+              format: "int64"
+              minimum: 1
+            - type: "null"
+        createdZone:
+          type: "string"
+          enum: ["auto", "local", "utc"]
+        limits:
+          type: "object"
+          properties:
+            minIntervalMs:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                - type: "null"
+            dailyCap:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                - type: "null"
+            retentionDays:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                - type: "null"
+          additionalProperties: false
+        deviceKeys:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 1
+            maxLength: 20
+        lastPost:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+        dataPerDay:
+          type: "integer"
+          format: "int64"
+        charts:
+          type: "integer"
+          format: "int64"
+        created:
+          type: "string"
+          format: "date-time"
+        modified:
+          type: "string"
+          format: "date-time"
+        keysMasked:
+          type: "object"
+          properties:
+            readKey:
+              type: "string"
+            writeKey:
+              type: "string"
+          additionalProperties: false
+          description: "Keys masked to their last four characters; reveal with GET /channels/{ch}/keys"
+      required: ["id", "owner", "name", "description", "fields", "public", "createdZone", "deviceKeys", "dataPerDay", "charts", "created", "modified"]
+      additionalProperties: false
+    ChannelInput:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 80
+        description:
+          type: "string"
+          maxLength: 256
+        fields:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Field"
+          minItems: 8
+          maxItems: 8
+        thresholds:
+          type: "object"
+          additionalProperties:
+            type: "number"
+          propertyNames:
+            type: "string"
+            pattern: "^d[1-8]$"
+        public:
+          type: "boolean"
+        showLocation:
+          type: "boolean"
+        location:
+          oneOf:
+            - type: "array"
+              items:
+                type: "number"
+              minItems: 2
+              maxItems: 2
+            - type: "null"
+        photo:
+          type: "string"
+          maxLength: 2048
+        createdZone:
+          type: "string"
+          enum: ["auto", "local", "utc"]
+        limits:
+          type: "object"
+          properties:
+            minIntervalMs:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                  minimum: 0
+                - type: "null"
+            dailyCap:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                  minimum: 0
+                - type: "null"
+            retentionDays:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                  minimum: 0
+                - type: "null"
+          additionalProperties: false
+          description: "Administrators only; null = instance value"
+      additionalProperties: false
+    ChannelKeys:
+      type: "object"
+      properties:
+        readKey:
+          type: "string"
+        writeKey:
+          type: "string"
+      required: ["readKey", "writeKey"]
+      additionalProperties: false
+    DeviceKeys:
+      type: "object"
+      properties:
+        deviceKeys:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 1
+            maxLength: 20
+          maxItems: 4
+      required: ["deviceKeys"]
+      additionalProperties: false
+    Diagnostics:
+      type: "object"
+      properties:
+        counters:
+          type: "object"
+          additionalProperties:
+            type: "integer"
+            format: "int64"
+        badCreated:
+          type: "integer"
+          format: "int64"
+        lastSource:
+          type: "string"
+          description: "Unreliable behind NAT or a proxy"
+        recent:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              at:
+                type: "string"
+                format: "date-time"
+              endpoint:
+                type: "string"
+              status:
+                type: "integer"
+              reason:
+                type: "string"
+              source:
+                type: "string"
+            required: ["at", "endpoint", "status"]
+            additionalProperties: false
+      required: ["counters", "badCreated", "recent"]
+      additionalProperties: false
+    Point:
+      type: "object"
+      properties:
+        ts:
+          type: "integer"
+          format: "int64"
+          description: "created, epoch ms"
+        seq:
+          type: "integer"
+          format: "int64"
+        created:
+          type: "string"
+          format: "date-time"
+        values:
+          type: "object"
+          propertyNames:
+            type: "string"
+            pattern: "^d[1-8]$"
+          additionalProperties:
+            type: "number"
+        location:
+          type: "array"
+          items:
+            type: "number"
+          minItems: 2
+          maxItems: 2
+          description: "[lng, lat]"
+        comment:
+          type: "string"
+          maxLength: 64
+        hidden:
+          type: "boolean"
+      required: ["ts", "seq", "created", "values"]
+      additionalProperties: false
+    PointPatch:
+      type: "object"
+      properties:
+        comment:
+          type: "string"
+          maxLength: 64
+          description: "\"\" removes the comment"
+        hidden:
+          type: "boolean"
+      additionalProperties: false
+    Series:
+      type: "object"
+      properties:
+        rows:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Point"
+        buckets:
+          type: "array"
+          description: "Aggregated buckets, oldest first (only with bucket_min and agg)"
+          items:
+            type: "object"
+            properties:
+              ts:
+                type: "integer"
+                format: "int64"
+                description: "Bucket start, epoch ms"
+              start:
+                type: "string"
+                format: "date-time"
+              values:
+                type: "object"
+                propertyNames:
+                  type: "string"
+                  pattern: "^d[1-8]$"
+                additionalProperties:
+                  oneOf:
+                    - type: "number"
+                    - type: "null"
+            required: ["ts", "start", "values"]
+            additionalProperties: false
+        lastSeq:
+          type: "integer"
+          format: "int64"
+        thresholds:
+          type: "object"
+          description: "Timeline charts only: threshold of each shown field (channel thresholds, default 0.5)"
+          additionalProperties:
+            type: "number"
+          propertyNames:
+            type: "string"
+            pattern: "^d[1-8]$"
+        location:
+          type: "array"
+          items:
+            type: "number"
+          minItems: 2
+          maxItems: 2
+          description: "Location tiles only: the channel location [lng, lat]; absent when unset"
+        photo:
+          type: "string"
+          description: "Photo tiles only: the channel photo link as stored; absent when unset"
+      required: ["lastSeq"]
+      additionalProperties: false
+    ImportBatch:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        channel:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        filename:
+          type: "string"
+        state:
+          type: "string"
+          enum: ["preview", "committed", "rolled_back"]
+        rows:
+          type: "integer"
+          format: "int64"
+          description: "Data rows in the file while a preview; rows stored once committed"
+        dialect:
+          type: "string"
+          description: "ambient-2016, ambient-2017, ambient-2024 or tomoshibi"
+        zone:
+          type: "string"
+          description: "IANA zone used for zone-less timestamps"
+        fields:
+          type: "array"
+          description: "Header names of d1..d8 (offered as field names)"
+          items:
+            type: "string"
+        preview:
+          type: "array"
+          description: "First rows of the file (seq 0) while a preview"
+          items:
+            "$ref": "#/components/schemas/Point"
+        errors:
+          type: "array"
+          description: "Rows that cannot be read (at most 20 listed)"
+          items:
+            type: "object"
+            properties:
+              line:
+                type: "integer"
+              message:
+                type: "string"
+            required: ["message"]
+            additionalProperties: false
+        errorCount:
+          type: "integer"
+        skipped:
+          type: "integer"
+          format: "int64"
+          description: "Rows not stored at commit because an identical row exists"
+        warnings:
+          type: "array"
+          description: "Notes on a preview in the caller's language, e.g. rows older than the channel's retention, which the nightly run deletes"
+          items:
+            type: "string"
+        created:
+          type: "string"
+          format: "date-time"
+      required: ["id", "channel", "filename", "state", "rows", "created"]
+      additionalProperties: false
+    Board:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        owner:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        ownerName:
+          type: "string"
+        channel:
+          oneOf:
+            - type: "integer"
+              format: "int64"
+              minimum: 1
+            - type: "null"
+        name:
+          type: "string"
+          maxLength: 80
+        description:
+          type: "string"
+          maxLength: 256
+        visibility:
+          type: "string"
+          enum: ["private", "members", "public"]
+        background:
+          type: "string"
+        chartHeight:
+          type: "integer"
+          minimum: 2
+        firstTime:
+          type: "boolean"
+        charts:
+          type: "integer"
+        score:
+          type: "integer"
+          format: "int64"
+        created:
+          type: "string"
+          format: "date-time"
+        modified:
+          type: "string"
+          format: "date-time"
+        editable:
+          type: "boolean"
+          description: "The caller may edit this board"
+      required: ["id", "owner", "name", "description", "visibility", "chartHeight", "charts", "created", "modified", "editable"]
+      additionalProperties: false
+    BoardInput:
+      type: "object"
+      properties:
+        channel:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 80
+        description:
+          type: "string"
+          maxLength: 256
+        visibility:
+          type: "string"
+          enum: ["private", "members", "public"]
+        background:
+          type: "string"
+          maxLength: 2048
+          description: "https image URL or \"\""
+        chartHeight:
+          type: "integer"
+          minimum: 2
+          maximum: 24
+      additionalProperties: false
+    Layout:
+      type: "object"
+      properties:
+        chartHeight:
+          type: "integer"
+          minimum: 2
+          maximum: 24
+        tiles:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              chart:
+                type: "integer"
+                format: "int64"
+                minimum: 1
+              left:
+                type: "integer"
+                minimum: 0
+                maximum: 10
+              top:
+                type: "integer"
+                minimum: 0
+                maximum: 1000
+              width:
+                type: "integer"
+                minimum: 2
+                maximum: 12
+            required: ["chart", "left", "top", "width"]
+            additionalProperties: false
+      additionalProperties: false
+    GalleryPage:
+      type: "object"
+      properties:
+        page:
+          type: "integer"
+        perPage:
+          type: "integer"
+        total:
+          type: "integer"
+          format: "int64"
+        boards:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              id:
+                type: "integer"
+                format: "int64"
+                minimum: 1
+              name:
+                type: "string"
+              excerpt:
+                type: "string"
+              ownerName:
+                type: "string"
+              photo:
+                type: "string"
+              score:
+                type: "integer"
+                format: "int64"
+            required: ["id", "name"]
+            additionalProperties: false
+      required: ["page", "perPage", "total", "boards"]
+      additionalProperties: false
+    BoardShare:
+      type: "object"
+      properties:
+        board:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        visibility:
+          type: "string"
+          enum: ["private", "members", "public"]
+        viewToken:
+          description: "Board-scoped read token of a public board for /api/v2 reads in place of the channels' read keys (S-07); null otherwise"
+          oneOf:
+            - type: "string"
+              pattern: "^[0-9a-f]{16}$"
+            - type: "null"
+        anonymous:
+          type: "boolean"
+          description: "Anyone with the link can read the board now (public, public.boards on, no intranet mode)"
+        listed:
+          type: "boolean"
+          description: "The board is listed in the gallery now (public and public.gallery on)"
+      required: ["board", "visibility", "viewToken", "anonymous", "listed"]
+      additionalProperties: false
+    BoardShareInput:
+      type: "object"
+      properties:
+        visibility:
+          type: "string"
+          enum: ["private", "members", "public"]
+      required: ["visibility"]
+      additionalProperties: false
+    Chart:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        board:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        channel:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        channelMissing:
+          type: "boolean"
+          description: "The channel was deleted (\"no channel\" state)"
+        channelName:
+          type: "string"
+          maxLength: 80
+          description: "Name of the chart's channel (absent when channelMissing); viewers need it for labels"
+        fields:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Field"
+          minItems: 8
+          maxItems: 8
+          description: "Names and colours of the channel's fields d1..d8 (absent when channelMissing); never keys or other channel settings (DESIGN 11.6)"
+        infotype:
+          type: "string"
+          enum: ["data", "loc", "photo"]
+        type:
+          type: "string"
+          enum: ["line", "smooth", "column", "stackedcolumn", "scatter", "map", "timeline", "gauge", "bar", "list", "state", "boxplot", "number"]
+        name:
+          type: "string"
+          maxLength: 32
+        left:
+          type: "integer"
+        top:
+          type: "integer"
+        width:
+          type: "integer"
+        options:
+          "$ref": "#/components/schemas/ChartOptions"
+        created:
+          type: "string"
+          format: "date-time"
+        modified:
+          type: "string"
+          format: "date-time"
+      required: ["id", "board", "channel", "infotype", "type", "name", "left", "top", "width", "options"]
+      additionalProperties: false
+    ChartOptions:
+      type: "object"
+      description: "Superset of type options as stored (SPEC 2.7): d1..d8 (\"none\" | \"0\" | \"1\"), n, datepick, calc, calcrange, v0Min..v1Max, v0log, v1log, GMin..RMax, opacity, zindex (and the legacy size). Numbers, numeric strings, \"\" and null are accepted interchangeably on input; other members are refused. Stored form: d1..d8 strings; n, the axis bounds and the zones numbers or \"\" when blank; calcrange \"none\" or minutes; datepick, v0log and v1log booleans; opacity and zindex strings (numeric text or \"\")."
+      additionalProperties: true
+    ChartInput:
+      type: "object"
+      properties:
+        channel:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        infotype:
+          type: "string"
+          enum: ["data", "loc", "photo"]
+          description: "Creation only"
+        type:
+          type: "string"
+          description: "Chart type of a data tile: line, smooth, column, stackedcolumn, scatter, map, timeline, gauge, bar, list, state, boxplot or number (default line). loc and photo tiles have none: leave it out (it may repeat the infotype); the default is stored."
+        name:
+          type: "string"
+          maxLength: 32
+        left:
+          type: "integer"
+          minimum: 0
+          maximum: 10
+        top:
+          type: "integer"
+          minimum: 0
+          maximum: 1000
+        width:
+          type: "integer"
+          minimum: 2
+          maximum: 12
+        options:
+          "$ref": "#/components/schemas/ChartOptions"
+      additionalProperties: false
+    KioskLink:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        board:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        label:
+          type: "string"
+        created:
+          type: "string"
+          format: "date-time"
+        expires:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+        revoked:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+      required: ["id", "board", "label", "created"]
+      additionalProperties: false
+    KioskLinkInput:
+      type: "object"
+      properties:
+        label:
+          type: "string"
+          maxLength: 80
+        expires:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+      additionalProperties: false
+    KioskLinkCreated:
+      type: "object"
+      properties:
+        link:
+          "$ref": "#/components/schemas/KioskLink"
+        url:
+          type: "string"
+          description: "Shown once: /k/<token>, prefixed with server.public_url when set (the client completes a path with its own origin)"
+      required: ["link", "url"]
+      additionalProperties: false
+    AliveMonitor:
+      type: "object"
+      properties:
+        channel:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        minutes:
+          type: "integer"
+          minimum: 1
+          maximum: 10080
+        notify:
+          oneOf:
+            - type: "integer"
+              format: "int64"
+              minimum: 1
+            - type: "null"
+        active:
+          type: "boolean"
+        notified:
+          type: "boolean"
+        lastPost:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+      required: ["channel", "minutes", "active", "notified"]
+      additionalProperties: false
+    AliveMonitorInput:
+      type: "object"
+      properties:
+        minutes:
+          oneOf:
+            - type: "integer"
+            - type: "string"
+              pattern: "^[0-9]+$"
+        notify:
+          oneOf:
+            - type: "integer"
+              format: "int64"
+              minimum: 1
+            - type: "string"
+              pattern: "^[0-9]*$"
+            - type: "null"
+        active:
+          oneOf:
+            - type: "boolean"
+            - type: "string"
+              enum: ["true", "false"]
+      additionalProperties: false
+    DataMonitor:
+      type: "object"
+      properties:
+        index:
+          type: "integer"
+        field:
+          type: "string"
+          pattern: "^d[1-8]$"
+        num:
+          type: "integer"
+          minimum: 1
+          maximum: 10
+        calc:
+          type: "string"
+          enum: ["avg", "min", "max", "sum"]
+        eval:
+          type: "string"
+          enum: ["lt", "gt", "le", "ge", "eq", "ne", "in", "out"]
+        val1:
+          type: "number"
+        val2:
+          type: "number"
+        notify:
+          oneOf:
+            - type: "integer"
+              format: "int64"
+              minimum: 1
+            - type: "null"
+        active:
+          type: "boolean"
+        notified:
+          type: "boolean"
+      required: ["index", "field", "num", "calc", "eval", "val1", "val2", "active", "notified"]
+      additionalProperties: false
+    DataMonitorInput:
+      type: "object"
+      properties:
+        field:
+          type: "string"
+          pattern: "^d[1-8]$"
+        num:
+          oneOf:
+            - type: "integer"
+            - type: "string"
+        calc:
+          type: "string"
+          enum: ["avg", "average", "min", "max", "sum"]
+        eval:
+          type: "string"
+          enum: ["lt", "gt", "le", "ge", "eq", "ne", "in", "out"]
+        val1:
+          oneOf:
+            - type: "number"
+            - type: "string"
+        val2:
+          oneOf:
+            - type: "number"
+            - type: "string"
+        notify:
+          oneOf:
+            - type: "integer"
+              format: "int64"
+              minimum: 1
+            - type: "string"
+            - type: "null"
+        active:
+          oneOf:
+            - type: "boolean"
+            - type: "string"
+              enum: ["true", "false"]
+      additionalProperties: false
+    ChannelMonitors:
+      type: "object"
+      properties:
+        channel:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        name:
+          type: "string"
+        fields:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Field"
+          minItems: 8
+          maxItems: 8
+        lastPost:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+        alive:
+          oneOf:
+            - "$ref": "#/components/schemas/AliveMonitor"
+            - type: "null"
+        data:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/DataMonitor"
+      required: ["channel", "name", "fields", "lastPost", "alive", "data"]
+      additionalProperties: false
+    NotifyTarget:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        name:
+          type: "string"
+          maxLength: 32
+        service:
+          type: "string"
+          enum: ["slack", "webhook", "email", "line", "LINE"]
+        preset:
+          type: "string"
+          enum: ["generic", "discord", "teams", "ntfy"]
+        paramMasked:
+          type: "string"
+          description: "Never the full secret"
+        usable:
+          type: "boolean"
+          description: "false for imported LINE Notify targets"
+        problem:
+          type: "string"
+          enum: ["discontinued", "unreadable", "smtp_off"]
+          description: "Why the target cannot deliver: LINE Notify ended; the stored parameters cannot be decrypted (the instance secret changed); e-mail is not configured"
+        created:
+          type: "string"
+          format: "date-time"
+      required: ["id", "name", "service", "paramMasked", "usable", "created"]
+      additionalProperties: false
+    NotifyTargetInput:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 32
+        service:
+          type: "string"
+          enum: ["slack", "webhook", "email", "line"]
+        preset:
+          type: "string"
+          enum: ["generic", "discord", "teams", "ntfy"]
+        param:
+          type: "string"
+          maxLength: 2048
+        recipient:
+          type: "string"
+          maxLength: 128
+          description: "line: recipient id (user, group or room)"
+        secret:
+          type: "string"
+          maxLength: 256
+          description: "webhook with preset generic: key of the HMAC-SHA256 signature header X-Tomoshibi-Signature"
+      required: ["service", "param"]
+      additionalProperties: false
+    NotifyTargetPatch:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 32
+        preset:
+          type: "string"
+          enum: ["generic", "discord", "teams", "ntfy"]
+        param:
+          type: "string"
+          maxLength: 2048
+        recipient:
+          type: "string"
+          maxLength: 128
+        secret:
+          type: "string"
+          maxLength: 256
+      additionalProperties: false
+    DeliveryResult:
+      type: "object"
+      properties:
+        ok:
+          type: "boolean"
+        status:
+          type: "integer"
+          description: "Remote HTTP status, 0 if none"
+        detail:
+          type: "string"
+      required: ["ok"]
+      additionalProperties: false
+    DeliveryLogEntry:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        kind:
+          type: "string"
+        state:
+          type: "string"
+          enum: ["pending", "sent", "failed"]
+        attempts:
+          type: "integer"
+        lastError:
+          type: "string"
+        created:
+          type: "string"
+          format: "date-time"
+        sentAt:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+      required: ["id", "kind", "state", "attempts", "created"]
+      additionalProperties: false
+    AdminUser:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        email:
+          type: "string"
+          format: "email"
+        name:
+          type: "string"
+        role:
+          type: "string"
+          enum: ["admin", "member", "viewer"]
+        state:
+          type: "string"
+          enum: ["pending", "active", "disabled"]
+        channels:
+          type: "integer"
+        hasUserKey:
+          type: "boolean"
+        hasPassword:
+          type: "boolean"
+          description: "false: the account cannot log in until a reset link is used"
+        paid:
+          type: "boolean"
+        quotas:
+          type: "object"
+          properties:
+            maxCh:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                - type: "null"
+            maxBd:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                - type: "null"
+            maxNtf:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                - type: "null"
+          additionalProperties: false
+        created:
+          type: "string"
+          format: "date-time"
+        lastLogin:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+      required: ["id", "email", "name", "role", "state", "channels", "hasUserKey", "created"]
+      additionalProperties: false
+    AdminUserPage:
+      type: "object"
+      properties:
+        page:
+          type: "integer"
+        perPage:
+          type: "integer"
+        total:
+          type: "integer"
+          format: "int64"
+        users:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/AdminUser"
+      required: ["page", "perPage", "total", "users"]
+      additionalProperties: false
+    AdminUserCreate:
+      type: "object"
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+        email:
+          type: "string"
+          format: "email"
+        name:
+          type: "string"
+          maxLength: 32
+        password:
+          type: "string"
+          minLength: 8
+          description: "At least auth.password_min (8)"
+        role:
+          type: "string"
+          enum: ["admin", "member", "viewer"]
+        userKey:
+          type: "string"
+          pattern: "^[A-Za-z0-9_-]{8,48}$"
+          description: "Import an existing user key"
+      required: ["email"]
+      additionalProperties: false
+    AdminUserPatch:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          maxLength: 32
+        role:
+          type: "string"
+          enum: ["admin", "member", "viewer"]
+        state:
+          type: "string"
+          enum: ["active", "disabled"]
+        userKey:
+          type: "string"
+          pattern: "^[A-Za-z0-9_-]{8,48}$"
+        quotas:
+          type: "object"
+          properties:
+            maxCh:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                  minimum: 0
+                - type: "null"
+            maxBd:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                  minimum: 0
+                - type: "null"
+            maxNtf:
+              oneOf:
+                - type: "integer"
+                  format: "int64"
+                  minimum: 0
+                - type: "null"
+          additionalProperties: false
+      additionalProperties: false
+    InviteInput:
+      type: "object"
+      properties:
+        email:
+          type: "string"
+          format: "email"
+        role:
+          type: "string"
+          enum: ["admin", "member", "viewer"]
+      required: ["email"]
+      additionalProperties: false
+    Link:
+      type: "object"
+      properties:
+        url:
+          type: "string"
+        expires:
+          type: "string"
+          format: "date-time"
+        mailed:
+          type: "boolean"
+      required: ["url", "expires", "mailed"]
+      additionalProperties: false
+    SettingView:
+      type: "object"
+      properties:
+        key:
+          type: "string"
+        tier:
+          type: "string"
+          enum: ["runtime", "bootstrap"]
+          description: "runtime: editable here unless pinned; bootstrap: set at start-up (flags, environment, tomoshibi.toml), read-only"
+        value:
+          type: ["boolean", "integer", "string"]
+          description: "Current value; \"\" for a secret setting"
+        default:
+          type: ["boolean", "integer", "string"]
+        kind:
+          type: "string"
+          enum: ["bool", "int", "string", "enum"]
+        enum:
+          type: "array"
+          items:
+            type: "string"
+        min:
+          type: "integer"
+          format: "int64"
+        max:
+          type: "integer"
+          format: "int64"
+        scope:
+          type: "string"
+          enum: ["channel", "user"]
+          description: "A per-channel or per-user override exists"
+        pinned:
+          type: "boolean"
+          description: "Set at start-up (tomoshibi.toml, the environment or a flag); read-only. Always true for bootstrap values"
+        secret:
+          type: "boolean"
+          description: "Never shown after being set; stored encrypted"
+        stored:
+          type: "boolean"
+          description: "A value is stored (otherwise the default applies)"
+        strict:
+          type: ["boolean", "integer", "string", "null"]
+        doc:
+          type: "string"
+        spec:
+          type: "string"
+        source:
+          "$ref": "#/components/schemas/SettingSource"
+      required: ["key", "tier", "value", "default", "kind", "pinned", "stored"]
+      additionalProperties: false
+    SettingSource:
+      type: "object"
+      description: "Where the value of a setting came from"
+      properties:
+        kind:
+          type: "string"
+          enum: ["default", "database", "file", "env", "flag"]
+          description: "default; database: stored from this page; file: tomoshibi.toml; env: environment variable; flag: command-line flag"
+        name:
+          type: "string"
+          description: "file: its path; env: the variable (TOMOSHIBI_...); flag: the flag (--...)"
+        line:
+          type: "integer"
+          minimum: 1
+          description: "file: the line of the key"
+      required: ["kind"]
+      additionalProperties: false
+    AdminChannelPage:
+      type: "object"
+      properties:
+        page:
+          type: "integer"
+        perPage:
+          type: "integer"
+        total:
+          type: "integer"
+          format: "int64"
+        channels:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              id:
+                type: "integer"
+                format: "int64"
+                minimum: 1
+              owner:
+                type: "integer"
+                format: "int64"
+                minimum: 1
+              ownerEmail:
+                type: "string"
+              name:
+                type: "string"
+              lastPost:
+                oneOf:
+                  - type: "string"
+                    format: "date-time"
+                  - type: "null"
+              dataPerDay:
+                type: "integer"
+                format: "int64"
+              points:
+                type: "integer"
+                format: "int64"
+            required: ["id", "owner", "name"]
+            additionalProperties: false
+      required: ["page", "perPage", "total", "channels"]
+      additionalProperties: false
+    ChannelManifest:
+      type: "object"
+      description: "Either channels or manifest. Each channel is imported on its own; an owner that does not exist is created as an active account without a password."
+      properties:
+        manifest:
+          type: "string"
+          description: "Text of a manifest file in the command line's format: CSV with a header row (ch, owner, writeKey, readKey, name, d1..d8, devkeys) or a JSON array"
+        channels:
+          type: "array"
+          minItems: 1
+          items:
+            type: "object"
+            properties:
+              id:
+                type: "integer"
+                minimum: 1
+                maximum: 2147483647
+              owner:
+                type: "string"
+                description: "Owner e-mail (created when missing)"
+              writeKey:
+                type: "string"
+                maxLength: 17
+              readKey:
+                type: "string"
+                maxLength: 17
+              name:
+                type: "string"
+                maxLength: 80
+              fields:
+                type: "array"
+                items:
+                  type: "string"
+                  maxLength: 80
+                maxItems: 8
+              deviceKeys:
+                type: "array"
+                items:
+                  type: "string"
+                  maxLength: 20
+              userKey:
+                type: "string"
+                pattern: "^[A-Za-z0-9_-]{8,48}$"
+                description: "The owner's user key; set only when the owner has none"
+            required: ["id", "owner", "writeKey"]
+            additionalProperties: false
+      additionalProperties: false
+    BoardManifest:
+      type: "object"
+      properties:
+        boards:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              id:
+                type: "integer"
+                format: "int64"
+                minimum: 1
+              owner:
+                type: "string"
+              channel:
+                type: "integer"
+                format: "int64"
+                minimum: 1
+              name:
+                type: "string"
+              visibility:
+                type: "string"
+                enum: ["private", "members", "public"]
+              chartHeight:
+                type: "integer"
+                minimum: 2
+              charts:
+                type: "array"
+                items:
+                  type: "object"
+                  properties:
+                    id:
+                      type: "integer"
+                      format: "int64"
+                      minimum: 1
+                    channel:
+                      type: "integer"
+                      format: "int64"
+                      minimum: 1
+                    infotype:
+                      type: "string"
+                      enum: ["data", "loc", "photo"]
+                    type:
+                      type: "string"
+                    name:
+                      type: "string"
+                    left:
+                      type: "integer"
+                    top:
+                      type: "integer"
+                    width:
+                      type: "integer"
+                    options:
+                      "$ref": "#/components/schemas/ChartOptions"
+                  required: ["id", "channel", "infotype"]
+                  additionalProperties: false
+            required: ["id", "owner"]
+            additionalProperties: false
+      required: ["boards"]
+      additionalProperties: false
+    ImportReport:
+      type: "object"
+      properties:
+        items:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              kind:
+                type: "string"
+                enum: ["channel", "board", "chart", "user"]
+              id:
+                type: "integer"
+                format: "int64"
+                minimum: 1
+              result:
+                type: "string"
+                enum: ["created", "updated", "rejected"]
+              message:
+                type: "string"
+              warnings:
+                type: "array"
+                items:
+                  type: "string"
+            required: ["kind", "id", "result"]
+            additionalProperties: false
+      required: ["items"]
+      additionalProperties: false
+    SystemInfo:
+      type: "object"
+      properties:
+        version:
+          type: "string"
+        goVersion:
+          type: "string"
+        schema:
+          type: "integer"
+        databaseBytes:
+          type: "integer"
+          format: "int64"
+        points:
+          type: "integer"
+          format: "int64"
+        channels:
+          type: "integer"
+          format: "int64"
+        users:
+          type: "integer"
+          format: "int64"
+        boards:
+          type: "integer"
+          format: "int64"
+        dataDir:
+          type: "string"
+        dataDirBytes:
+          type: "integer"
+          format: "int64"
+          description: "Bytes of all files in the data directory (database, backups, uploads)"
+        backupDir:
+          type: "string"
+        started:
+          type: "string"
+          format: "date-time"
+        uptimeSeconds:
+          type: "integer"
+          format: "int64"
+        freeBytes:
+          type: "integer"
+          format: "int64"
+        listeners:
+          type: "array"
+          items:
+            type: "string"
+        tls:
+          type: "string"
+        lastBackup:
+          oneOf:
+            - type: "string"
+              format: "date-time"
+            - type: "null"
+        clockSkewWarning:
+          type: "boolean"
+        publicUrlWarning:
+          type: "boolean"
+          description: "server.public_url is unset while the server listens on an address other hosts can reach"
+        backupWarnings:
+          type: "array"
+          description: "insufficient_space: the last backup was refused because the backup directory's volume had less free space than the database plus storage.min_free_bytes (until a backup succeeds); future_backup: a scheduled backup's name is dated after now and the schedule ignores it"
+          items:
+            type: "string"
+            enum: ["insufficient_space", "future_backup"]
+        retentionWarnings:
+          type: "array"
+          description: "clock_hold: deleting old data waits because now is more than 48 hours after the last check the pruner trusted (a long stop or sleep, or a wrong clock), until the server has run 48 hours (time asleep not counted; a restart starts over) without the clock jumping by more than 48 hours; backup_hold: deleting old data waits for a scheduled backup written since the last backup time; no_backup_space: the last deletion ran without such a backup, which had failed for lack of space; cutoff_limited: the cutoff of the last deletion was limited to 48 hours after the previous one's"
+          items:
+            type: "string"
+            enum: ["clock_hold", "backup_hold", "no_backup_space", "cutoff_limited"]
+      required: ["version", "schema"]
+      additionalProperties: false
+    Backup:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+        bytes:
+          type: "integer"
+          format: "int64"
+        created:
+          type: "string"
+          format: "date-time"
+        kind:
+          type: "string"
+          enum: ["scheduled", "manual", "pre-migration"]
+      required: ["name", "bytes", "created"]
+      additionalProperties: false

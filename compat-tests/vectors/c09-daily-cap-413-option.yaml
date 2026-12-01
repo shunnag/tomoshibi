@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c09-daily-cap-413-option"
+title: "compat.daily_cap_status=413 restores the pre-2021 status and body"
+spec: ["1.6", "C-08", "C.9"]
+tags: ["ingest", "limits"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+      dailyCap: 1
+  settings:
+    compat.daily_cap_status: 413
+steps:
+  - name: "first"
+    request:
+      line: "POST /api/v2/channels/70001/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"d1\":1}"
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+        Content-Length: "2"
+      body: "OK"
+  - name: "over the cap"
+    request:
+      line: "POST /api/v2/channels/70001/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"d1\":2}"
+    expect:
+      status: 413
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+      body: "Payload Too Large\n"

@@ -1,0 +1,14 @@
+Tomoshibi
+Copyright (c) 2026 shunnag
+
+Licensed under either of the MIT License (LICENSE-MIT) or the Apache License,
+Version 2.0 (LICENSE-APACHE), at your option.
+
+Tomoshibi is an independent project. It is not affiliated with, endorsed by,
+or connected to the operator of the former "Ambient" IoT service; "Ambient"
+is the name of that service and its operator. Tomoshibi contains none of the
+original service's code, text or assets (see CLEANROOM.md).
+
+This product includes third-party software; see THIRD_PARTY_NOTICES for the
+components, their licences and their notices (including the NOTICE of
+Apache ECharts).

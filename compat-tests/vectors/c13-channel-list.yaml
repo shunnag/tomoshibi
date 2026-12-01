@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c13-channel-list"
+title: "The user key lists the user's channels in owner shape ordered by id; missing or unknown user key is 403"
+spec: ["1.8", "C.13"]
+tags: ["channel"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+    - ch: 70002
+      user: 70001
+      writeKey: "b2c3d4e5f6071829"
+      readKey: "e1d2c3b4a5968778"
+      public: true
+    - ch: 70003
+      user: 70002
+      writeKey: "c3d4e5f607182930"
+      readKey: "d2c3b4a596877869"
+steps:
+  - name: "list"
+    request:
+      line: "GET /api/v2/channels/?userKey=0a1b2c3d4e5f607182 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body_prefix: "[{\"ch\":\"70001\",\"readKey\":\"f0e1d2c3b4a59687\",\"writeKey\":\"a1b2c3d4e5f60718\",\"user\":\"70001\",\"created\":\"2026-11-30T03:00:05.120Z\",\"modified\":\"2026-11-30T03:00:05.120Z\",\"lastpost\":\"1970-01-01T00:00:00.000Z\",\"charts\":0,\"dataperday\":0,\"chName\":\"\",\"chDesc\":\"\",\"d1\":{\"name\":\"\",\"color\":\"1\"},\"d2\":{\"name\":\"\",\"color\":\"2\"},\"d3\":{\"name\":\"\",\"color\":\"3\"},\"d4\":{\"name\":\"\",\"color\":\"4\"},\"d5\":{\"name\":\"\",\"color\":\"5\"},\"d6\":{\"name\":\"\",\"color\":\"6\"},\"d7\":{\"name\":\"\",\"color\":\"7\"},\"d8\":{\"name\":\"\",\"color\":\"8\"},\"public\":false,\"showlocation\":false,\"loc\":[0,0],\"photoid\":\"\",\"phototitle\":\"\",\"bd\":\""
+      body_contains: ["},{\"ch\":\"70002\",\"readKey\":\"e1d2c3b4a5968778\",\"writeKey\":\"b2c3d4e5f6071829\",\"user\":\"70001\","]
+      body_not_contains: ["\"ch\":\"70003\""]
+      body_suffix: "}]\n"
+      body_single_line: true
+      json_array_len: 2
+  - name: "missing userKey"
+    request:
+      line: "GET /api/v2/channels/ HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status: 403
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+      body: "Forbidden\n"
+  - name: "without trailing slash"
+    request:
+      line: "GET /api/v2/channels?userKey=0a1b2c3d4e5f607182 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status: 200
+      json_array_len: 2
+  - name: "unknown userKey"
+    request:
+      line: "GET /api/v2/channels/?userKey=000000000000000000 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status: 403
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+      body: "Forbidden\n"

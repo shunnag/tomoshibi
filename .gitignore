@@ -4,6 +4,16 @@
 /web/node_modules/
 /web/dist/
 node_modules/
+# Playwright output of "make e2e"
+/web/e2e/screenshots/
+/web/e2e-results/
+/web/playwright-report/
+# SPA bundle copied for go:embed by "make web" (the placeholder stays)
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
+# offline builds ("make offline-prep") and local build caches
+/vendor/
+/.cache/
 # local data
 /data/
 *.db
@@ -17,5 +27,5 @@ node_modules/
 .idea/
 .vscode/
 # research evidence must never be committed
-/OpenAmbient-archive/
+/*-archive/
 /.research/

@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c09-daily-cap-partial"
+title: "At the daily cap points are stored up to the cap, the rest dropped, and the answer is 429"
+spec: ["1.6", "C-08", "C.9"]
+tags: ["ingest", "limits"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+      dailyCap: 3
+steps:
+  - name: "two points"
+    request:
+      line: "POST /api/v2/channels/70001/dataarray HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"data\":[{\"created\":1764471600001,\"d1\":1},{\"created\":1764471600002,\"d1\":2}]}"
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+        Content-Length: "2"
+      body: "OK"
+  - name: "two more, one fits"
+    request:
+      line: "POST /api/v2/channels/70001/dataarray HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"data\":[{\"created\":1764471600003,\"d1\":3},{\"created\":1764471600004,\"d1\":4}]}"
+    expect:
+      status: 429
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+      body: "Too Many Requests\n"
+  - name: "at the cap"
+    request:
+      line: "POST /api/v2/channels/70001/data HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"d1\":5}"
+    expect:
+      status: 429
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+      body: "Too Many Requests\n"
+  - name: "read back"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=10 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "[{\"d1\":3,\"created\":\"2025-11-30T03:00:00.003Z\"},{\"d1\":2,\"created\":\"2025-11-30T03:00:00.002Z\"},{\"d1\":1,\"created\":\"2025-11-30T03:00:00.001Z\"}]\n"

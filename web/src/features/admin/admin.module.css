@@ -1,0 +1,210 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0
+ * Copyright (c) 2026 shunnag */
+.page {
+  display: grid;
+  gap: 1rem;
+}
+
+.page h1 {
+  margin: 0;
+}
+
+.subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.5rem;
+}
+
+.subnav a[aria-current="page"] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+
+.toolbar form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.toolbar label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.table thead th {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.dialog {
+  width: min(34rem, calc(100vw - 2rem));
+}
+
+.dialogTitle {
+  margin-top: 0;
+}
+
+.linkBox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.linkBox label {
+  display: grid;
+  gap: 0.2rem;
+  flex: 1 1 20rem;
+  font-weight: 600;
+}
+
+.linkBox input {
+  font-family: var(--mono, monospace);
+  font-size: 0.85rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.5rem 0.75rem;
+  align-items: start;
+}
+
+.grid > div {
+  align-content: start;
+}
+
+.grid label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.group legend {
+  font-weight: 700;
+  padding: 0 0.25rem;
+}
+
+.setting {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.setting code {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* A grid cell stretches its item: keep check boxes at the start of the row. */
+.setting input[type="checkbox"] {
+  justify-self: start;
+}
+
+.inline {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1.25rem;
+  margin: 0;
+}
+
+.factRow {
+  display: contents;
+}
+
+.facts dt {
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .table thead {
+    display: none;
+  }
+
+  .table,
+  .table tbody,
+  .table tr,
+  .table th,
+  .table td {
+    display: block;
+  }
+
+  .table tr {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .table th,
+  .table td {
+    border: none;
+    padding: 0.2rem 0;
+  }
+
+  .table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+
+  .facts {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c07-body-over-limit"
+title: "A body one byte over ingest.max_body_bytes (2 MiB) is 413 and nothing is stored"
+spec: ["I3", "I7", "T8", "C.7", "C.9"]
+tags: ["ingest", "bulk", "errors"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+steps:
+  - name: "send"
+    request:
+      line: "POST /api/v2/channels/70001/dataarray HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body_gen:
+        prefix: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"data\":["
+        item: "{\"d1\":{i}}"
+        separator: ","
+        suffix: "]}"
+        count: 10
+        pad_to: 2097153
+    expect:
+      status: 413
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+      body: "Payload Too Large\n"
+  - name: "read back"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=10 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "application/json; charset=utf-8"
+      body: "[]\n"

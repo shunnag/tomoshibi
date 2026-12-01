@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+# Synthetic data only. Owned by the orchestrator: never edit to make a test pass.
+format: "tomoshibi-vector/1"
+id: "c07-dataarray-3000-maximal"
+title: "dataarray with 3000 maximal elements (about 1.19 MB) passes the default 2 MiB body limit"
+spec: ["I3", "1.4", "C-09", "C.7"]
+tags: ["ingest", "bulk"]
+given:
+  clock: "2026-11-30T03:00:05.120Z"
+  users:
+    - id: 70001
+      email: "owner70001@example.invalid"
+      userKey: "0a1b2c3d4e5f607182"
+    - id: 70002
+      email: "other70002@example.invalid"
+      userKey: "9f8e7d6c5b4a392817"
+  channels:
+    - ch: 70001
+      user: 70001
+      writeKey: "a1b2c3d4e5f60718"
+      readKey: "f0e1d2c3b4a59687"
+steps:
+  - name: "send"
+    request:
+      line: "POST /api/v2/channels/70001/dataarray HTTP/1.1"
+      headers: ["Host: ambidata.io", "Content-Length: {len}", "Content-Type: application/json"]
+      body_gen:
+        prefix: "{\"writeKey\":\"a1b2c3d4e5f60718\",\"data\":["
+        item: "{\"created\":\"2026-11-30T03:00:00.000Z\",\"d1\":\"-1.2345678901234567e+300\",\"d2\":\"-1.2345678901234567e+300\",\"d3\":\"-1.2345678901234567e+300\",\"d4\":\"-1.2345678901234567e+300\",\"d5\":\"-1.2345678901234567e+300\",\"d6\":\"-1.2345678901234567e+300\",\"d7\":\"-1.2345678901234567e+300\",\"d8\":\"-1.2345678901234567e+300\",\"lat\":\"-89.12345678901234\",\"lng\":\"-179.1234567890123\",\"cmnt\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}"
+        separator: ","
+        suffix: "]}"
+        count: 3000
+    expect:
+      status_line: "HTTP/1.1 200 OK"
+      headers:
+        Content-Type: "text/plain; charset=utf-8"
+        Content-Length: "2"
+      body: "OK"
+  - name: "count"
+    request:
+      line: "GET /api/v2/channels/70001/data?readKey=f0e1d2c3b4a59687&n=3000 HTTP/1.1"
+      headers: ["Host: ambidata.io"]
+    expect:
+      status: 200
+      json_array_len: 3000

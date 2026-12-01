@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# golangci-lint v2 configuration (version pinned in docs/adr/0002-toolchain.md).
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: standard
+  enable:
+    - misspell
+    - unconvert
+  settings:
+    errcheck:
+      # Writing CLI output: a failed write to stdout/stderr has no remedy.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+  exclusions:
+    paths:
+      - vendor
+      - web
+formatters:
+  enable:
+    - gofmt

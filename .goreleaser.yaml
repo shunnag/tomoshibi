@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# GoReleaser configuration (DESIGN 16.3, 20): binaries for linux amd64/arm64/armv7,
+# windows amd64 and macOS arm64/amd64 (CGO_ENABLED=0, web UI embedded), archives
+# with the licence files and README (Linux archives also carry the systemd
+# unit), and a SHA-256 checksum file. The container image is built by
+# .github/workflows/release.yml with docker buildx, not here. SBOM, signatures
+# and .deb packages are later work (docs/ROADMAP.md).
+#
+#   goreleaser check
+#   goreleaser release --snapshot --clean    # local test build into dist/
+#
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+
+version: 2
+
+project_name: tomoshibi
+
+before:
+  hooks:
+    # Build the SPA and copy it to internal/webui/dist for go:embed.
+    - make web
+
+builds:
+  - id: linux
+    main: ./cmd/tomoshibi
+    binary: tomoshibi
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+      - arm
+    goarm:
+      - "7"
+  - id: desktop
+    main: ./cmd/tomoshibi
+    binary: tomoshibi
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos:
+      - windows
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
+
+archives:
+  - id: linux
+    ids:
+      - linux
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}"
+    wrap_in_directory: true
+    files:
+      - LICENSE-MIT
+      - LICENSE-APACHE
+      - NOTICE
+      - THIRD_PARTY_NOTICES
+      - README.md
+      - src: deploy/systemd/tomoshibi.service
+        strip_parent: true
+  - id: desktop
+    ids:
+      - desktop
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: true
+    files:
+      - LICENSE-MIT
+      - LICENSE-APACHE
+      - NOTICE
+      - THIRD_PARTY_NOTICES
+      - README.md
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^ci:"
+
+release:
+  github:
+    owner: shunnag
+    name: tomoshibi
+  # A draft: the maintainers complete the mandatory release-note sections
+  # (DESIGN 17.2, 20) before publishing.
+  draft: true
+  prerelease: auto
+  name_template: "Tomoshibi {{ .Version }}"
+  header: |
+    ## 互換性 / Compatibility
+
+    (to be written before publishing)
+
+    ## 運用者の対応 / Operator action required
+
+    (to be written before publishing)

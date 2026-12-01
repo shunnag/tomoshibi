@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Copyright (c) 2026 shunnag
+#
+# HTTPS の追加設定 (Let's Encrypt の証明書を自動で取得・更新) / HTTPS overlay
+# (certificates from Let's Encrypt, obtained and renewed automatically).
+# 手順 / guide: docs/ja/quickstart-vps.md
+#
+#   cd deploy/compose
+#   cp .env.example .env    # TOMOSHIBI_DOMAIN と TOMOSHIBI_EMAIL を書きます / set both
+#   docker compose -f compose.yaml -f compose.https.yaml up -d --build
+#
+# 80 番ポートは閉じないでください。デバイスは今までどおり 80 番に平文の HTTP で
+# 送信します。Let's Encrypt は 443 番 (TLS-ALPN-01) か 80 番 (HTTP-01) でドメインを
+# 確かめます。
+# Keep port 80 open: devices keep sending plain HTTP to it (/api/v2 is never
+# redirected). Let's Encrypt validates the domain through 443 (TLS-ALPN-01)
+# or 80 (HTTP-01).
+
+services:
+  tomoshibi:
+    ports:
+      # compose.yaml の "80:8080" に加えて、443 -> コンテナの 8443 (HTTPS)。
+      # In addition to "80:8080" of compose.yaml: host 443 -> container 8443 (HTTPS).
+      - "443:8443"
+    environment:
+      # Let's Encrypt (ACME) で証明書を取ります / certificates from Let's Encrypt (ACME).
+      TOMOSHIBI_TLS_MODE: acme
+      # .env の TOMOSHIBI_DOMAIN と TOMOSHIBI_EMAIL を使います (複数のドメインは "," で区切ります)。
+      # TOMOSHIBI_DOMAIN and TOMOSHIBI_EMAIL of .env (several domains: comma-separated).
+      TOMOSHIBI_TLS_DOMAINS: ${TOMOSHIBI_DOMAIN}
+      TOMOSHIBI_TLS_EMAIL: ${TOMOSHIBI_EMAIL}
+      # コンテナの中の HTTPS のポート / HTTPS port inside the container.
+      TOMOSHIBI_HTTP_TLS_LISTEN: ":8443"
