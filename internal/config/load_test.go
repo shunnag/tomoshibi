@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // writeFile writes a tomoshibi.toml into dir and returns its path.
@@ -314,6 +316,27 @@ func TestWriteEffective(t *testing.T) {
 	_ = WriteEffective(&b, l)
 	if !strings.Contains(b.String(), "# Configuration file: none (") {
 		t.Error("missing default file not reported")
+	}
+	// A Windows path is printed as a TOML basic string with its backslashes
+	// escaped, and the output reads it back unchanged.
+	win := `C:\tomoshibi\data`
+	l = mustLoad(t, LoadOptions{Environ: []string{"TOMOSHIBI_STORAGE_DATA_DIR=" + win}})
+	b.Reset()
+	if err := WriteEffective(&b, l); err != nil {
+		t.Fatal(err)
+	}
+	if want := `data_dir = "C:\\tomoshibi\\data" # environment variable TOMOSHIBI_STORAGE_DATA_DIR`; !strings.Contains(b.String(), want) {
+		t.Errorf("output lacks %q:\n%s", want, b.String())
+	}
+	var doc struct {
+		Storage struct {
+			DataDir string `toml:"data_dir"`
+		} `toml:"storage"`
+	}
+	if err := toml.Unmarshal([]byte(b.String()), &doc); err != nil {
+		t.Errorf("the output is not a TOML document: %v", err)
+	} else if doc.Storage.DataDir != win {
+		t.Errorf("data_dir reads back as %q, want %q", doc.Storage.DataDir, win)
 	}
 }
 

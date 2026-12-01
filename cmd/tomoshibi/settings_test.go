@@ -11,9 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/shunnag/tomoshibi/internal/config"
 	"github.com/shunnag/tomoshibi/internal/wire"
@@ -61,7 +64,9 @@ func TestConfigShow(t *testing.T) {
 	file := filepath.Join(dir, config.FileName)
 	for _, want := range []string{
 		"# Configuration file: " + file,
-		"data_dir = \"" + dir + "\" # environment variable TOMOSHIBI_STORAGE_DATA_DIR",
+		// A TOML basic string, as the command quotes it: the backslashes of
+		// a Windows path are escaped.
+		"data_dir = " + strconv.Quote(dir) + " # environment variable TOMOSHIBI_STORAGE_DATA_DIR",
 		"listen = [\":9000\"] # flag --listen",
 		"max_connections = 99 # " + file + " line 2",
 		"idle_timeout_s = 40 # environment variable TOMOSHIBI_HTTP_IDLE_TIMEOUT_S",
@@ -74,6 +79,17 @@ func TestConfigShow(t *testing.T) {
 	}
 	if strings.Contains(out, "pw-secret") || strings.Contains(errOut, "pw-secret") {
 		t.Fatal("secret printed")
+	}
+	// The output is a TOML document that reads the data directory back.
+	var doc struct {
+		Storage struct {
+			DataDir string `toml:"data_dir"`
+		} `toml:"storage"`
+	}
+	if err := toml.Unmarshal([]byte(out), &doc); err != nil {
+		t.Errorf("the output is not a TOML document: %v", err)
+	} else if doc.Storage.DataDir != dir {
+		t.Errorf("data_dir reads back as %q, want %q", doc.Storage.DataDir, dir)
 	}
 	if !strings.Contains(errOut, "TOMOSHIBI_NOPE") || !strings.Contains(errOut, "注意:") || !strings.Contains(errOut, "warning:") {
 		t.Errorf("unknown variable not reported: %s", errOut)
