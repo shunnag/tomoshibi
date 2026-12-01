@@ -7,6 +7,8 @@ Thank you for helping. 日本語でも英語でも構いません。
 
 - Read [CLEANROOM.md](CLEANROOM.md) first. Work from the specification and this repository only; never
   copy text, code or assets of the original service. Use synthetic ids, keys and addresses in tests.
+- References such as "SPEC 1.7", "SPEC C-34" or "SPEC T7" in code and documents point to the behaviour specification
+  [docs/spec/SPEC.md](docs/spec/SPEC.md); "DESIGN 11.2" points to the original design record [docs/design/DESIGN.md](docs/design/DESIGN.md).
 - Every source file starts with the SPDX header `SPDX-License-Identifier: MIT OR Apache-2.0` and the
   copyright line `Copyright (c) 2026 shunnag` (JSON files are exempt). Contributions are accepted under
   the same dual licence (MIT OR Apache-2.0).
