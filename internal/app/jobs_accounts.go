@@ -26,7 +26,7 @@ const reapEvery = time.Hour
 // is not detected.
 func (j *jobs) reapSignupsIfDue(ctx context.Context, now time.Time, up, drift time.Duration) {
 	if drift.Abs() > clockJumpLimit {
-		j.reapHeld = up + auth.LinkTTL
+		j.reapHeld, j.lastReap = up+auth.LinkTTL, time.Time{} // the last purge was timed by the other clock
 		j.log.Warn("sign-ups: the purge of expired sign-ups waits a day: the system clock jumped since the previous check (check the clock and its time source)",
 			"jump", drift.Round(time.Second).String(), "now", now.UTC().Format(time.RFC3339))
 	}
