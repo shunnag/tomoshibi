@@ -176,7 +176,7 @@ TOMOSHIBI_EMAIL=you@example.com
 COMPOSE_FILE=compose.yaml:compose.https.yaml
 ```
 
-- `TOMOSHIBI_IMAGE`: 公開されている Tomoshibi のイメージを使う、という指定です。この行を書かないと、サーバーの中でイメージを作ります（10 分くらいかかり、メモリが 1 GB のサーバーでは 4 節のスワップが必要です）。Tomoshibi は最初のリリースの準備中です。公開イメージがまだないときは、この行を書かずに進みます。
+- `TOMOSHIBI_IMAGE`: 公開されている Tomoshibi のイメージを使う、という指定です。この行を書かないと、サーバーの中でイメージを作ります（10 分くらいかかり、メモリが 1 GB のサーバーでは 4 節のスワップが必要です）。
 
 - `TOMOSHIBI_DOMAIN`: HTTPS の証明書を取るドメイン名です。2 節で A レコードを作った名前を書きます。
 - `TOMOSHIBI_EMAIL`: Let's Encrypt に登録する連絡先のメールアドレスです。書かなくても動きます。

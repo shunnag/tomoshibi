@@ -88,7 +88,7 @@ in [deploy/](deploy/README.md)).
 
 必要なもの / Requirements: Go 1.27, Node.js 26 (npm 11).
 
-Windows 用のバイナリも作っていますが、Windows 上ではまだ誰も動かしておらず、動作は確認していません。 / Windows builds are produced but untested at runtime: nobody has run them yet.
+Windows 用のバイナリは、GitHub の Windows 環境（windows-latest）の CI で、テストと実際の起動（送受信・バックアップ・復元）を確かめています。一般の Windows パソコンでの確認報告はまだありません。 / Windows builds are tested in CI on GitHub-hosted windows-latest (unit tests and a binary smoke test including backup and restore); no reports from regular Windows PCs yet.
 
 ```sh
 make test           # Go の検査とテスト、Web 側の lint・型検査・単体テスト / Go vet and tests, web lint, type check, unit tests
@@ -109,8 +109,8 @@ make restore-proof  # バックアップから空のデータディレクトリ�
 
 ## 状態 / Status
 
-機能はそろい、最初のリリースに向けて準備しています。デバイス向けの API は、互換性テストベクタ（`make vectors`）とクライアントの実機テスト（[compat-tests](compat-tests/README.md)）で確かめています。
-Feature complete; the first release is being prepared. The device API is checked by the compatibility
+最初のリリース v0.1.0 を公開しました。デバイス向けの API は、互換性テストベクタ（`make vectors`）とクライアントの実機テスト（[compat-tests](compat-tests/README.md)）で確かめています。
+The first release, v0.1.0, is out. The device API is checked by the compatibility
 vectors and the client lab.
 
 ## ライセンス / License

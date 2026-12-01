@@ -3,7 +3,7 @@
 
 Milestones follow DESIGN.md section 22; this file records the scope decisions made by the project
 owner and the orchestrator, and what each milestone delivered. State: M0 to M3 and the HTTPS work
-are done; the current round prepares the first release.
+are done; v0.1.0, the first release, was published on 2026-12-01.
 
 ## M0 Foundations (done)
 
