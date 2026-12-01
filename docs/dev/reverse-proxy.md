@@ -63,6 +63,15 @@ trusts the Host header, the admin system page shows a warning, and the first-run
 at an IP address literal, `localhost` or the host of `server.public_url`.
 <!-- end fix-auth -->
 
+<!-- last-auth: client prefixes -->
+The web throttles count an IPv6 client by its /64 (an IPv4 client by its full address), because one
+subscriber can take a new address of its /64 for every request. Failed logins are also counted per
+account: past about 100 failures that are not yet forgotten (a count is forgotten an hour after its
+last failure), clients that have not started a session of the account before wait, while the networks
+of the account's earlier logins and live sessions are never delayed. A proxy that forwards no
+`X-Forwarded-For` makes all its clients one network for these limits.
+<!-- end last-auth -->
+
 Only the first request of a connection is repaired. `/api/v2` replies always close the connection, so a
 proxy that keeps upstream connections open (keep-alive pools) reuses them only for web UI requests,
 which need no repair.

@@ -46,6 +46,9 @@ import (
 //     be trusted, and deleted rows are gone).
 //   - Data imports: abandoned previews and staged files are purged at the
 //     start and every hour (importer.DataImports.Sweep).
+//   - Sign-ups (last-auth): accounts that were signed up for and never
+//     activated are deleted once their activation links have expired, at
+//     the first tick and every hour (auth.Service.ReapPending).
 //
 // Times come from the app clock (a fake clock in tests); the uptime that
 // allows catching up is real time.
@@ -103,6 +106,9 @@ type jobs struct {
 	futureWarned map[string]bool // future-dated backup names already logged
 	lastUp       time.Duration   // uptime at the previous tick (0 before the first)
 	// --- end last-data ---
+	// --- last-auth ---
+	lastReap time.Time // app clock of the last purge of expired sign-ups
+	// --- end last-auth ---
 }
 
 func newJobs(a *App, backups *backup.Manager, imports *importer.DataImports) *jobs {
@@ -187,6 +193,7 @@ func (j *jobs) tick(ctx context.Context, now time.Time, up time.Duration) {
 			j.log.Warn("import directory not purged", "err", err)
 		}
 	}
+	j.reapSignupsIfDue(ctx, now) // --- last-auth ---
 }
 
 // instanceLocation is the instance time zone; an unknown name falls back

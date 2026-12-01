@@ -547,6 +547,15 @@ type Maintenance interface {
 	// --- end last-data ---
 	ReapSessions(ctx context.Context, now time.Time) (int64, error)
 	ReapTokens(ctx context.Context, now time.Time) (int64, error)
+	// --- last-auth ---
+	// ReapPendingUsers removes the accounts that were signed up for and
+	// never activated: state pending, created before createdBefore, never
+	// logged in, holding no unused token that is still valid at now, and
+	// owning nothing (no channel, board, chart, device key, notification
+	// target or import batch). Their tokens and sessions go with them. It
+	// returns how many accounts were removed.
+	ReapPendingUsers(ctx context.Context, createdBefore, now time.Time) (int64, error)
+	// --- end last-auth ---
 }
 
 // Stats summarises the database for the admin "system" page.

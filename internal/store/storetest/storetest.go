@@ -83,6 +83,9 @@ var cases = []struct {
 	{"LastArrival", testLastArrival},                     // retention clock check
 	{"SnapshotIntoEmptyFile", testSnapshotIntoEmptyFile}, // private backup snapshots
 	// --- end last-data ---
+	// --- last-auth ---
+	{"ReapPendingUsers", testReapPendingUsers}, // SPEC 2.1 activation links
+	// --- end last-auth ---
 }
 
 func ctx(t *testing.T) context.Context { return t.Context() }
