@@ -2,9 +2,18 @@
 # Copyright (c) 2026 shunnag
 #
 # CI for every push and pull request (DESIGN 20, ADR 0002).
-# Runners: GitHub-hosted ubuntu-latest and the self-hosted macOS arm64 runners
-# (label shunnag-arm64). No GitHub-hosted Windows or macOS jobs (private
-# repository billing); Windows is covered by the cross-compile check.
+# Runners: GitHub-hosted ubuntu-latest; GitHub-hosted windows-latest only while
+# the repository is public (job "windows"; while it is private, Windows is
+# covered by the cross-compile check only); and, only while the repository is
+# private and only when the repository variable ENABLE_SELF_HOSTED_MACOS is
+# "true", the self-hosted macOS arm64 runners (label shunnag-arm64).
+#
+# !!! ENABLE_SELF_HOSTED_MACOS MUST NEVER BE "true" WHILE THE REPOSITORY IS PUBLIC !!!
+# The self-hosted runners are the maintainer's own machines. In a public
+# repository anyone can open a pull request from a fork, and this workflow
+# (pull_request) would run that pull request's code on those machines. Delete
+# the variable (or set it to "false") BEFORE the repository is made public.
+#
 # Actions are pinned by commit hash.
 name: ci
 
@@ -30,8 +39,12 @@ jobs:
     name: test (${{ matrix.name }})
     strategy:
       fail-fast: false
-      # The self-hosted macOS arm64 runners are registered per repository; set the
-      # repository variable ENABLE_SELF_HOSTED_MACOS=true once one is registered here.
+      # !!! SECURITY: ENABLE_SELF_HOSTED_MACOS MUST NEVER BE "true" WHILE THE REPOSITORY IS PUBLIC. !!!
+      # It adds the maintainer's self-hosted macOS arm64 runners (label shunnag-arm64)
+      # to this matrix. In a public repository, pull requests from forks would run
+      # their code on those machines. Use it only while the repository is private
+      # and a runner is registered for it, and delete the variable (or set it to
+      # "false") before the repository is made public.
       matrix:
         include: ${{ fromJSON(vars.ENABLE_SELF_HOSTED_MACOS == 'true' && '[{"name":"ubuntu","runner":["ubuntu-latest"]},{"name":"macos-arm64","runner":["self-hosted","shunnag-arm64"]}]' || '[{"name":"ubuntu","runner":["ubuntu-latest"]}]') }}
     runs-on: ${{ matrix.runner }}
@@ -61,6 +74,8 @@ jobs:
           for _ in $(seq 1 50); do curl -fsS 127.0.0.1:18080/healthz && break; sleep 0.2; done
           curl -fsS 127.0.0.1:18080/healthz | grep -q ok
           curl -fsS 127.0.0.1:18080/ | grep -q '<div id="root">'
+      - name: smoke test of the binary as a process (backup and restore)
+        run: go run ./scripts/binsmoke -bin bin/tomoshibi
       - name: make vectors (strict; any FAIL fails the job)
         run: make vectors
       - name: make vectors-tls (every vector over TLS, self-signed, in-process)
@@ -146,6 +161,35 @@ jobs:
           cache-dependency-path: go.sum
       - name: make cross (linux/amd64, linux/arm64, linux/arm/v7, windows/amd64, darwin/arm64)
         run: make cross
+
+  windows:
+    # GitHub-hosted Windows (windows-latest), only while the repository is
+    # public (public repositories do not use the minutes budget). go test ./...
+    # (no -race: it needs cgo), then tomoshibi.exe as a process
+    # (scripts/binsmoke): serve on a temporary data directory, /healthz, one
+    # point posted through /api/v2 and read back, a backup through the admin
+    # API, "backup restore" into an empty directory and with --force. The
+    # binary embeds the stub page instead of the web UI; the ubuntu job builds
+    # the web UI.
+    if: github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - name: keep LF line ends in the checkout (vectors and test data are byte-exact)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: go test ./...
+        run: go test ./...
+      - name: go build bin/tomoshibi.exe
+        run: go build -trimpath -o bin/tomoshibi.exe ./cmd/tomoshibi
+      - name: smoke test of tomoshibi.exe (serve, healthz, ingest and read, backup, restore)
+        run: go run ./scripts/binsmoke -bin bin/tomoshibi.exe
 
   docker:
     # Build check of the container image for every release platform; nothing is

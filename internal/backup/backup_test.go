@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 	"time"
@@ -83,11 +84,11 @@ func TestCreateListOpenDelete(t *testing.T) {
 		t.Fatalf("second %+v %v", b, err)
 	}
 	fi, err := os.Stat(m.Dir())
-	if err != nil || fi.Mode().Perm() != 0o700 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o700) {
 		t.Fatalf("backup dir %v %v", fi, err)
 	}
 	path := filepath.Join(m.Dir(), a.Name)
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("archive %v %v", fi, err)
 	}
 	got := members(t, path)

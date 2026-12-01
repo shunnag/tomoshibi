@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func TestSetupCodeFile(t *testing.T) {
 	}
 	path := filepath.Join(dir, SetupCodeFile)
 	fi, err := os.Stat(path)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("setup code file: %v %v", fi, err)
 	}
 	if err := a.Close(); err != nil {
