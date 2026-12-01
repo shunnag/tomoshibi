@@ -65,7 +65,8 @@ docker network "tomoshibi-lab"  --internal, subnet 54.65.206.0/24, gateway .1
 - **HTTPS-only clients (group C).** The npm `ambient-lib` 1.0.x defaults to
   `https://ambidata.io`. The lab does **not** create a certificate for that name, not even from a
   lab-only CA (CLEANROOM.md rule 6, SPEC S-16); it uses the library's documented `host` property
-  and sets it to `http://ambidata.io`, which is exactly what the migration guide tells users to do
+  and sets it to `http://ambidata.io`: the migration guide tells users to set it to `http://`
+  followed by the Tomoshibi address, and the lab uses the name `ambidata.io` as that address
   (SPEC B.2, "JS: assign host").
 
 The lab refuses to start when another Docker network already uses `54.65.206.0/24`; it removes its
