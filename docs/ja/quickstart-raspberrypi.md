@@ -151,8 +151,6 @@ cp .env.example .env
 echo "TOMOSHIBI_IMAGE=ghcr.io/shunnag/tomoshibi:latest" >> .env
 ```
 
-> **お知らせ:** Tomoshibi は最初のリリースの準備中です。公開イメージがまだないときは、上の 2 行を実行せずに次へ進みます。Raspberry Pi の中でイメージを作るので、1 回目の起動に数十分かかります。
-
 ### 3. 起動する
 
 ```sh
@@ -202,8 +200,6 @@ tomoshibi-1  | time=... level=WARN msg="first-run setup: ..." setup_code=ABCD-EF
 4. 確かめる
 
 ### 1. 配布ファイルを手に入れる
-
-> **お知らせ:** Tomoshibi は最初のリリースの準備中です。[リリースのページ](https://github.com/shunnag/tomoshibi/releases) にまだファイルがないときは、方法 A（Docker）を使ってください。
 
 機械の種類（CPU）によって、使うファイルが変わります。次のコマンドで確かめます。
 

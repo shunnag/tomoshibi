@@ -29,6 +29,7 @@ import (
 	"github.com/shunnag/tomoshibi/internal/app"
 	"github.com/shunnag/tomoshibi/internal/auth"
 	"github.com/shunnag/tomoshibi/internal/backup"
+	"github.com/shunnag/tomoshibi/internal/store/sqlite"
 )
 
 // The restore proof (docs/ja/operations.md section 2, "make restore-proof").
@@ -274,10 +275,14 @@ func lineValue(t *testing.T, out, prefix string) string {
 }
 
 // checkRestored checks a data directory as the restore command leaves it:
-// the database and secrets.key (no lock file), the directory 0700 and the
-// files 0600, and besides them only the folders carried over from the
-// previous data by --force (carried; last-data).
-func checkRestored(t *testing.T, dir string, carried ...string) {
+// the database and secrets.key, the directory 0700 and the files 0600, and
+// besides them only the folders carried over from the previous data by
+// --force (carried; last-data). There is no lock file, except on Windows
+// where --force replaced a populated directory (replaced): the restore holds
+// the lock file of the data directory open, so it stays in place while the
+// other entries are exchanged (internal/backup/install_windows.go), and it
+// remains there, empty, as a stopped server leaves it.
+func checkRestored(t *testing.T, dir string, replaced bool, carried ...string) {
 	t.Helper()
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -311,9 +316,15 @@ func checkRestored(t *testing.T, dir string, carried ...string) {
 			t.Errorf("restored %s is not a regular file (%v)", e.Name(), fi.Mode())
 		} else if unix && fi.Mode().Perm() != 0o600 {
 			t.Errorf("restored %s has mode %v, want 0600", e.Name(), fi.Mode().Perm())
+		} else if e.Name() == sqlite.LockName && fi.Size() != 0 {
+			t.Errorf("lock file %s holds %d bytes, want none", e.Name(), fi.Size())
 		}
 	}
-	if want := []string{backup.SecretsName, backup.DatabaseName}; !slices.Equal(names, want) {
+	want := []string{backup.SecretsName, backup.DatabaseName}
+	if replaced && !unix {
+		want = append(want, sqlite.LockName)
+	}
+	if !slices.Equal(names, want) {
 		t.Errorf("restored directory holds %v, want %v", names, want)
 	}
 }
@@ -521,7 +532,7 @@ func TestRestoreProof(t *testing.T) {
 	if strings.Contains(out, previousLine) {
 		t.Fatalf("a restore into an empty directory reports previous data:\n%s", out)
 	}
-	checkRestored(t, dir)
+	checkRestored(t, dir, false)
 	if left := stages(t, dir); len(left) != 0 {
 		t.Fatalf("the restore left %v beside the data directory", left)
 	}
@@ -672,7 +683,7 @@ func TestRestoreProof(t *testing.T) {
 		if !strings.Contains(out, "Moved from the previous data: "+filepath.Join(origDir, "backups")) {
 			t.Errorf("the output does not name the carried backups:\n%s", out)
 		}
-		checkRestored(t, origDir, "backups")
+		checkRestored(t, origDir, true, "backups")
 		// --- end last-data ---
 
 		s := startProofServer(t, origDir)
@@ -711,7 +722,7 @@ func TestRestoreProof(t *testing.T) {
 			t.Fatal(err)
 		}
 		mustCLI(t, "", "backup", "restore", "--from", src, "--data", lost)
-		checkRestored(t, lost)
+		checkRestored(t, lost, false)
 		s := startProofServer(t, lost)
 		m := s.login(t, proofMemberEmail, proofMemberPass)
 		var list []proofTarget
