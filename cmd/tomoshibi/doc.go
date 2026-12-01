@@ -9,7 +9,7 @@
 //	tomoshibi version                                 print the version
 //	tomoshibi config defaults                         print every setting with its default
 //	tomoshibi config show [--config FILE] [flags]     print the effective settings and their sources
-//	tomoshibi user create ...                         offline commands, see below
+//	tomoshibi user create|password ...                offline commands, see below
 //	tomoshibi channel create|import|list ...
 //	tomoshibi device-key add ...
 //	tomoshibi export csv ...
@@ -29,11 +29,13 @@
 // so they work only while it is stopped and say so in Japanese and English
 // when it is not; on a running instance the web setup and the admin import
 // pages are the documented path. user create makes an account (argon2id
-// password from standard input, optional imported user key); channel create
-// makes a channel with a native id or imports one with its id and keys;
-// channel import does the same for a CSV or JSON manifest, all or nothing;
-// channel list prints channels with their keys; device-key add appends a
-// device key; export csv streams the CSV of SPEC 4.8.
+// password from standard input, optional imported user key); user password
+// sets a new password and ends the user's sessions and reset links (the
+// administrator's way back in); channel create makes a channel with a
+// native id or imports one with its id and keys; channel import does the
+// same for a CSV or JSON manifest, all or nothing; channel list prints
+// channels with their keys; device-key add appends a device key; export
+// csv streams the CSV of SPEC 4.8.
 //
 // The command is thin: it parses flags and wires internal/app and the
 // store. The key rules, the password hashing and the CSV writer move to

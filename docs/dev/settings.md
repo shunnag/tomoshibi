@@ -39,8 +39,8 @@ bootstrap settings only) is *pinned*: it overrides a value stored in the databas
 applies again once the pin is removed), the admin settings page shows it read-only with its source, and
 `PATCH /admin/settings` answers `409` for it. A pinned `smtp.password` is kept in memory as given
 (only values saved in the admin page are encrypted at rest); it is never shown. The offline commands
-(`user create`, `channel ...`, `device-key add`, `export csv`) apply the pins of the environment and of
-`<data>/tomoshibi.toml` too, and find the data directory through `TOMOSHIBI_STORAGE_DATA_DIR` when
+(`user create|password`, `channel ...`, `device-key add`, `export csv`) apply the pins of the environment
+and of `<data>/tomoshibi.toml` too, and find the data directory through `TOMOSHIBI_STORAGE_DATA_DIR` when
 `--data` is not given.
 
 **Errors and warnings.** Every value is parsed for its type (integer, boolean, list, enum, range of the
