@@ -174,4 +174,20 @@ func TestBackupRestoreSecretsKeyHelp(t *testing.T) {
 		"secrets.key が必要", "tomoshibi.db と同じフォルダー", "requires secrets.key", "next to tomoshibi.db")
 }
 
+// TestBackupRestoreBoundsMembers: a member beyond its bound (here a
+// tomoshibi.toml over 1 MiB) is refused before it is written, with the
+// reason in both languages, and nothing is created.
+func TestBackupRestoreBoundsMembers(t *testing.T) {
+	src := t.TempDir()
+	withStore(t, src, func(*sqlite.DB) {})
+	if err := os.WriteFile(filepath.Join(src, "tomoshibi.toml"), make([]byte, 1<<20+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(t.TempDir(), "data")
+	failCLI(t, 1, "", []string{"backup", "restore", "--from", src, "--data", data}, "tomoshibi.toml", "受け付けられません", "is refused")
+	if entries, _ := os.ReadDir(filepath.Dir(data)); len(entries) != 0 {
+		t.Fatalf("created: %v", entries)
+	}
+}
+
 // --- end last-data ---

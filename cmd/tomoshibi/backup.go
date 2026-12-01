@@ -41,8 +41,8 @@ func cmdBackup(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// --- last-data: say where the data goes before anything happens ---
 	fmt.Fprintf(stdout, "復元先 / Destination: %s\n", dir)
 	if *force {
-		fmt.Fprintln(stdout, "ここに Tomoshibi のデータがあれば、今の内容は隣の .tomoshibi-restore-… フォルダーに残します。")
-		fmt.Fprintln(stdout, "If it holds Tomoshibi data, its current contents are kept in a .tomoshibi-restore-… folder beside it.")
+		fmt.Fprintln(stdout, "ここに Tomoshibi のデータがあれば、今の内容は隣の .tomoshibi- で始まるフォルダーに残します。")
+		fmt.Fprintln(stdout, "If it holds Tomoshibi data, its current contents are kept in a folder beside it whose name starts with .tomoshibi-.")
 	}
 	res, err := backup.Restore(ctx, backup.RestoreOptions{From: *from, Data: dir, Force: *force, FreeBytes: app.FreeBytes})
 	if res.Previous != "" {
@@ -59,8 +59,8 @@ func cmdBackup(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fmt.Fprintln(stdout, "このディレクトリを --data に指定して Tomoshibi を起動し、Web 画面で復元したチャネルを確認してください。")
 	fmt.Fprintln(stdout, "Start Tomoshibi with this directory as --data, then verify the restored channels in the web UI.")
 	if res.Previous != "" {
-		fmt.Fprintln(stdout, "復元前のデータは、確認が済むまで残してください。バックアップや証明書は、元のデータになかったものだけでなく、上の「移したもの」も確認してください。")
-		fmt.Fprintln(stdout, "Keep the previous data until you have checked the restored instance; the backups and certificates listed above as moved are now in the restored directory.")
+		fmt.Fprintln(stdout, "上で「移したもの」と表示したもの（バックアップ、証明書、tomoshibi.toml）は、復元先のディレクトリに入っています。復元前のデータは、動作を確認するまで消さないでください。")
+		fmt.Fprintln(stdout, "The items listed above as moved (backups, certificates, tomoshibi.toml) are now in the restored directory. Keep the previous data until you have checked the restored instance.")
 	}
 	return 0
 }

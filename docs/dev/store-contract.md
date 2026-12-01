@@ -47,7 +47,8 @@ methods (see the package documentation).
 | Imports.* | CSV/JSON data import with idempotence and rollback (DESIGN 14.2) | |
 | Settings.* | runtime settings (DESIGN 15.3) | M0 |
 | Maintenance.SchemaVersion / Ping / SetNativeStart / QuickCheck | migrations, /healthz, ids.native_start, integrity check after unclean stop (9.5) | M0 |
-| Maintenance.Snapshot / Vacuum / Stats / ReapSessions / ReapTokens | backups (17.1), incremental vacuum, admin system page, housekeeping | |
+| Maintenance.Snapshot / Vacuum / Stats / ReapSessions / ReapTokens | backups (17.1; Snapshot also takes an empty file created beforehand and keeps its mode), incremental vacuum, admin system page, housekeeping | |
+| Maintenance.LastArrival | newest arrival over all channels (largest LastPost; imports do not count): the retention pruner's clock check | |
 
 Deferred (no method yet, docs/ROADMAP.md): audit log, uploads, adopt-mode list, API tokens, OIDC
 identities, PostgreSQL engine, in-memory engine.
