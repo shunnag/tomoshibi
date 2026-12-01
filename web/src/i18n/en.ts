@@ -851,7 +851,7 @@ export const en: Messages = {
     backupNoSpace:
       "There is not enough free disk space for a backup: it needs the size of the database plus storage.min_free_bytes. Delete old backups or free some space.",
     retentionWarnClockHold:
-      "Old data is not being deleted: the clock is more than 48 hours past the last check that could be trusted (the server was stopped or asleep that long, or its clock is wrong). Check the server's clock. Deletion resumes once the clock has run for 48 hours without jumping.",
+      "Old data is not being deleted: the clock is more than 48 hours past the last check that could be trusted (the server was stopped or asleep that long, or its clock is wrong). Check the server's clock. Deletion resumes once the server has run for 48 hours without the clock jumping again (time asleep does not count; a restart starts the 48 hours over).",
     retentionWarnBackupHold:
       "Old data is not being deleted because no scheduled backup has been written since the last backup time (03:30). Check the log and the backup folder; deletion resumes when a scheduled backup has been written.",
     retentionWarnNoBackupSpace:

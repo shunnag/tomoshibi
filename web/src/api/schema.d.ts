@@ -1943,7 +1943,7 @@ export interface components {
             publicUrlWarning?: boolean;
             /** @description insufficient_space: the last backup was refused because the backup directory's volume had less free space than the database plus storage.min_free_bytes (until a backup succeeds); future_backup: a scheduled backup's name is dated after now and the schedule ignores it */
             backupWarnings?: ("insufficient_space" | "future_backup")[];
-            /** @description clock_hold: deleting old data waits because now is more than 48 hours after the last check the pruner trusted (a long stop or sleep, or a wrong clock), until the clock has run 48 hours without a jump; backup_hold: deleting old data waits for a scheduled backup written since the last backup time; no_backup_space: the last deletion ran without such a backup, which had failed for lack of space; cutoff_limited: the cutoff of the last deletion was limited to 48 hours after the previous one's */
+            /** @description clock_hold: deleting old data waits because now is more than 48 hours after the last check the pruner trusted (a long stop or sleep, or a wrong clock), until the server has run 48 hours (time asleep not counted; a restart starts over) without the clock jumping by more than 48 hours; backup_hold: deleting old data waits for a scheduled backup written since the last backup time; no_backup_space: the last deletion ran without such a backup, which had failed for lack of space; cutoff_limited: the cutoff of the last deletion was limited to 48 hours after the previous one's */
             retentionWarnings?: ("clock_hold" | "backup_hold" | "no_backup_space" | "cutoff_limited")[];
         };
         Backup: {

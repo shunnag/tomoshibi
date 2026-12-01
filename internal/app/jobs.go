@@ -47,8 +47,9 @@ import (
 //     since the previous check (a jump, a suspend or a paused VM), or when
 //     now is more than 48 hours after the last trusted check, which is
 //     kept in the database (a long stop or sleep, or a clock that is
-//     wrong; such a hold ends once the clock has run for 48 hours without
-//     a jump). With backups scheduled, a run also needs a scheduled backup
+//     wrong; such a hold ends once the server has run for 48 hours, time
+//     asleep not counted, without the clock jumping by more than 48 hours;
+//     a restart starts the 48 hours over). With backups scheduled, a run also needs a scheduled backup
 //     written at or after the latest backup time (03:30, on Sundays for
 //     "weekly"): a failed scheduled backup holds pruning until one is
 //     written, except when it failed for lack of space or the data volume
@@ -98,8 +99,9 @@ const (
 	// clock) is not trusted: the server was stopped or asleep that long,
 	// or the clock is wrong.
 	trustGap = 48 * time.Hour
-	// holdRelease: such a hold ends once the clock has run this long
-	// (monotonic) without a jump.
+	// holdRelease: such a hold ends once the server has run this long
+	// (monotonic: time asleep does not count) without a jump of the clock
+	// of more than trustGap; a restart starts it over.
 	holdRelease = 48 * time.Hour
 	// cutoffStep: the cutoff base of a run is at most this long after the
 	// base of the previous run.
@@ -161,7 +163,7 @@ type jobs struct {
 	trusted      time.Time     // wall time of the last trusted check
 	trustedSaved time.Time     // the value of trusted last written to the store
 	holding      bool          // the last check was more than trustGap after trusted
-	calmSince    time.Duration // uptime of the last clock jump (0: none since the start)
+	calmSince    time.Duration // uptime of the last clock jump past trustGap (0: none since the start)
 	arrival      int64         // arrival reference (epoch ms; 0 = none)
 	base         time.Time     // cutoff base of the last run (zero: none)
 	prunePending bool          // a run is due and has not run yet
@@ -538,18 +540,20 @@ func (j *jobs) pruneIfDue(ctx context.Context, s config.Snapshot, loc *time.Loca
 // trustedSaveEvery) and refreshes the arrival reference.
 func (j *jobs) checkClock(ctx context.Context, now time.Time, up, drift time.Duration) (string, []any) {
 	if drift.Abs() > clockJumpLimit {
-		j.calmSince = up
+		if drift.Abs() > trustGap {
+			j.calmSince = up // a hold counts from the last jump of more than trustGap
+		}
 		return "the system clock moved more than an hour further than the time the server ran since the previous check (the host was asleep or paused, or the clock was set; check the clock and its time source)",
 			[]any{"jump", drift.Round(time.Second).String(), "now", now.UTC().Format(time.RFC3339)}
 	}
 	if now.Sub(j.trusted) > trustGap {
 		if up-j.calmSince < holdRelease {
 			j.holding = true
-			return "now is more than 48 hours after the last check the pruner trusted (the server was stopped or asleep that long, or the clock is wrong; check the clock); pruning resumes once the clock has run for 48 hours without a jump",
+			return "now is more than 48 hours after the last check the pruner trusted (the server was stopped or asleep that long, or the clock is wrong; check the clock); pruning resumes once the server has run for 48 hours (time asleep does not count, a restart starts over) without the clock jumping by more than 48 hours",
 				[]any{"last_trusted", j.trusted.UTC().Format(time.RFC3339), "now", now.UTC().Format(time.RFC3339)}
 		}
 		if j.heldWhy != "" {
-			j.log.Warn("retention: the clock has run for 48 hours without a jump; pruning resumes, each run's cutoff at most 48 hours after the previous run's",
+			j.log.Warn("retention: the server has run for 48 hours without a large clock jump; pruning resumes, each run's cutoff at most 48 hours after the previous run's",
 				"last_trusted", j.trusted.UTC().Format(time.RFC3339), "now", now.UTC().Format(time.RFC3339))
 		}
 	}

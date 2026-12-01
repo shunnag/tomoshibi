@@ -18,8 +18,8 @@ import (
 // admin system page.
 
 // TestRetentionHoldEndsAndCutoffSteps: after ten days off, the server
-// holds pruning (system page: clock_hold) until the clock has run for 48
-// hours without a jump; the run then counts its cutoff from at most 48
+// holds pruning (system page: clock_hold) until it has run for 48 hours
+// without a large clock jump; the run then counts its cutoff from at most 48
 // hours after the previous run's base (kept in the database across the
 // restart; system page: cutoff_limited), and later nights catch up.
 func TestRetentionHoldEndsAndCutoffSteps(t *testing.T) {
@@ -77,7 +77,7 @@ func TestRetentionHoldEndsAndCutoffSteps(t *testing.T) {
 	if !strings.Contains(logs.String(), "48 hours after the last check") {
 		t.Fatalf("hold not logged:\n%s", logs)
 	}
-	// 48 hours without a jump: the run goes ahead, its base 48 hours after
+	// 48 hours of running: the run goes ahead, its base 48 hours after
 	// the previous run's.
 	tick(t1.Add(holdRelease), holdRelease)
 	base := first.Add(cutoffStep)
@@ -102,6 +102,53 @@ func TestRetentionHoldEndsAndCutoffSteps(t *testing.T) {
 	}
 	if n, _ := rowsSince(b, t0); n != 0 {
 		t.Fatalf("the next night: %d rows left, want 0", n)
+	}
+}
+
+// TestRetentionHoldEndsOnNightlySleeper: a host that sleeps every night
+// and once slept for 60 hours leaves the hold after 48 hours of running
+// (the nightly sleeps do not start the 48 hours over; time asleep does
+// not count), then catches up 48 hours a night.
+func TestRetentionHoldEndsOnNightlySleeper(t *testing.T) {
+	start := time.Date(2026, 11, 30, 7, 0, 0, 0, jst)
+	a, clock := jobsApp(t, start)
+	j := a.jobs
+	retentionChannel(t, a, start, 3, 0)
+	up := time.Duration(0)
+	awake := func(morning time.Time, hours int) {
+		for m := 0; m <= hours*60; m += 10 {
+			at := morning.Add(time.Duration(m) * time.Minute)
+			if m > 0 {
+				up += 10 * time.Minute
+			}
+			if m%60 == 0 {
+				pointAt(t, a, 70001, at, at)
+			}
+			clock.Set(at)
+			j.tick(t.Context(), at, up)
+		}
+		up += time.Minute // asleep until the next morning
+	}
+	for day := 0; day <= 2; day++ {
+		awake(start.AddDate(0, 0, day), 16)
+	}
+	// Asleep from Dec 2, 23:00 to Dec 5, 11:00 (60 hours).
+	awake(time.Date(2026, 12, 5, 11, 0, 0, 0, jst), 12)
+	if w := j.retentionWarnings(); !slices.Equal(w, []string{warnClockHold}) {
+		t.Fatalf("warnings after 60 hours asleep: %v", w)
+	}
+	for day := 6; day <= 12; day++ {
+		awake(time.Date(2026, 11, 30+day, 7, 0, 0, 0, jst), 16)
+	}
+	cutoff := time.Date(2026, 12, 12, 7, 10, 0, 0, jst).Add(-3 * 24 * time.Hour)
+	for _, c := range createdOf(t, a, 70001) {
+		if c < cutoff.UnixMilli() {
+			t.Fatalf("a row of %s is left after a week of nights; want none before %s (warnings %v)",
+				time.UnixMilli(c).In(jst), cutoff, j.retentionWarnings())
+		}
+	}
+	if w := j.retentionWarnings(); len(w) != 0 {
+		t.Fatalf("warnings after catching up: %v", w)
 	}
 }
 
