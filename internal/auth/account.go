@@ -103,8 +103,8 @@ func (s *Service) consume(ctx context.Context, token string, kind domain.TokenKi
 	return t, err
 }
 
-// mailThrottled limits sign-up and reset requests per source prefix (the
-// /64 of an IPv6 address) and per address; every request counts.
+// mailThrottled limits sign-up requests per source prefix (the /64 of an
+// IPv6 address) and per address; every request counts.
 func (s *Service) mailThrottled(source, email string) error {
 	src, acct := "mail-ip:"+sourcePrefix(source), "mail-acct:"+strings.ToLower(email) // --- last-auth ---
 	if err := throttled(s.mails, src, s.mails, acct); err != nil {
@@ -182,7 +182,8 @@ func (s *Service) Signup(ctx context.Context, email, locale, source string) (Iss
 // with the password chosen now (a password stored with the pending
 // account, as earlier versions did, is replaced). The password is checked
 // before the link is used; the account's other activation links end.
-func (s *Service) Activate(ctx context.Context, token, password string) (domain.User, error) {
+// source is the client address of the request.
+func (s *Service) Activate(ctx context.Context, token, password, source string) (domain.User, error) {
 	token = strings.TrimSpace(token)
 	t, err := s.peek(ctx, token, domain.TokenActivation)
 	if err != nil {
@@ -216,19 +217,32 @@ func (s *Service) Activate(ctx context.Context, token, password string) (domain.
 	if _, err := s.store.Users().DeleteTokens(ctx, u.ID, domain.TokenActivation); err != nil {
 		return domain.User{}, err
 	}
+	s.mailboxProven(u, source) // --- last-auth ---
 	return u, nil
 }
 
 // RequestReset makes a reset link for the active account of email. An
 // unknown or inactive address gives an empty Issued and no error (S-05).
+// Requests are limited per source prefix (the /64 of an IPv6 address):
+// every request counts and too many are refused. Per address, at most one
+// link is made per wait of the throttle (none for the first five, then 1 s,
+// 2 s ... up to 15 minutes); a request within a wait gives an empty Issued
+// and no error as well, so that whoever asks for links of an address over
+// and over cannot keep its owner from asking, and the owner finds a fresh
+// link in the mailbox at least every 15 minutes. Only links made count, so
+// the waits end.
 func (s *Service) RequestReset(ctx context.Context, email, source string) (Issued, domain.User, error) {
 	email = strings.TrimSpace(email)
 	if !ValidEmail(email) {
 		return Issued{}, domain.User{}, emailProblem()
 	}
-	if err := s.mailThrottled(source, email); err != nil {
+	// --- last-auth ---
+	src := "mail-ip:" + sourcePrefix(source)
+	if err := throttled(s.mails, src); err != nil {
 		return Issued{}, domain.User{}, err
 	}
+	s.mails.Fail(src)
+	// --- end last-auth ---
 	u, err := s.store.Users().ByEmail(ctx, email)
 	if errors.Is(err, store.ErrNotFound) || err == nil && u.State != domain.UserActive {
 		return Issued{}, domain.User{}, nil
@@ -236,6 +250,13 @@ func (s *Service) RequestReset(ctx context.Context, email, source string) (Issue
 	if err != nil {
 		return Issued{}, domain.User{}, err
 	}
+	// --- last-auth ---
+	acct := "mail-reset:" + strings.ToLower(email)
+	if s.mails.Wait(acct) > 0 {
+		return Issued{}, domain.User{}, nil
+	}
+	s.mails.Fail(acct)
+	// --- end last-auth ---
 	is, err := s.issue(ctx, domain.TokenReset, u.ID, "", LinkTTL)
 	return is, u, err
 }
@@ -252,8 +273,9 @@ func (s *Service) ResetLink(ctx context.Context, userID int64) (Issued, error) {
 // ResetPassword sets a new password with a reset link. The password is
 // checked before the link is used, so that a rejected password does not
 // use it up. A pending account becomes active; every session and every
-// other reset link of the user ends.
-func (s *Service) ResetPassword(ctx context.Context, token, password string) (domain.User, error) {
+// other reset link of the user ends. source is the client address of the
+// request.
+func (s *Service) ResetPassword(ctx context.Context, token, password, source string) (domain.User, error) {
 	token = strings.TrimSpace(token)
 	t, err := s.peek(ctx, token, domain.TokenReset)
 	if err != nil {
@@ -292,6 +314,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) (do
 	if _, err := s.store.Sessions().DeleteByUser(ctx, u.ID, nil); err != nil {
 		return domain.User{}, err
 	}
+	s.mailboxProven(u, source) // --- last-auth ---
 	return u, nil
 }
 
@@ -335,8 +358,9 @@ func ValidRole(r domain.Role) bool {
 // pending account of the address (someone asked for a sign-up with it and
 // it was never activated) is taken over: it becomes the invited account,
 // with the invited role, and its activation and reset links end, so a
-// stranger's sign-up cannot block an invitation.
-func (s *Service) AcceptInvite(ctx context.Context, token, password, name, locale string) (domain.User, error) {
+// stranger's sign-up cannot block an invitation. source is the client
+// address of the request.
+func (s *Service) AcceptInvite(ctx context.Context, token, password, name, locale, source string) (domain.User, error) {
 	token = strings.TrimSpace(token)
 	t, err := s.peek(ctx, token, domain.TokenInvite)
 	if err != nil {
@@ -373,6 +397,9 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, name, local
 	}
 	if pending { // --- last-auth ---
 		u, err := s.takeOverPending(ctx, existing.ID, p.Role, name, hash, locale)
+		if err == nil {
+			s.mailboxProven(u, source)
+		}
 		if !errors.Is(err, store.ErrNotFound) {
 			return u, err
 		}
@@ -382,6 +409,9 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, name, local
 		State: domain.UserActive, Locale: locale, Now: s.now()})
 	if errors.Is(err, store.ErrConflict) {
 		return domain.User{}, ErrEmailTaken
+	}
+	if err == nil {
+		s.mailboxProven(u, source) // --- last-auth ---
 	}
 	return u, err
 }

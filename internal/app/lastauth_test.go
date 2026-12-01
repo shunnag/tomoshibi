@@ -165,13 +165,18 @@ func TestPendingSignupsExpire(t *testing.T) {
 	e.owner.expect("PATCH", "/api/t1/admin/settings", map[string]any{"auth.signup": "open", "smtp.host": "127.0.0.1",
 		"smtp.from": "tomoshibi@example.invalid"}, nil, 200)
 	ctx := t.Context()
+	// The jobs as started: the wall clock runs with the uptime (the purge
+	// waits after a clock jump).
+	j, start := e.a.jobs, e.clock.Now()
+	j.lastTick, j.lastUp = start, 0
+	tick := func() { j.tick(ctx, e.clock.Now(), e.clock.Now().Sub(start)) }
 	e.client().expect("POST", "/api/t1/signup", map[string]any{"email": "stale@example.invalid"}, nil, 202)
 	e.client().expect("POST", "/api/t1/signup", map[string]any{"email": "late@example.invalid"}, nil, 202)
 	e.clock.Advance(20 * time.Hour)
 	// The owner of the second address asks again: a new link, valid 24 h.
 	e.client().expect("POST", "/api/t1/signup", map[string]any{"email": "late@example.invalid"}, nil, 202)
 	e.clock.Advance(5 * time.Hour) // 25 h after the first links
-	e.a.jobs.tick(ctx, e.clock.Now(), time.Minute)
+	tick()
 	if _, err := e.a.Store.Users().ByEmail(ctx, "stale@example.invalid"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("pending account after its link expired: %v", err)
 	}
@@ -182,7 +187,7 @@ func TestPendingSignupsExpire(t *testing.T) {
 		t.Fatalf("active account: %v", err)
 	}
 	e.clock.Advance(20 * time.Hour)
-	e.a.jobs.tick(ctx, e.clock.Now(), time.Minute)
+	tick()
 	if _, err := e.a.Store.Users().ByEmail(ctx, "late@example.invalid"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("pending account after its second link expired: %v", err)
 	}
@@ -213,6 +218,35 @@ func TestInviteTakesOverPendingSignup(t *testing.T) {
 	e.client().expect("POST", "/api/t1/session", map[string]any{"email": "invitee@example.invalid", "password": "the invitee's password"}, nil, 200)
 	// An active account still blocks an invitation.
 	e.owner.expect("POST", "/api/t1/admin/invites", map[string]any{"email": "invitee@example.invalid"}, nil, 409)
+}
+
+// TestResetRestoresLoginBehindProxy: behind a trusted proxy, the owner who
+// redeems a reset link while the account-wide count of the account holds
+// logs in with the new password from the same client at once (the review's
+// reproduction: "too many attempts; retry after 2m25s"). The handler passes
+// the client address of the request, not the proxy's.
+func TestResetRestoresLoginBehindProxy(t *testing.T) {
+	e := newAdminEnvWith(t, func(o *Options) { o.TrustedProxies = []string{"127.0.0.1"} })
+	var link struct{ URL string }
+	e.owner.expect("POST", fmt.Sprintf("/api/t1/admin/users/%d/reset-link", e.me.ID), nil, nil, 200).json(t, &link)
+	token := link.URL[strings.Index(link.URL, "?t=")+3:]
+	attacker := e.client()
+	for i := range 130 {
+		r := attacker.do("POST", "/api/t1/session", map[string]any{"email": "owner@example.invalid",
+			"password": "guess " + fmt.Sprint(i)}, xff(fmt.Sprintf("2001:db8:%x::1", 0x100+i)))
+		if r.status != 401 && r.status != 429 {
+			t.Fatalf("guess %d: %d %s", i, r.status, r.body)
+		}
+	}
+	home := xff("203.0.113.77")
+	owner := e.client()
+	owner.expect("POST", "/api/t1/session", map[string]any{"email": "owner@example.invalid",
+		"password": "correct horse battery"}, home, 429)
+	owner.expect("POST", "/api/t1/password/reset", map[string]any{"token": token, "password": "a new battery staple"}, home, 204)
+	owner.expect("POST", "/api/t1/session", map[string]any{"email": "owner@example.invalid",
+		"password": "a new battery staple"}, home, 200)
+	e.client().expect("POST", "/api/t1/session", map[string]any{"email": "owner@example.invalid",
+		"password": "a new battery staple"}, xff("2001:db8:ffff::1"), 200)
 }
 
 // --- end last-auth ---

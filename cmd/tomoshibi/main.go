@@ -97,6 +97,8 @@ Offline commands: they open the server's data directory (--data DIR, default
 ./tomoshibi-data) and work only while the server is stopped.
   tomoshibi user create --email E --name N --password-stdin [--admin] [--user-key KEY]
                                                     create an account
+  tomoshibi user password --email E --password-stdin
+                                                    set a new password (every session of the user ends)
   tomoshibi channel create --owner E [--id N --write-key K [--read-key K]] [--name S] [--field dN=S]...
                                                     create a channel, or import one with its id and keys
   tomoshibi channel import --file F|- [--dry-run]   import channels from a CSV or JSON manifest (all or nothing)

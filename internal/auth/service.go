@@ -134,8 +134,8 @@ func New(st store.Store, settings SettingsSource, clock Clock, o Options) *Servi
 		setups:   NewThrottle(clock, 5),
 		mails:    NewThrottle(clock, 5),
 		// --- last-auth ---
-		failed:       newAccountThrottle(clock),
-		failedNames:  NewThrottle(clock, accountFreeFailures),
+		failed:       newAccountThrottle(clock, math.MaxInt),
+		failedNames:  newAccountThrottle(clock, 10000),
 		kioskLinks:   newRate(clock, MaxKioskSessionsPerLink, time.Hour),
 		kioskSources: newRate(clock, kioskExchangesPerSource, time.Hour),
 		// --- end last-auth ---
@@ -145,17 +145,33 @@ func New(st store.Store, settings SettingsSource, clock Clock, o Options) *Servi
 // --- last-auth ---
 
 // accountFreeFailures is the number of failed logins of one account, from
-// any client and not yet forgotten (a count is forgotten an hour after its
-// last failure), after which clients that have not started a session of
-// the account before wait: 1 s, 2 s, 4 s ... up to 15 minutes per attempt.
+// any client and not yet forgotten, after which clients that have not
+// started a session of the account before wait: 1 s, 2 s, 4 s ... up to
+// accountMaxWait per attempt. The count fades by one failure per
+// accountMaxWait, also while failures go on (an attacker who keeps the
+// longest wait armed gets no more guesses than the wait lets through), and
+// never grows beyond what the longest wait needs, so it falls below
+// accountFreeFailures within minutes of the last failure.
 const accountFreeFailures = 100
 
-// newAccountThrottle is the account-wide throttle of existing accounts:
-// its keys are account ids, bounded by the accounts themselves, so the
-// table has no limit of its own.
-func newAccountThrottle(clock Clock) *Throttle {
+// accountMaxWait is the longest account-wide wait, far below the 15 minutes
+// of one client: whoever re-arms the wait with a guess after each one keeps
+// the owner of a new network out for at most this long at a time.
+const accountMaxWait = time.Minute
+
+// newAccountThrottle returns an account-wide throttle (accountFreeFailures,
+// accountMaxWait) with at most limit keys. The throttles of accounts
+// (keyed by id, bounded by the accounts themselves: no limit of their own)
+// and of addresses without an account use the same numbers, so that both
+// are answered alike (S-05).
+func newAccountThrottle(clock Clock, limit int) *Throttle {
 	t := NewThrottle(clock, accountFreeFailures)
-	t.limit = math.MaxInt
+	t.max, t.limit = accountMaxWait, limit
+	t.leak = accountMaxWait
+	t.ceiling = accountFreeFailures + 1
+	for t.base<<(t.ceiling-accountFreeFailures-1) < t.max {
+		t.ceiling++
+	}
 	return t
 }
 
@@ -204,6 +220,24 @@ func (s *Service) knownClient(ctx context.Context, userID int64, prefix string) 
 		}
 	}
 	return false, nil
+}
+
+// clientKey is the key of the logins of the address lower (lower case) from
+// the client prefix in the throttle accounts.
+func clientKey(lower, prefix string) string { return "acct-ip:" + lower + "\x00" + prefix }
+
+// mailboxProven records that whoever holds a link mailed to (or handed over
+// for) the account u, and redeemed it, came from source: a reset, an
+// activation and an accepted invitation prove the mailbox. The client
+// prefix is known to the account from now on, and the account-wide count
+// and the count of that client for the account are forgotten, so that the
+// owner kept out by someone else's guesses gets in this way.
+func (s *Service) mailboxProven(u domain.User, source string) {
+	prefix := sourcePrefix(source)
+	s.known.remember(u.ID, prefix, s.clock.Now())
+	counter, key := s.accountCounter(u, "")
+	counter.Reset(key)
+	s.accounts.Reset(clientKey(strings.ToLower(u.Email), prefix))
 }
 
 // --- end last-auth ---
@@ -291,7 +325,7 @@ func (s *Service) Login(ctx context.Context, email, password, source string) (do
 	email = strings.TrimSpace(email)
 	lower := strings.ToLower(email)
 	prefix := sourcePrefix(source) // --- last-auth ---
-	acct, src := "acct-ip:"+lower+"\x00"+prefix, "ip:"+prefix
+	acct, src := clientKey(lower, prefix), "ip:"+prefix
 	if err := throttled(s.accounts, acct, s.sources, src); err != nil {
 		return domain.User{}, err
 	}
